@@ -1,16 +1,20 @@
 import {
   addCustomSession,
   applyPresetTemplate,
+  clampSleepScore,
   clearAiSchedule,
   clearAllSessions,
   DEFAULT_SCHEDULE_STATE,
+  DEFAULT_SLEEP_SCORE,
   deleteCustomSession,
   deleteSession,
   deleteSessionsOnDate,
   normalizeScheduleState,
   resetSchedule,
   setProgramTitle,
+  setSleepScore,
   updateCustomSession,
+  upsertAiSessionForDate,
 } from './schedule.ts';
 import type {
   CustomSessionInput,
@@ -76,6 +80,31 @@ export function saveAiScheduleState(current: ScheduleState, aiSessions: PlanSess
 
 export function clearAiScheduleState(current: ScheduleState): ScheduleState {
   const next = clearAiSchedule(current);
+  saveScheduleState(next);
+  return next;
+}
+
+export function getSleepScoreForDate(state: ScheduleState, dateIso: IsoDate): number {
+  const raw = state.sleepScores?.[dateIso];
+  return typeof raw === 'number' && Number.isFinite(raw) ? clampSleepScore(raw) : DEFAULT_SLEEP_SCORE;
+}
+
+export function setSleepScoreState(
+  current: ScheduleState,
+  dateIso: IsoDate,
+  score: number,
+): ScheduleState {
+  const next = setSleepScore(current, dateIso, score);
+  saveScheduleState(next);
+  return next;
+}
+
+export function upsertAiSessionForDateState(
+  current: ScheduleState,
+  session: PlanSession,
+  aiSummary?: string,
+): ScheduleState {
+  const next = upsertAiSessionForDate(current, session, aiSummary);
   saveScheduleState(next);
   return next;
 }

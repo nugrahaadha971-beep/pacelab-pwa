@@ -108,3 +108,38 @@ test('steadyDrift hanya menghitung cardiac drift untuk sesi easy & long_run', ()
   assert.equal(steadyDrift({ workoutType: 'interval', laps }), null);
   assert.equal(steadyDrift({ workoutType: 'tempo', laps }), null);
 });
+
+test('jarak kustom (7.7K): distanceToKm, normalizeRaceDistance, defaultWeeklyKmFor, dan predictForDistance', async () => {
+  const {
+    distanceToKm,
+    normalizeRaceDistance,
+    defaultWeeklyKmFor,
+    predictForDistance,
+  } = await import('./predictor.ts');
+
+  assert.equal(distanceToKm('5K'), 5);
+  assert.equal(distanceToKm('10K'), 10);
+  assert.equal(distanceToKm('21.1K'), 21.0975);
+  assert.equal(distanceToKm('42.2K'), 42.195);
+  assert.equal(distanceToKm('7.7K'), 7.7);
+  assert.equal(distanceToKm('7,7 km'), 7.7);
+
+  assert.equal(normalizeRaceDistance('7.7K'), '7.7K');
+  assert.equal(normalizeRaceDistance(7.7), '7.7K');
+  assert.equal(normalizeRaceDistance('0.2K'), null);
+  assert.equal(normalizeRaceDistance('300K'), null);
+  assert.equal(normalizeRaceDistance('abaikan'), null);
+
+  assert.equal(defaultWeeklyKmFor('7.7K'), 23);
+  assert.equal(defaultWeeklyKmFor('21.1K'), 45);
+
+  const now = 100 * DAY_MS;
+  const ws = [mk({ date: now - 2 * DAY_MS, distanceKm: 5, durationSec: 1500, workoutType: 'easy' })];
+  const pred = predictForDistance(ws, now, '7.7K', 7.7);
+  assert.ok(pred);
+  assert.equal(pred.distance, '7.7K');
+  assert.equal(pred.penaltyPct, 0);
+  const expectedSec = riegelProject(1500, 5, 7.7);
+  assert.ok(Math.abs(pred.finalSec - expectedSec) < 0.01);
+});
+

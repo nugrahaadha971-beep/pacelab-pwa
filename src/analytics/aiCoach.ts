@@ -1,9 +1,10 @@
 import type { RaceDistance, UserProfile, Workout, WorkoutType } from './types.ts';
 import type { Acwr, EfTrend } from './workload.ts';
-import { dayNum, isoFromLocal, isoFromRaceTs, isValidIso, WEEKDAY_SHORT } from '../plans/schedule.ts';
+import { addDays, dayNum, fromDayNum, isoFromLocal, isoFromRaceTs, isValidIso, weekdayOf, WEEKDAY_SHORT } from '../plans/schedule.ts';
 import type { CurriculumId, IsoDate, PlanSession } from '../plans/schedule.ts';
 import type { SessionKind } from '../plans/nike5k.ts';
-import type { Zone } from '../plans/hrZones.ts';
+import { calcHrZonePresetRange, resolveMaxHr, zoneRestingHr, type HrZoneNumber, type Zone } from '../plans/hrZones.ts';
+import { WORKOUT_PRESETS } from '../plans/workoutTypes.ts';
 import { fmtPace } from '../plans/pace.ts';
 
 const CURRICULUM_LABEL: Record<CurriculumId, string> = {
@@ -18,10 +19,8 @@ export const GEMINI_MODEL_STORAGE_KEY = 'pacelab_gemini_model';
 export const AI_COACH_CACHE_STORAGE_KEY = 'pacelab_ai_coach_cache';
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const GEMINI_MODEL_PRIORITY: readonly string[] = [
-  'gemini-3.8-flash-lite',
-  'gemini-2.5-flash-lite',
-  'gemini-3.8-flash',
   'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
 ];
 export const DEFAULT_GEMINI_MODEL = GEMINI_MODEL_PRIORITY[0];
 export const FALLBACK_GEMINI_MODEL = GEMINI_MODEL_PRIORITY[1];
@@ -536,14 +535,15 @@ async function callGeminiText(
 
   const tryCandidates = async (models: readonly string[]) => {
     for (const rawModel of models) {
-      if (Date.now() > deadline) return;
+      const remainingBudget = deadline - Date.now();
+      if (remainingBudget <= 0) return;
+      if (lastTimeoutErr && remainingBudget < timeoutMs) return;
       const model = normalizeModelName(rawModel);
       const lower = model.toLowerCase();
       if (!model || triedLower.has(lower)) continue;
       triedLower.add(lower);
 
       try {
-        const remainingBudget = Math.max(1_000, deadline - Date.now());
         const perCallTimeout = Math.min(timeoutMs, remainingBudget);
         const attempt = await callGenerateContent(fetchFn, model, apiKey, prompt, generationConfig, perCallTimeout);
         (res as Response | null)?.body?.cancel().catch(() => undefined);
@@ -571,8 +571,9 @@ async function callGeminiText(
   };
 
   await tryCandidates(GEMINI_MODEL_PRIORITY);
-  if (!stopEarly && Date.now() <= deadline) {
-    const activeModels = await fetchActiveModels(fetchFn, apiKey, triedLower, Math.min(timeoutMs, Math.max(1_000, deadline - Date.now())));
+  const afterPriorityBudget = deadline - Date.now();
+  if (!stopEarly && afterPriorityBudget > 0 && !(lastTimeoutErr && afterPriorityBudget < timeoutMs)) {
+    const activeModels = await fetchActiveModels(fetchFn, apiKey, triedLower, Math.min(timeoutMs, afterPriorityBudget));
     if (activeModels.length > 0) {
       await tryCandidates(activeModels);
     }
@@ -702,7 +703,86 @@ export function parseCoachPoints(raw: string): string[] {
   return lines.slice(0, 6);
 }
 
-// ───────────────────────── AI Training Plan Generator ─────────────────────────
+// ───────────────────────── Sleep Score Readiness & AI Generators ─────────────────────────
+
+export type SleepReadinessStatus = 'prima' | 'cukup' | 'pemulihan';
+
+export interface SleepReadinessInfo {
+  score: number;
+  status: SleepReadinessStatus;
+  label: 'Prima' | 'Cukup' | 'Pemulihan';
+  description: string;
+}
+
+export function getSleepReadiness(score: number): SleepReadinessInfo {
+  const safe = Math.max(1, Math.min(100, Math.round(Number.isFinite(score) ? score : 78)));
+  if (safe >= 80) {
+    return {
+      score: safe,
+      status: 'prima',
+      label: 'Prima',
+      description: 'Siap latihan intensitas tinggi (VO2 Max / Norwegian 4×4) atau Long Run.',
+    };
+  }
+  if (safe >= 60) {
+    return {
+      score: safe,
+      status: 'cukup',
+      label: 'Cukup',
+      description: 'Volume dan intensitas sedang; dominan Zona 2–3 Karvonen.',
+    };
+  }
+  return {
+    score: safe,
+    status: 'pemulihan',
+    label: 'Pemulihan',
+    description: 'Turunkan beban ke Easy Recovery Z1–Z2 (25–30 mnt) atau istirahat aktif.',
+  };
+}
+
+function getKarvonenZoneMap(
+  profile: Pick<UserProfile, 'maxHr' | 'restingHr' | 'hrMethod'>,
+  workouts: Workout[],
+): Record<HrZoneNumber, [number, number]> {
+  const maxHr = resolveMaxHr(profile, workouts) ?? 195;
+  const restingHr = zoneRestingHr({
+    restingHr: profile.restingHr,
+    hrMethod: profile.hrMethod ?? 'hrr',
+  });
+  const zone = (z: HrZoneNumber): [number, number] => {
+    const res = calcHrZonePresetRange(z, maxHr, restingHr);
+    return res ? [res.min, res.max] : [130, 150];
+  };
+  return {
+    1: zone(1),
+    2: zone(2),
+    3: zone(3),
+    4: zone(4),
+    5: zone(5),
+  };
+}
+
+function hasRecentHardSession48h(workouts: Workout[], refDateIso: IsoDate, now: number): boolean {
+  const refDay = dayNum(refDateIso);
+  return workouts.some((w) => {
+    if (w.date > now) return false;
+    const wIso = isoFromLocal(w.date);
+    const diffDays = refDay - dayNum(wIso);
+    if (diffDays < 0 || diffDays > 2) return false;
+    return (
+      w.workoutType === 'interval' ||
+      w.workoutType === 'tempo' ||
+      w.workoutType === 'race' ||
+      (w.rpe != null && w.rpe >= 7)
+    );
+  });
+}
+
+function formatZonesText(zones: Record<HrZoneNumber, [number, number]>): string {
+  return ([1, 2, 3, 4, 5] as const)
+    .map((z) => `Z${z}: ${zones[z][0]}–${zones[z][1]} bpm`)
+    .join(', ');
+}
 
 export type AiWeekCondition = 'normal' | 'night_shift' | 'hot_humid';
 
@@ -721,11 +801,14 @@ const AI_WEEK_CONDITION_RULE: Record<AiWeekCondition, string> = {
 };
 
 export interface AiTrainingPlanInput {
-  profile: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'targetDistance' | 'targetRaceDate' | 'targetTimeSec'>;
+  profile: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'targetDistance' | 'targetRaceDate' | 'targetTimeSec'> & {
+    hrMethod?: UserProfile['hrMethod'];
+  };
   curriculum?: CurriculumId;
   programTitle?: string;
   trainingDays: number[];
   condition?: AiWeekCondition;
+  sleepScore?: number;
   weekStartIso?: IsoDate;
   weekEndIso?: IsoDate;
   acwr: Acwr;
@@ -741,6 +824,7 @@ export interface AiTrainingPlanInput {
 export interface AiTrainingPlanResult {
   summary: string;
   sessions: PlanSession[];
+  source?: 'gemini' | 'fallback';
 }
 
 const VALID_PLAN_KINDS: readonly Exclude<SessionKind, 'race'>[] = ['recovery', 'long', 'speed'];
@@ -753,7 +837,7 @@ export function buildAiTrainingPlanPrompt(input: AiTrainingPlanInput): string {
     input.programTitle?.trim() || (input.curriculum ? CURRICULUM_LABEL[input.curriculum] : undefined) || 'Program Latihan Kustom';
   const daysText = input.trainingDays.length > 0
     ? input.trainingDays.map((d) => WEEKDAY_SHORT[d] ?? String(d)).join(', ')
-    : 'Sel, Kam, Sab, Min';
+    : 'Sel, Kam, Min';
 
   const acwrText =
     input.acwr.ratio != null
@@ -807,10 +891,13 @@ export function buildAiTrainingPlanPrompt(input: AiTrainingPlanInput): string {
           .join('\n')
       : 'Belum ada riwayat latihan tercatat.';
 
-  const condition: AiWeekCondition = input.condition ?? 'normal';
+  const zones = getKarvonenZoneMap(input.profile, input.workouts);
+  const sleep = getSleepReadiness(input.sleepScore ?? 78);
+  const recentHard = hasRecentHardSession48h(input.workouts, todayIso, now);
+  const conditionRule = input.condition ? AI_WEEK_CONDITION_RULE[input.condition] : null;
   const hasWeekWindow = Boolean(input.weekStartIso && input.weekEndIso);
   const horizonLine = hasWeekWindow
-    ? `Anda adalah pelatih lari pribadi berbasis sains olahraga. Susun jadwal latihan terstruktur untuk minggu aktif ${input.weekStartIso} s.d. ${input.weekEndIso} (atau hingga sebelum hari lomba bila lebih dekat) dalam Bahasa Indonesia.`
+    ? `Anda adalah pelatih lari pribadi berbasis sains olahraga. Susun jadwal latihan terstruktur (target 3 sesi terdistribusi merata) untuk minggu aktif ${input.weekStartIso} s.d. ${input.weekEndIso} (atau hingga sebelum hari lomba bila lebih dekat) dalam Bahasa Indonesia.`
     : 'Anda adalah pelatih lari pribadi berbasis sains olahraga. Susun program latihan terstruktur untuk 2–4 minggu ke depan (atau hingga sebelum hari lomba bila lebih dekat) dalam Bahasa Indonesia.';
 
   return [
@@ -820,9 +907,15 @@ export function buildAiTrainingPlanPrompt(input: AiTrainingPlanInput): string {
     '',
     'Aturan penyusunan:',
     `- Tanggal hari ini: ${todayIso}. Tanggal sesi harus >= ${todayIso}${hasWeekWindow ? ` dan berada dalam minggu ${input.weekStartIso} s.d. ${input.weekEndIso}` : ''}${raceIso ? ` dan WAJIB lebih awal dari tanggal lomba (${raceIso}) — jangan buat sesi pada atau setelah ${raceIso}` : ''}.`,
-    `- Utamakan hari latihan rutin pelari: ${daysText}.`,
-    `- Kondisi pelari saat ini: ${AI_WEEK_CONDITION_RULE[condition]}`,
-    `- Sesuaikan beban dan jenis sesi dengan fokus program (${curriculumLabel}), nilai ACWR, tren EF, dan cardiac drift.`,
+    `- Utamakan hari latihan rutin pelari: ${daysText} (prioritas pola lari 3×/minggu dengan jeda pemulihan).`,
+    `- Sleep Score terkini: ${sleep.score}/100 (Status: ${sleep.label} — ${sleep.description}).`,
+    '- Aturan Sleep Score & Zona Karvonen (% HRR):',
+    '  * Jika Sleep Score < 60 (Pemulihan): turunkan sesi hari dekat menjadi Easy Recovery Z1–Z2 (25–30 menit) atau Rest Day.',
+    '  * Jika Sleep Score 60–79 (Cukup): pangkas volume ±15%, dominan Zona 2–3 Karvonen (Easy / Tempo ringan).',
+    '  * Jika Sleep Score 80–100 (Prima) dan tidak ada sesi berat dalam 48 jam terakhir: boleh menjadwalkan interval VO2 Max (Zona 4–5 Karvonen) dan Long Run Zona 2.',
+    ...(conditionRule ? [`- Catatan kondisi tambahan: ${conditionRule}`] : []),
+    `- Sesi berat dalam 48 jam terakhir: ${recentHard ? 'Ya (hindari interval berat beruntun)' : 'Tidak'}.`,
+    `- Zona HR Karvonen (% HRR) pelari: ${formatZonesText(zones)}.`,
     '- Gunakan kind "recovery" untuk lari santai/pemulihan, "long" untuk lari terjauh mingguan, dan "speed" untuk interval/tempo/tes.',
     '- Untuk recovery/long sertakan durationMin dan distanceKm yang realistis; untuk speed sertakan durationMin, steps detail (pemanasan, ulangan, pendinginan), dan note.',
     '',
@@ -836,7 +929,8 @@ export function buildAiTrainingPlanPrompt(input: AiTrainingPlanInput): string {
     '',
     'Metrik Terkini:',
     `- Program aktif: ${curriculumLabel}`,
-    `- Kondisi pelari: ${AI_WEEK_CONDITION_LABEL[condition]}`,
+    ...(input.condition ? [`- Kondisi pelari: ${AI_WEEK_CONDITION_LABEL[input.condition]}`] : []),
+    `- Sleep Score: ${sleep.score}/100 (${sleep.label})`,
     `- Hari latihan rutin: ${daysText}`,
     `- ACWR: ${acwrText}`,
     `- Tren EF: ${efText}`,
@@ -981,6 +1075,546 @@ export async function generateAiTrainingPlan(
     temperature: 0.4,
   });
   return parseAiTrainingPlanResponse(raw, input);
+}
+
+// ───────────────────── Daily & Weekly Sleep-Adapted AI Schedules ─────────────────────
+
+export interface DailyAiWorkoutInput {
+  dateIso: IsoDate;
+  sleepScore: number;
+  profile: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'targetDistance' | 'targetRaceDate' | 'targetTimeSec'> & {
+    hrMethod?: UserProfile['hrMethod'];
+  };
+  acwr: Acwr;
+  efTrend: EfTrend;
+  latestDriftPct: number | null;
+  weeklyVolumeKm: number;
+  latestAvgPaceSec: number | null;
+  workouts: Workout[];
+  now?: number;
+}
+
+export interface DailyAiWorkoutResult {
+  summary: string;
+  session: PlanSession;
+  source: 'gemini' | 'fallback';
+}
+
+function shouldFallbackFromError(err: unknown): boolean {
+  return (
+    err instanceof AiCoachError &&
+    (err.code === 'missing_key' ||
+      err.code === 'offline' ||
+      err.code === 'network' ||
+      err.code === 'timeout' ||
+      err.code === 'proxy_disabled')
+  );
+}
+
+export function buildRuleBasedDailyWorkout(input: DailyAiWorkoutInput): DailyAiWorkoutResult {
+  const now = input.now ?? Date.now();
+  const readiness = getSleepReadiness(input.sleepScore);
+  const zones = getKarvonenZoneMap(input.profile, input.workouts);
+  const recentHard = hasRecentHardSession48h(input.workouts, input.dateIso, now);
+  const paceEst = input.latestAvgPaceSec && input.latestAvgPaceSec > 0 ? input.latestAvgPaceSec : 390;
+  const weekday = weekdayOf(input.dateIso);
+  const isWeekend = weekday === 0 || weekday === 6;
+
+  // 1. Pemulihan wajib bila Sleep Score < 60 atau ACWR kelelahan tinggi
+  if (readiness.status === 'pemulihan' || input.acwr.status === 'high_fatigue') {
+    const hr: [number, number] = [zones[1][0], zones[2][1]];
+    const durationMin = 28;
+    const distanceKm = Math.round(((durationMin * 60) / (paceEst * 1.12)) * 10) / 10;
+    return {
+      source: 'fallback',
+      summary: `Sleep Score ${readiness.score}/100 (Pemulihan): beban diturunkan ke Easy Recovery Z1–Z2 ${durationMin} menit (atau Rest Day bila tubuh terasa berat).`,
+      session: {
+        id: `ai-${input.dateIso}-daily`,
+        weekNo: 1,
+        phase: 'build',
+        kind: 'recovery',
+        name: 'Easy Recovery (Pemulihan)',
+        steps: [
+          `Lari sangat santai ${durationMin} menit di Zona 1–2 (${hr[0]}–${hr[1]} bpm).`,
+          'Jika napas berat atau kaki pegal, ubah menjadi jalan santai atau Rest Day.',
+        ],
+        structuredSteps: [
+          {
+            id: `daily-rec-${input.dateIso}`,
+            type: 'step',
+            kind: 'run',
+            durationType: 'time',
+            durationValue: durationMin * 60,
+            targetType: 'custom_hr',
+            hrRange: hr,
+          },
+        ],
+        date: input.dateIso,
+        baseDate: input.dateIso,
+        distanceKm,
+        durationMin,
+        zone: 'easy',
+        hr,
+        note: 'Prioritaskan tidur malam lebih awal dan hidrasi setelah sesi ringan.',
+      },
+    };
+  }
+
+  // 2. Prima (80-100) & tidak ada sesi berat dalam 48 jam terakhir
+  if (readiness.status === 'prima' && !recentHard) {
+    if (isWeekend) {
+      const hr = zones[2];
+      const baseLongKm = Math.max(6, Math.min(16, Math.round((input.weeklyVolumeKm * 0.36 || 8) * 10) / 10));
+      const durationMin = Math.max(40, Math.round((baseLongKm * paceEst) / 60));
+      return {
+        source: 'fallback',
+        summary: `Sleep Score ${readiness.score}/100 (Prima): tubuh siap untuk Long Run terukur ${baseLongKm.toFixed(1)} km di Zona 2 Karvonen.`,
+        session: {
+          id: `ai-${input.dateIso}-daily`,
+          weekNo: 1,
+          phase: 'build',
+          kind: 'long',
+          name: 'Long Run Terukur',
+          steps: [
+            `10 menit pemanasan santai (${zones[1][0]}–${zones[2][0]} bpm).`,
+            `Pertahankan ritme stabil di Zona 2 (${hr[0]}–${hr[1]} bpm) hingga ${baseLongKm.toFixed(1)} km.`,
+          ],
+          structuredSteps: [
+            {
+              id: `daily-long-${input.dateIso}`,
+              type: 'step',
+              kind: 'run',
+              durationType: 'distance',
+              durationValue: Math.round(baseLongKm * 1000),
+              targetType: 'hr_zone',
+              hrZone: 2,
+            },
+          ],
+          date: input.dateIso,
+          baseDate: input.dateIso,
+          distanceKm: baseLongKm,
+          durationMin,
+          zone: 'easy',
+          hr,
+          note: 'Jaga konsistensi detak jantung agar tidak melonjak ke Zona 3 di akhir jarak.',
+        },
+      };
+    }
+
+    const workHr: [number, number] = [zones[4][0], zones[5][1]];
+    const blocks = structuredClone(WORKOUT_PRESETS.norwegian4x4.blocks);
+    // Suntikkan rentang HR Karvonen spesifik pengguna pada blok interval
+    const rep = blocks[1];
+    if (rep && rep.type === 'repeat' && rep.steps[0]) {
+      rep.steps[0].hrRange = workHr;
+    }
+    return {
+      source: 'fallback',
+      summary: `Sleep Score ${readiness.score}/100 (Prima) tanpa kelelahan 48 jam terakhir: sesi VO2 Max Norwegian 4×4 di Zona 4–5 (${workHr[0]}–${workHr[1]} bpm).`,
+      session: {
+        id: `ai-${input.dateIso}-daily`,
+        weekNo: 1,
+        phase: 'build',
+        kind: 'speed',
+        name: 'Norwegian 4×4 (VO2 Max)',
+        steps: [
+          `Warm Up 10 menit di Zona 2 (${zones[2][0]}–${zones[2][1]} bpm).`,
+          `4× [4 menit lari Zona 4–5 (${workHr[0]}–${workHr[1]} bpm) + 3 menit recovery Zona 2].`,
+          'Cool Down 5 menit santai di Zona 1.',
+        ],
+        structuredSteps: blocks,
+        date: input.dateIso,
+        baseDate: input.dateIso,
+        distanceKm: 7.2,
+        durationMin: 43,
+        zone: 'interval',
+        hr: workHr,
+        note: 'Fokus menjaga HR berada di Z4–Z5 pada 2 menit terakhir tiap interval.',
+      },
+    };
+  }
+
+  // 3. Cukup (60-79) atau Prima tapi baru saja latihan berat < 48 jam
+  if (readiness.status === 'cukup' && !recentHard) {
+    const hr = zones[3];
+    const durationMin = 32;
+    const distanceKm = Math.round(((durationMin * 60) / (paceEst * 0.96)) * 10) / 10;
+    return {
+      source: 'fallback',
+      summary: `Sleep Score ${readiness.score}/100 (Cukup): volume dipangkas ±15% dengan sesi Tempo/Fartlek terkontrol di Zona 3 (${hr[0]}–${hr[1]} bpm).`,
+      session: {
+        id: `ai-${input.dateIso}-daily`,
+        weekNo: 1,
+        phase: 'build',
+        kind: 'speed',
+        name: 'Tempo Ringan Zona 3',
+        steps: [
+          `10 menit pemanasan Zona 1–2.`,
+          `15 menit lari tempo stabil Zona 3 (${hr[0]}–${hr[1]} bpm).`,
+          '7 menit pendinginan Zona 1.',
+        ],
+        structuredSteps: [
+          { id: `d-w-${input.dateIso}`, type: 'step', kind: 'warmup', durationType: 'time', durationValue: 600, targetType: 'hr_zone', hrZone: 2 },
+          { id: `d-r-${input.dateIso}`, type: 'step', kind: 'run', durationType: 'time', durationValue: 900, targetType: 'hr_zone', hrZone: 3 },
+          { id: `d-c-${input.dateIso}`, type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 420, targetType: 'hr_zone', hrZone: 1 },
+        ],
+        date: input.dateIso,
+        baseDate: input.dateIso,
+        distanceKm,
+        durationMin,
+        zone: 'interval',
+        hr,
+        note: 'Jangan memaksakan ke Zona 4; jaga ritme tetap terkontrol.',
+      },
+    };
+  }
+
+  // Default aman: Easy Run Zona 2 (mis. habis sesi berat < 48 jam)
+  const hr = zones[2];
+  const durationMin = 35;
+  const distanceKm = Math.round(((durationMin * 60) / paceEst) * 10) / 10;
+  return {
+    source: 'fallback',
+    summary: recentHard
+      ? `Sesi berat tercatat dalam 48 jam terakhir: jadwalkan Easy Run Aerobik Zona 2 (${hr[0]}–${hr[1]} bpm) untuk menjaga pemulihan.`
+      : `Sleep Score ${readiness.score}/100 (${readiness.label}): Easy Run Aerobik Zona 2 (${hr[0]}–${hr[1]} bpm).`,
+    session: {
+      id: `ai-${input.dateIso}-daily`,
+      weekNo: 1,
+      phase: 'build',
+      kind: 'recovery',
+      name: 'Easy Run Aerobik',
+      steps: [
+        `Lari santai ${durationMin} menit di Zona 2 (${hr[0]}–${hr[1]} bpm).`,
+        'Pastikan napas nyaman dan masih bisa berbicara dalam kalimat pendek.',
+      ],
+      structuredSteps: [
+        {
+          id: `daily-ez-${input.dateIso}`,
+          type: 'step',
+          kind: 'run',
+          durationType: 'time',
+          durationValue: durationMin * 60,
+          targetType: 'hr_zone',
+          hrZone: 2,
+        },
+      ],
+      date: input.dateIso,
+      baseDate: input.dateIso,
+      distanceKm,
+      durationMin,
+      zone: 'easy',
+      hr,
+    },
+  };
+}
+
+export function buildDailyAiWorkoutPrompt(input: DailyAiWorkoutInput): string {
+  const now = input.now ?? Date.now();
+  const raceIso = input.profile.targetRaceDate > 0 ? isoFromRaceTs(input.profile.targetRaceDate) : null;
+  const readiness = getSleepReadiness(input.sleepScore);
+  const zones = getKarvonenZoneMap(input.profile, input.workouts);
+  const recentHard = hasRecentHardSession48h(input.workouts, input.dateIso, now);
+  const acwrText =
+    input.acwr.ratio != null
+      ? `${input.acwr.ratio.toFixed(2)} (${ACWR_STATUS_ID[input.acwr.status]})`
+      : ACWR_STATUS_ID[input.acwr.status];
+
+  const recentWorkouts = [...input.workouts]
+    .filter((w) => w.date <= now)
+    .sort((a, b) => b.date - a.date)
+    .slice(0, 5)
+    .map((w, i) => {
+      const pace = w.avgPaceSecPerKm > 0 ? fmtPace(w.avgPaceSecPerKm) : '-';
+      return `${i + 1}. ${isoFromLocal(w.date)} · ${WORKOUT_TYPE_ID[w.workoutType] ?? w.workoutType} · ${w.distanceKm.toFixed(1)} km · ${fmtDurationMinSec(w.durationSec)} · pace ${pace}/km${w.avgHr ? ` · HR ${Math.round(w.avgHr)}` : ''}`;
+    })
+    .join('\n') || 'Belum ada riwayat aktivitas.';
+
+  return [
+    `Anda adalah pelatih lari pribadi berbasis sains olahraga. Buat tepat 1 sesi latihan lari optimal untuk tanggal ${input.dateIso} dalam Bahasa Indonesia.`,
+    'Kembalikan HANYA JSON valid tanpa teks tambahan di luar JSON sesuai skema berikut:',
+    '{ "summary": string, "session": { "date": "YYYY-MM-DD", "kind": "recovery" | "long" | "speed", "name": string, "distanceKm": number | null, "durationMin": number | null, "hr": [number, number] | null, "steps": string[], "note": string } }',
+    '',
+    'Aturan Wajib:',
+    `- Tanggal sesi WAJIB persis "${input.dateIso}"${raceIso ? ` (lebih awal dari lomba ${raceIso})` : ''}.`,
+    `- Sleep Score hari ini: ${readiness.score}/100 (${readiness.label} — ${readiness.description}).`,
+    `- Jika Sleep Score < 60, WAJIB gunakan kind "recovery" dengan durasi 25–30 menit di Zona 1–2 Karvonen (${zones[1][0]}–${zones[2][1]} bpm).`,
+    `- Jika Sleep Score 60–79, pangkas volume ±15% dan gunakan dominan Zona 2–3 Karvonen (${zones[2][0]}–${zones[3][1]} bpm).`,
+    `- Jika Sleep Score >= 80 dan tidak ada sesi berat dalam 48 jam terakhir (${recentHard ? 'ADA sesi berat 48 jam terakhir' : 'TIDAK ada sesi berat 48 jam terakhir'}), boleh menjadwalkan interval VO2 Max Zona 4–5 (${zones[4][0]}–${zones[5][1]} bpm) atau Long Run Zona 2.`,
+    `- Zona HR Karvonen (% HRR): ${formatZonesText(zones)}.`,
+    `- ACWR terkini: ${acwrText}.`,
+    `- Volume 28 hari rata-rata: ${input.weeklyVolumeKm.toFixed(1)} km/minggu.`,
+    '',
+    '5 Aktivitas Terakhir:',
+    recentWorkouts,
+  ].join('\n');
+}
+
+export function parseDailyAiWorkoutResponse(raw: string, input: DailyAiWorkoutInput): DailyAiWorkoutResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(stripJsonCodeFence(raw));
+  } catch {
+    throw new AiCoachError('invalid_json', 'Respons jadwal harian AI bukan JSON yang valid.');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new AiCoachError('invalid_json', 'Struktur respons jadwal harian AI tidak valid.');
+  }
+  const obj = parsed as Record<string, unknown>;
+  const summary = typeof obj.summary === 'string' ? obj.summary.trim() : '';
+  const sessionObj = obj.session;
+  if (!summary || typeof sessionObj !== 'object' || sessionObj === null || Array.isArray(sessionObj)) {
+    throw new AiCoachError('invalid_json', 'Data sesi harian AI tidak lengkap.');
+  }
+
+  const parsedPlan = parseAiTrainingPlanResponse(
+    JSON.stringify({
+      summary,
+      sessions: [{ ...(sessionObj as Record<string, unknown>), date: input.dateIso }],
+    }),
+    {
+      profile: input.profile,
+      trainingDays: [weekdayOf(input.dateIso)],
+      acwr: input.acwr,
+      efTrend: input.efTrend,
+      latestDriftPct: input.latestDriftPct,
+      weeklyVolumeKm: input.weeklyVolumeKm,
+      latestAvgPaceSec: input.latestAvgPaceSec,
+      workouts: input.workouts,
+      todayIso: input.dateIso,
+      now: input.now,
+    },
+  );
+
+  const session: PlanSession = {
+    ...parsedPlan.sessions[0],
+    id: `ai-${input.dateIso}-daily`,
+  };
+
+  // Guardrail keras: Sleep Score < 60 tidak boleh menghasilkan sesi intensitas tinggi
+  if (input.sleepScore < 60 && session.kind === 'speed') {
+    return buildRuleBasedDailyWorkout(input);
+  }
+
+  return {
+    summary: parsedPlan.summary,
+    session,
+    source: 'gemini',
+  };
+}
+
+export async function generateDailyAiWorkout(
+  input: DailyAiWorkoutInput,
+  opts: RequestAiCoachOptions = {},
+): Promise<DailyAiWorkoutResult> {
+  const apiKey = (opts.apiKey ?? loadGeminiApiKey()).trim();
+  const online = opts.isOnline ?? (typeof navigator !== 'undefined' ? navigator.onLine : true);
+  if (!apiKey || !online) {
+    return buildRuleBasedDailyWorkout(input);
+  }
+
+  try {
+    const raw = await callGeminiText(
+      buildDailyAiWorkoutPrompt(input),
+      { ...opts, apiKey, isOnline: online },
+      { responseMimeType: 'application/json', temperature: 0.35 },
+    );
+    return parseDailyAiWorkoutResponse(raw, input);
+  } catch (err) {
+    if (shouldFallbackFromError(err)) {
+      return buildRuleBasedDailyWorkout(input);
+    }
+    throw err;
+  }
+}
+
+export function buildRuleBasedWeeklySchedule(input: AiTrainingPlanInput): AiTrainingPlanResult {
+  const now = input.now ?? Date.now();
+  const todayIso = input.todayIso ?? isoFromLocal(now);
+  const weekStart = input.weekStartIso ?? todayIso;
+  const weekEnd = input.weekEndIso ?? addDays(weekStart, 6);
+  const raceIso = input.profile.targetRaceDate > 0 ? isoFromRaceTs(input.profile.targetRaceDate) : null;
+  const raceLimit = raceIso ? dayNum(raceIso) : null;
+
+  const minDay = Math.max(dayNum(weekStart), dayNum(todayIso));
+  const maxDay = raceLimit != null ? Math.min(dayNum(weekEnd), raceLimit - 1) : dayNum(weekEnd);
+
+  const candidateDays: IsoDate[] = [];
+  for (let d = minDay; d <= maxDay; d++) {
+    candidateDays.push(fromDayNum(d));
+  }
+
+  const preferredDays = input.trainingDays.length > 0 ? input.trainingDays : [2, 4, 0];
+  let chosen = candidateDays.filter((iso) => preferredDays.includes(weekdayOf(iso)));
+  if (chosen.length === 0) chosen = candidateDays;
+
+  // Pertahankan pola optimal 3x/minggu bila slot tersedia cukup banyak
+  if (chosen.length > 3) {
+    chosen = [chosen[0], chosen[Math.floor(chosen.length / 2)], chosen[chosen.length - 1]];
+  }
+
+  if (chosen.length === 0) {
+    const safeDate = raceLimit != null && dayNum(todayIso) >= raceLimit ? fromDayNum(raceLimit - 1) : todayIso;
+    chosen = [safeDate];
+  }
+
+  const zones = getKarvonenZoneMap(input.profile, input.workouts);
+  const readiness = getSleepReadiness(input.sleepScore ?? 78);
+  const paceEst = input.latestAvgPaceSec && input.latestAvgPaceSec > 0 ? input.latestAvgPaceSec : 390;
+  const baseVol = Math.max(12, input.weeklyVolumeKm || 16);
+  const volFactor = readiness.status === 'pemulihan' ? 0.7 : readiness.status === 'cukup' ? 0.85 : 1;
+  const targetWeekKm = Math.round(baseVol * volFactor * 10) / 10;
+
+  const sessions: PlanSession[] = chosen.map((dateIso, idx) => {
+    const isFirst = idx === 0;
+    const isLast = idx === chosen.length - 1;
+
+    if (readiness.status === 'pemulihan' || input.acwr.status === 'high_fatigue') {
+      const hr: [number, number] = [zones[1][0], zones[2][1]];
+      const durationMin = isLast && chosen.length >= 2 ? 32 : 26;
+      const km = Math.round((targetWeekKm / chosen.length) * 10) / 10;
+      return {
+        id: `ai-${dateIso}-${idx}`,
+        weekNo: 1,
+        phase: 'build',
+        kind: 'recovery',
+        name: isFirst ? 'Easy Recovery (Pemulihan)' : 'Easy Run Zona 1–2',
+        steps: [`Lari santai ${durationMin} menit menjaga HR di ${hr[0]}–${hr[1]} bpm.`],
+        date: dateIso,
+        baseDate: dateIso,
+        distanceKm: km,
+        durationMin,
+        zone: 'easy',
+        hr,
+      };
+    }
+
+    if (chosen.length >= 2 && isLast) {
+      const longKm = Math.max(5, Math.round(targetWeekKm * 0.4 * 10) / 10);
+      const durationMin = Math.max(35, Math.round((longKm * paceEst) / 60));
+      return {
+        id: `ai-${dateIso}-${idx}`,
+        weekNo: 1,
+        phase: 'build',
+        kind: 'long',
+        name: 'Long Run Aerobik',
+        steps: [`Pertahankan ritme nyaman di Zona 2 (${zones[2][0]}–${zones[2][1]} bpm) sepanjang ${longKm.toFixed(1)} km.`],
+        date: dateIso,
+        baseDate: dateIso,
+        distanceKm: longKm,
+        durationMin,
+        zone: 'easy',
+        hr: zones[2],
+      };
+    }
+
+    if (chosen.length >= 3 && idx === 1) {
+      if (readiness.status === 'prima') {
+        const workHr: [number, number] = [zones[4][0], zones[5][1]];
+        const blocks = structuredClone(WORKOUT_PRESETS.norwegian4x4.blocks);
+        const rep = blocks[1];
+        if (rep && rep.type === 'repeat' && rep.steps[0]) rep.steps[0].hrRange = workHr;
+        return {
+          id: `ai-${dateIso}-${idx}`,
+          weekNo: 1,
+          phase: 'build',
+          kind: 'speed',
+          name: 'Norwegian 4×4 (VO2 Max)',
+          steps: [
+            `Warm Up 10 mnt Z2, 4×4 mnt Z4–Z5 (${workHr[0]}–${workHr[1]} bpm) jeda 3 mnt Z2, Cool Down 5 mnt.`,
+          ],
+          structuredSteps: blocks,
+          date: dateIso,
+          baseDate: dateIso,
+          distanceKm: 7.0,
+          durationMin: 43,
+          zone: 'interval',
+          hr: workHr,
+        };
+      }
+      const hr = zones[3];
+      return {
+        id: `ai-${dateIso}-${idx}`,
+        weekNo: 1,
+        phase: 'build',
+        kind: 'speed',
+        name: 'Tempo Terkontrol Zona 3',
+        steps: [`10 mnt pemanasan Z2, 15 mnt tempo stabil Z3 (${hr[0]}–${hr[1]} bpm), 7 mnt pendinginan.`],
+        date: dateIso,
+        baseDate: dateIso,
+        distanceKm: 5.2,
+        durationMin: 32,
+        zone: 'interval',
+        hr,
+      };
+    }
+
+    const easyKm = Math.max(3.5, Math.round((targetWeekKm * 0.28) * 10) / 10);
+    const durationMin = Math.max(25, Math.round((easyKm * paceEst) / 60));
+    return {
+      id: `ai-${dateIso}-${idx}`,
+      weekNo: 1,
+      phase: 'build',
+      kind: 'recovery',
+      name: 'Easy Run Aerobik',
+      steps: [`Lari santai ${durationMin} menit di Zona 2 (${zones[2][0]}–${zones[2][1]} bpm).`],
+      date: dateIso,
+      baseDate: dateIso,
+      distanceKm: easyKm,
+      durationMin,
+      zone: 'easy',
+      hr: zones[2],
+    };
+  });
+
+  const summary =
+    readiness.status === 'pemulihan'
+      ? `Sleep Score ${readiness.score}/100 (Pemulihan): jadwal mingguan fokus pemulihan ringan Z1–Z2 (${sessions.length} sesi).`
+      : readiness.status === 'cukup'
+        ? `Sleep Score ${readiness.score}/100 (Cukup): volume dipangkas ±15% dengan pola ${sessions.length} sesi/minggu di Zona 2–3 Karvonen.`
+        : `Sleep Score ${readiness.score}/100 (Prima): jadwal ${sessions.length} sesi terstruktur lengkap dengan pendorong VO2 Max & Long Run Zona 2.`;
+
+  return {
+    summary,
+    sessions,
+    source: 'fallback',
+  };
+}
+
+export async function generateWeeklyAiSchedule(
+  input: AiTrainingPlanInput,
+  opts: RequestAiCoachOptions = {},
+): Promise<AiTrainingPlanResult & { source: 'gemini' | 'fallback' }> {
+  const apiKey = (opts.apiKey ?? loadGeminiApiKey()).trim();
+  const online = opts.isOnline ?? (typeof navigator !== 'undefined' ? navigator.onLine : true);
+  if (!apiKey || !online) {
+    return { ...buildRuleBasedWeeklySchedule(input), source: 'fallback' };
+  }
+
+  try {
+    const res = await generateAiTrainingPlan(input, { ...opts, apiKey, isOnline: online });
+    if ((input.sleepScore ?? 78) < 60 && res.sessions[0]?.kind === 'speed') {
+      const dailyFallback = buildRuleBasedDailyWorkout({
+        dateIso: res.sessions[0].date,
+        sleepScore: input.sleepScore ?? 55,
+        profile: input.profile,
+        acwr: input.acwr,
+        efTrend: input.efTrend,
+        latestDriftPct: input.latestDriftPct,
+        weeklyVolumeKm: input.weeklyVolumeKm,
+        latestAvgPaceSec: input.latestAvgPaceSec,
+        workouts: input.workouts,
+        now: input.now,
+      });
+      res.sessions[0] = { ...dailyFallback.session, id: res.sessions[0].id };
+    }
+    return { ...res, source: 'gemini' };
+  } catch (err) {
+    if (shouldFallbackFromError(err)) {
+      return { ...buildRuleBasedWeeklySchedule(input), source: 'fallback' };
+    }
+    throw err;
+  }
 }
 
 // ───────────────────── AI Program Results Evaluator ─────────────────────

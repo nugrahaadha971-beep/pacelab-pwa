@@ -1,5 +1,6 @@
 // Logika murni untuk endpoint /api/race-day-analyze. Dipisah dari server.ts agar bisa dites tanpa Express/Gemini.
 import { GEMINI_MODEL_PRIORITY } from '../analytics/aiCoach.ts';
+import { normalizeRaceDistance } from '../analytics/predictor.ts';
 
 /** Model bawaan server (sebelumnya satu-satunya model). Tetap dicoba pertama, lalu rantai model klien sebagai cadangan. */
 export const SERVER_DEFAULT_MODEL = 'gemini-4-hydrogen';
@@ -14,7 +15,6 @@ export function resolveModels(env: { GEMINI_MODELS?: string; GEMINI_MODEL?: stri
 
 // ── Sanitasi payload dari klien (jangan percaya teks bebas yang masuk ke prompt) ──
 
-const DISTANCES = new Set(['5K', '10K', '21.1K', '42.2K']);
 const ACWR_STATUSES = new Set(['sweet_spot', 'undertraining', 'high_fatigue', 'unknown']);
 
 /** Buang karakter kontrol/baris baru, rapatkan, dan potong. Kosong → null. */
@@ -50,9 +50,9 @@ export interface RaceDaySnapshot {
 export function sanitizeSnapshot(raw: unknown): RaceDaySnapshot | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
-  const distance = typeof r.targetDistance === 'string' ? r.targetDistance : '';
+  const distance = normalizeRaceDistance(r.targetDistance);
   const finishSec = num(r.estimatedFinishSec);
-  if (!DISTANCES.has(distance) || finishSec == null || finishSec <= 0 || finishSec > 86_400) return null;
+  if (!distance || finishSec == null || finishSec <= 0 || finishSec > 86_400) return null;
   const status = typeof r.acwrStatus === 'string' && ACWR_STATUSES.has(r.acwrStatus) ? r.acwrStatus : 'unknown';
   return {
     targetDistance: distance,

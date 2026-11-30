@@ -124,6 +124,8 @@ export interface ScheduleState {
   aiSessions?: PlanSession[];
   /** Ringkasan analisis program hasil Gemini AI. */
   aiSummary?: string;
+  /** Riwayat Sleep Score (1–100) per tanggal lokal YYYY-MM-DD. */
+  sleepScores?: Record<IsoDate, number>;
 }
 
 export const DEFAULT_SCHEDULE_STATE: ScheduleState = { days: [2, 4, 6, 0], shift: 0, overrides: {}, done: {} };
@@ -246,6 +248,15 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
     ? [...new Set(r.deletedIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map((id) => id.trim()))]
     : [];
 
+  const sleepScores: Record<IsoDate, number> = {};
+  if (typeof r.sleepScores === 'object' && r.sleepScores !== null) {
+    for (const [k, v] of Object.entries(r.sleepScores)) {
+      if (isValidIso(k) && typeof v === 'number' && Number.isFinite(v)) {
+        sleepScores[k] = Math.max(1, Math.min(100, Math.round(v)));
+      }
+    }
+  }
+
   const out: ScheduleState = { days: days.length ? days : [...DEFAULT_SCHEDULE_STATE.days], shift, overrides, done };
   if (customSessions.length > 0) out.customSessions = customSessions;
   if (programTitle) out.programTitle = programTitle;
@@ -255,6 +266,7 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
   if (deletedIds.length > 0) out.deletedIds = deletedIds;
   if (aiSessions.length > 0) out.aiSessions = aiSessions;
   if (aiSummary) out.aiSummary = aiSummary;
+  if (Object.keys(sleepScores).length > 0) out.sleepScores = sleepScores;
   return out;
 }
 
@@ -292,6 +304,71 @@ export function toggleDone(state: ScheduleState, id: string): ScheduleState {
   if (done[id]) delete done[id];
   else done[id] = true;
   return { ...state, done };
+}
+
+export const DEFAULT_SLEEP_SCORE = 78;
+
+export function clampSleepScore(score: number): number {
+  if (!Number.isFinite(score)) return DEFAULT_SLEEP_SCORE;
+  return Math.max(1, Math.min(100, Math.round(score)));
+}
+
+export function setSleepScore(state: ScheduleState, dateIso: IsoDate, score: number): ScheduleState {
+  if (!isValidIso(dateIso)) return state;
+  return {
+    ...state,
+    initialized: true,
+    sleepScores: {
+      ...(state.sleepScores ?? {}),
+      [dateIso]: clampSleepScore(score),
+    },
+  };
+}
+
+/** Simpan atau perbarui 1 sesi AI untuk tanggal spesifik tanpa menghapus AI sesi di hari lain. */
+export function upsertAiSessionForDate(
+  state: ScheduleState,
+  session: PlanSession,
+  aiSummary?: string,
+): ScheduleState {
+  const effDate = (s: PlanSession) => state.overrides[s.id] ?? s.date;
+  const existingAi = state.aiSessions ?? [];
+  const existingCustom = state.customSessions ?? [];
+
+  const removedIds = new Set<string>();
+  for (const s of existingAi) {
+    if (effDate(s) === session.date || s.id === session.id) removedIds.add(s.id);
+  }
+  for (const s of existingCustom) {
+    if (effDate(s) === session.date) removedIds.add(s.id);
+  }
+
+  const nextAi = [...existingAi.filter((s) => effDate(s) !== session.date && s.id !== session.id), session].sort(
+    (a, b) => dayNum(a.date) - dayNum(b.date),
+  );
+  const nextCustom = existingCustom.filter((s) => effDate(s) !== session.date);
+
+  const overrides = { ...state.overrides };
+  const done = { ...state.done };
+  for (const id of removedIds) {
+    delete overrides[id];
+    delete done[id];
+  }
+
+  const deletedIds = (state.deletedIds ?? []).filter((id) => id !== session.id);
+  const { customSessions: _oldC, aiSessions: _oldA, aiSummary: _oldS, deletedIds: _oldD, ...rest } = state;
+  const summary = aiSummary?.trim() || state.aiSummary;
+
+  return {
+    ...rest,
+    initialized: true,
+    overrides,
+    done,
+    ...(nextCustom.length > 0 ? { customSessions: nextCustom } : {}),
+    aiSessions: nextAi,
+    ...(summary ? { aiSummary: summary } : {}),
+    ...(deletedIds.length > 0 ? { deletedIds } : {}),
+  };
 }
 /** Tukar tanggal dua sesi (berdasarkan tanggal efektif saat ini). */
 export function swapSessions(state: ScheduleState, a: PlanSession, b: PlanSession): ScheduleState {

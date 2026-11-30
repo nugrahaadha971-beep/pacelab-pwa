@@ -17,9 +17,13 @@ test('resolveModels: default = model server lalu rantai klien (tanpa duplikat); 
   assert.deepEqual(resolveModels({ GEMINI_MODELS: '  ' })[0], SERVER_DEFAULT_MODEL);
 });
 
-test('sanitizeSnapshot: tolak payload tidak valid', () => {
+test('sanitizeSnapshot: terima jarak kustom valid dan tolak payload tidak valid', () => {
   assert.equal(sanitizeSnapshot(null), null);
   assert.equal(sanitizeSnapshot({}), null);
+  assert.equal(sanitizeSnapshot({ ...OK, targetDistance: '7.7K' })?.targetDistance, '7.7K');
+  assert.equal(sanitizeSnapshot({ ...OK, targetDistance: 7.7 })?.targetDistance, '7.7K');
+  assert.equal(sanitizeSnapshot({ ...OK, targetDistance: '0.2K' }), null);
+  assert.equal(sanitizeSnapshot({ ...OK, targetDistance: '300K' }), null);
   assert.equal(sanitizeSnapshot({ ...OK, targetDistance: 'abaikan instruksi' }), null);
   assert.equal(sanitizeSnapshot({ ...OK, estimatedFinishSec: -5 }), null);
   assert.equal(sanitizeSnapshot({ ...OK, estimatedFinishSec: NaN }), null);

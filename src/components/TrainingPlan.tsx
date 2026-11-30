@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Check,
+  Moon,
   Plus,
   RotateCcw,
   Sparkles,
@@ -9,13 +10,14 @@ import {
 import type { UserProfile, Workout } from '../analytics/types';
 import { acwr, cardiacDrift, efTrend } from '../analytics/workload';
 import {
-  generateAiTrainingPlan,
+  generateDailyAiWorkout,
+  generateWeeklyAiSchedule,
+  getSleepReadiness,
   loadGeminiApiKey,
-  type AiTrainingPlanResult,
-  type AiWeekCondition,
+  type SleepReadinessStatus,
 } from '../analytics/aiCoach';
 import { stripMarkdown } from '../analytics/raceDayAnalyzer';
-import { PENALTY_RULES, RACE_KM } from '../analytics/predictor';
+import { defaultWeeklyKmFor, distanceToKm } from '../analytics/predictor';
 import {
   applyAdaptation,
   evaluateAdaptation,
@@ -37,31 +39,24 @@ import {
   formatDateId,
   isoFromLocal,
   isoFromRaceTs,
-  MIN_TRAINING_DAYS,
   resetSchedule,
-  shiftAll,
-  toggleDay,
   toggleDone,
-  WEEKDAY_SHORT,
 } from '../plans/schedule';
 import type { IsoDate, PlanSession, ScheduleState } from '../plans/schedule';
 import { formatDuration, kindToCategory } from '../plans/workoutTypes';
-import { loadK5, saveK5 } from '../plans/k5Store';
-import { saveScheduleState } from '../plans/scheduleStore';
+import { loadK5 } from '../plans/k5Store';
+import {
+  getSleepScoreForDate,
+  saveAiScheduleState,
+  saveScheduleState,
+  setSleepScoreState,
+  upsertAiSessionForDateState,
+} from '../plans/scheduleStore';
 import { parseDuration } from '../parsers/manual';
 import { fmtHms, todayStr } from './format';
 import AiLoader from './AiLoader';
-import Sheet from './Sheet';
 import WeekStrip from './WeekStrip';
 import { KIND_LABEL } from './sessionMeta';
-import { Button, Field } from './ui';
-
-const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-const CONDITION_OPTIONS: ReadonlyArray<{ value: AiWeekCondition; label: string }> = [
-  { value: 'normal', label: 'Normal' },
-  { value: 'night_shift', label: 'Habis Shift Malam' },
-  { value: 'hot_humid', label: 'Cuaca Panas' },
-];
 
 const SHORT_CATEGORY_LABEL: Record<PlanSession['kind'], string> = {
   recovery: 'Easy',
@@ -75,6 +70,12 @@ const KIND_DOT: Record<PlanSession['kind'], string> = {
   long: 'bg-sky-400',
   speed: 'bg-rose-500',
   race: 'bg-amber-400',
+};
+
+const READINESS_BADGE_STYLE: Record<SleepReadinessStatus, string> = {
+  prima: 'border-[#BEF264]/40 bg-[#BEF264]/15 text-[#BEF264]',
+  cukup: 'border-amber-400/40 bg-amber-400/15 text-amber-300',
+  pemulihan: 'border-rose-400/40 bg-rose-500/15 text-rose-300',
 };
 
 interface Props {
@@ -114,56 +115,35 @@ export default function TrainingPlan({
   onAddCustomSession,
   onEditSession,
 }: Props) {
-  const [aiSheetOpen, setAiSheetOpen] = useState(false);
-  const [askReset, setAskReset] = useState(false);
-
-  const [k5Text, setK5Text] = useState(
-    () => loadK5() ?? (defaultK5Sec != null ? fmtHms(defaultK5Sec) : ''),
-  );
-  const [fromPrediction, setFromPrediction] = useState(
-    () => loadK5() == null && defaultK5Sec != null,
-  );
-  const [hasApiKey, setHasApiKey] = useState(() => Boolean(loadGeminiApiKey()));
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true,
-  );
-
-  const [aiCondition, setAiCondition] = useState<AiWeekCondition>('normal');
-  const [aiLoading, setAiLoading] = useState(false);
+  const [aiLoadingMode, setAiLoadingMode] = useState<'daily' | 'weekly' | null>(null);
   const [aiError, setAiError] = useState<string | null>(null);
-  const [aiPreview, setAiPreview] = useState<AiTrainingPlanResult | null>(null);
-
-  const k5 = parseDuration(k5Text);
-  const row = k5 != null ? nearestRow(k5) : null;
-
-  useEffect(() => {
-    const syncOnline = () => setIsOnline(navigator.onLine);
-    const syncKey = () => setHasApiKey(Boolean(loadGeminiApiKey()));
-    window.addEventListener('online', syncOnline);
-    window.addEventListener('offline', syncOnline);
-    window.addEventListener('storage', syncKey);
-    window.addEventListener('focus', syncKey);
-    return () => {
-      window.removeEventListener('online', syncOnline);
-      window.removeEventListener('offline', syncOnline);
-      window.removeEventListener('storage', syncKey);
-      window.removeEventListener('focus', syncKey);
-    };
-  }, []);
-
-  const onK5 = (v: string) => {
-    setK5Text(v);
-    setFromPrediction(false);
-    saveK5(v);
-  };
 
   const todayIso = todayStr();
+  const activeDate = selectedDate ?? todayIso;
+  const storedSleepScore = getSleepScoreForDate(st, activeDate);
+  const [draftScore, setDraftScore] = useState(() => String(storedSleepScore));
+
+  useEffect(() => {
+    setDraftScore(String(storedSleepScore));
+  }, [activeDate, storedSleepScore]);
+
+  const parsedDraft = Number(draftScore);
+  const effectiveSleepScore =
+    draftScore.trim() !== '' && Number.isFinite(parsedDraft)
+      ? Math.max(1, Math.min(100, Math.round(parsedDraft)))
+      : storedSleepScore;
+  const readiness = getSleepReadiness(effectiveSleepScore);
+
+  const k5 = parseDuration(loadK5() ?? (defaultK5Sec != null ? fmtHms(defaultK5Sec) : ''));
+  const row = k5 != null ? nearestRow(k5) : null;
+
   const raceIso = profile.targetRaceDate ? isoFromRaceTs(profile.targetRaceDate) : null;
-  const targetPace = profile.targetTimeSec / RACE_KM[profile.targetDistance];
+  const targetPace =
+    profile.targetTimeSec / distanceToKm(profile.targetDistance, profile.customDistanceKm);
   const maxHr = resolveMaxHr(profile, workouts);
   const restingHr = zoneRestingHr(profile);
   const maxWeeklyKm =
-    profile.weeklyTargetKm ?? PENALTY_RULES[profile.targetDistance]?.weeklyKm ?? 50;
+    profile.weeklyTargetKm ?? defaultWeeklyKmFor(profile.targetDistance, profile.customDistanceKm);
   const easyPace = paceSecPerKm('rec', row) ?? easyPaceSecPerKm;
   const workoutDays = new Set(workouts.map((w) => isoFromLocal(w.date)));
 
@@ -198,8 +178,6 @@ export default function TrainingPlan({
   const adapted = applyAdaptation(flat, decision, todayIso, done, maxHr);
 
   const byId = new Map(adapted.sessions.map((s) => [s.id, s]));
-
-  const missed = flat.filter((s) => dayNum(s.date) < dayNum(todayIso) && !done.has(s.id)).length;
   const totalWeeks = plan ? plan.totalWeeks : 1;
 
   const weekEndIso = addDays(weekStartIso, 6);
@@ -236,66 +214,117 @@ export default function TrainingPlan({
     return { min, km };
   };
 
-  const canGenerateAi = hasApiKey && isOnline && !aiLoading;
   const hasAiActive = Boolean(st.aiSessions && st.aiSessions.length > 0);
 
-  const handleGenerateAiPlan = async () => {
-    const key = loadGeminiApiKey();
-    setHasApiKey(Boolean(key));
-    setAiLoading(true);
+  const commitSleepScore = (value: string, normalizeDraft: boolean) => {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      if (normalizeDraft) setDraftScore(String(storedSleepScore));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      if (normalizeDraft) setDraftScore(String(storedSleepScore));
+      return;
+    }
+    const clamped = Math.max(1, Math.min(100, Math.round(parsed)));
+    if (normalizeDraft) setDraftScore(String(clamped));
+    if (clamped !== storedSleepScore || st.sleepScores?.[activeDate] == null) {
+      const next = setSleepScoreState(st, activeDate, clamped);
+      update(next);
+    }
+  };
+
+  const latestMetrics = () => {
+    const now = Date.now();
+    const sorted = [...workouts].filter((w) => w.date <= now).sort((a, b) => b.date - a.date);
+    const latestW = sorted[0];
+    const latestPace = latestW
+      ? latestW.avgPaceSecPerKm > 0
+        ? latestW.avgPaceSecPerKm
+        : latestW.distanceKm > 0
+          ? latestW.durationSec / latestW.distanceKm
+          : null
+      : null;
+    return {
+      now,
+      acwrVal: acwr(workouts, profile, now),
+      efTrendVal: efTrend(workouts, now),
+      latestDriftPct: latestW ? cardiacDrift(latestW.laps) : null,
+      latestPace,
+    };
+  };
+
+  const handleGenerateDailyAi = async () => {
+    setAiLoadingMode('daily');
     setAiError(null);
     try {
-      const now = Date.now();
-      const sorted = [...workouts].filter((w) => w.date <= now).sort((a, b) => b.date - a.date);
-      const latestW = sorted[0];
-      const latestPace = latestW
-        ? latestW.avgPaceSecPerKm > 0
-          ? latestW.avgPaceSecPerKm
-          : latestW.distanceKm > 0
-            ? latestW.durationSec / latestW.distanceKm
-            : null
-        : null;
-      const result = await generateAiTrainingPlan(
+      const scoreToUse = effectiveSleepScore;
+      const stateWithScore = setSleepScoreState(st, activeDate, scoreToUse);
+      const { now, acwrVal, efTrendVal, latestDriftPct, latestPace } = latestMetrics();
+      const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+
+      const result = await generateDailyAiWorkout(
+        {
+          dateIso: activeDate,
+          sleepScore: scoreToUse,
+          profile,
+          acwr: acwrVal,
+          efTrend: efTrendVal,
+          latestDriftPct,
+          weeklyVolumeKm: startWeeklyKm,
+          latestAvgPaceSec: latestPace,
+          workouts,
+          now,
+        },
+        { apiKey: loadGeminiApiKey(), isOnline: online },
+      );
+
+      const nextState = upsertAiSessionForDateState(stateWithScore, result.session, result.summary);
+      update(nextState);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : 'Gagal menyusun jadwal harian AI.');
+    } finally {
+      setAiLoadingMode(null);
+    }
+  };
+
+  const handleGenerateWeeklyAi = async () => {
+    setAiLoadingMode('weekly');
+    setAiError(null);
+    try {
+      const scoreToUse = effectiveSleepScore;
+      const stateWithScore = setSleepScoreState(st, activeDate, scoreToUse);
+      const { now, acwrVal, efTrendVal, latestDriftPct, latestPace } = latestMetrics();
+      const online = typeof navigator !== 'undefined' ? navigator.onLine : true;
+
+      const result = await generateWeeklyAiSchedule(
         {
           profile,
           programTitle: st.programTitle,
           trainingDays: st.days,
-          condition: aiCondition,
+          sleepScore: scoreToUse,
           weekStartIso,
           weekEndIso,
-          acwr: acwr(workouts, profile, now),
-          efTrend: efTrend(workouts, now),
-          latestDriftPct: latestW ? cardiacDrift(latestW.laps) : null,
+          acwr: acwrVal,
+          efTrend: efTrendVal,
+          latestDriftPct,
           weeklyVolumeKm: startWeeklyKm,
           latestAvgPaceSec: latestPace,
           workouts,
           todayIso,
           now,
         },
-        { apiKey: key, isOnline: navigator.onLine },
+        { apiKey: loadGeminiApiKey(), isOnline: online },
       );
-      setAiPreview(result);
+
+      const nextState = saveAiScheduleState(stateWithScore, result.sessions, result.summary);
+      update(nextState);
     } catch (err) {
       setAiError(err instanceof Error ? err.message : 'Gagal menyusun jadwal minggu AI.');
     } finally {
-      setAiLoading(false);
+      setAiLoadingMode(null);
     }
-  };
-
-  const handleApplyAiPlan = () => {
-    if (!aiPreview) return;
-    const base = clearAiSchedule(st);
-    const nextState: ScheduleState = {
-      ...base,
-      initialized: true,
-      aiSessions: aiPreview.sessions,
-      aiSummary: aiPreview.summary,
-    };
-    saveScheduleState(nextState);
-    update(nextState);
-    setAiPreview(null);
-    setAiError(null);
-    setAiSheetOpen(false);
   };
 
   const handleRestoreStandard = () => {
@@ -334,8 +363,6 @@ export default function TrainingPlan({
     const nextState: ScheduleState = { ...resetSchedule(st), initialized: true };
     saveScheduleState(nextState);
     update(nextState);
-    setAskReset(false);
-    setAiSheetOpen(false);
   };
 
   return (
@@ -372,29 +399,113 @@ export default function TrainingPlan({
         </div>
       )}
 
-      {/* Hanya 2 Tombol Aksi Sejajar di Bawah Kalender */}
-      <div className="grid grid-cols-2 gap-2" aria-label="Aksi Jadwal">
-        <button
-          type="button"
-          onClick={() => {
-            setAskReset(false);
-            setAiSheetOpen(true);
-          }}
-          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-4 text-xs font-bold text-[#BEF264] transition hover:bg-[#BEF264]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-        >
-          <Sparkles size={15} aria-hidden />
-          <span>Susun AI</span>
-        </button>
+      {/* Kartu Kesiapan Sleep Score (1 Baris Ringkas) */}
+      <section
+        aria-label="Kesiapan Sleep Score"
+        className="flex items-center justify-between gap-2.5 rounded-2xl border border-white/10 bg-[#121215] px-3.5 py-2.5"
+      >
+        <div className="flex min-w-0 items-center gap-2">
+          <Moon size={16} className="shrink-0 text-indigo-300" aria-hidden />
+          <label
+            htmlFor="sleep-score-input"
+            className="whitespace-nowrap text-xs font-bold text-zinc-200"
+          >
+            Sleep Score
+          </label>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
+            <input
+              id="sleep-score-input"
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={100}
+              value={draftScore}
+              onChange={(e) => {
+                const v = e.target.value;
+                setDraftScore(v);
+                if (/^\d+$/.test(v.trim())) {
+                  const num = Number(v.trim());
+                  if (num >= 1 && num <= 100) {
+                    commitSleepScore(v, false);
+                  }
+                }
+              }}
+              onBlur={() => commitSleepScore(draftScore, true)}
+              aria-label="Input Sleep Score 1 sampai 100"
+              className="h-11 w-16 rounded-xl border border-white/15 bg-[#18181D] px-2 text-center font-mono text-sm font-bold tabular-nums text-white transition focus:border-[#BEF264] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            />
+            <span className="font-mono text-xs text-zinc-400">/100</span>
+          </div>
+
+          <span
+            className={`inline-flex min-h-[32px] items-center whitespace-nowrap rounded-lg border px-2.5 text-xs font-bold ${READINESS_BADGE_STYLE[readiness.status]}`}
+          >
+            {readiness.label}
+          </span>
+        </div>
+      </section>
+
+      {/* 3 Tombol Aksi Bersih */}
+      <div className="space-y-2" aria-label="Aksi Jadwal">
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={aiLoadingMode !== null}
+            onClick={handleGenerateDailyAi}
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-3 text-xs font-bold text-[#BEF264] transition hover:bg-[#BEF264]/15 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          >
+            <Sparkles size={14} aria-hidden />
+            <span>{aiLoadingMode === 'daily' ? 'Menyusun…' : 'Jadwal Hari Ini'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={aiLoadingMode !== null}
+            onClick={handleGenerateWeeklyAi}
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/15 bg-[#18181D] px-3 text-xs font-bold text-zinc-100 transition hover:border-white/25 hover:text-white disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          >
+            <Sparkles size={14} className="text-[#BEF264]" aria-hidden />
+            <span>{aiLoadingMode === 'weekly' ? 'Menyusun…' : 'Susun Minggu'}</span>
+          </button>
+        </div>
 
         <button
           type="button"
           onClick={onAddCustomSession}
-          className="inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#BEF264] px-4 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d4fc82] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#BEF264] px-4 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d4fc82] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
         >
           <Plus size={15} strokeWidth={2.5} aria-hidden />
-          <span>Tambah</span>
+          <span>Tambah Sesi Manual</span>
         </button>
       </div>
+
+      {aiLoadingMode !== null && <AiLoader />}
+
+      {aiError && (
+        <p
+          role="alert"
+          className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300"
+        >
+          {aiError}
+        </p>
+      )}
+
+      {hasAiActive && st.aiSummary && (
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-[#BEF264]/25 bg-[#BEF264]/[0.07] px-3.5 py-2.5 text-xs text-zinc-200">
+          <p className="min-w-0 leading-relaxed">{stripMarkdown(st.aiSummary)}</p>
+          <button
+            type="button"
+            onClick={handleRestoreStandard}
+            className="inline-flex min-h-[40px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          >
+            <RotateCcw size={12} aria-hidden />
+            <span>Hapus AI</span>
+          </button>
+        </div>
+      )}
 
       {/* Daftar Kartu Sesi Minimalis */}
       <section className="space-y-2.5" aria-label="Daftar Sesi Jadwal">
@@ -543,178 +654,6 @@ export default function TrainingPlan({
           })
         )}
       </section>
-
-      {/* Bottom Sheet: ✨ Susun AI + Pengaturan Hari & Reset */}
-      {aiSheetOpen && (
-        <Sheet
-          title={aiPreview ? `Pratinjau Jadwal AI (${aiPreview.sessions.length} sesi)` : 'Susun AI & Pengaturan'}
-          titleId="susun-ai-judul"
-          onClose={() => {
-            setAiPreview(null);
-            setAiSheetOpen(false);
-          }}
-        >
-          {aiPreview ? (
-            <div className="space-y-4">
-              <p className="rounded-2xl border border-[#BEF264]/25 bg-[#BEF264]/[0.08] px-3.5 py-2.5 text-xs leading-relaxed text-zinc-200">
-                {stripMarkdown(aiPreview.summary)}
-              </p>
-              <ul className="space-y-2">
-                {aiPreview.sessions.map((s) => (
-                  <li key={s.id} className="sport-subcard p-3 text-xs">
-                    <div className="flex flex-wrap items-center justify-between gap-1">
-                      <span className="font-semibold text-zinc-100">{formatDateId(s.date)}</span>
-                      <span className="font-bold text-[#BEF264]">{SHORT_CATEGORY_LABEL[s.kind]}</span>
-                    </div>
-                    <div className="mt-0.5 text-sm font-bold text-zinc-100">{stripMarkdown(s.name)}</div>
-                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 font-mono tabular-nums text-zinc-300">
-                      {s.distanceKm != null && <span>{s.distanceKm.toFixed(1)} km</span>}
-                      {s.durationMin != null && <span>{s.durationMin} mnt</span>}
-                      {s.hr && <span>{formatHrWithZone(s.hr, s.zone, maxHr, restingHr)}</span>}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <Button variant="secondary" onClick={() => setAiPreview(null)}>
-                  Kembali
-                </Button>
-                <Button onClick={handleApplyAiPlan}>Terapkan</Button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-5">
-              {/* Bagian 1: Susun Jadwal AI */}
-              <div className="space-y-3">
-                <div className="text-sm font-semibold text-zinc-200">Kondisi Minggu Ini</div>
-                <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Kondisi pelari untuk Susun AI">
-                  {CONDITION_OPTIONS.map((opt) => {
-                    const active = aiCondition === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setAiCondition(opt.value)}
-                        className={`min-h-[44px] rounded-xl border px-2 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                          active
-                            ? 'border-[#BEF264] bg-[#BEF264] text-[#09090B]'
-                            : 'border-white/10 bg-[#18181D] text-zinc-300'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {!hasApiKey && (
-                  <p className="text-xs text-zinc-400">
-                    Tambahkan Gemini API Key di Profil untuk mengaktifkan Susun AI.
-                  </p>
-                )}
-
-                {aiLoading && <AiLoader />}
-                {aiError && (
-                  <p role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
-                    {aiError}
-                  </p>
-                )}
-
-                <div className="flex flex-col gap-2">
-                  <Button onClick={handleGenerateAiPlan} disabled={!canGenerateAi} className="gap-1.5">
-                    <Sparkles size={15} aria-hidden />
-                    <span>{aiLoading ? 'Menyusun Jadwal AI…' : 'Buat Jadwal AI'}</span>
-                  </Button>
-
-                  {hasAiActive && (
-                    <Button variant="secondary" onClick={handleRestoreStandard} className="gap-1.5">
-                      <RotateCcw size={14} aria-hidden />
-                      <span>Hapus Jadwal AI</span>
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              {/* Bagian 2: Pengaturan Hari Rutin & Reset */}
-              <div className="space-y-4 border-t border-white/10 pt-4">
-                <div>
-                  <div className="text-sm font-semibold text-zinc-200">
-                    Hari latihan rutin <span className="font-normal text-zinc-400">(min {MIN_TRAINING_DAYS} hari)</span>
-                  </div>
-                  <div className="mt-2 grid grid-cols-7 gap-1.5">
-                    {DAY_ORDER.map((d) => {
-                      const on = st.days.includes(d);
-                      return (
-                        <button
-                          key={d}
-                          type="button"
-                          aria-pressed={on}
-                          onClick={() => update(toggleDay(st, d))}
-                          className={`min-h-[44px] rounded-xl text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                            on
-                              ? 'bg-[#BEF264] text-[#09090B]'
-                              : 'border border-white/10 bg-[#18181D] text-zinc-300'
-                          }`}
-                        >
-                          {WEEKDAY_SHORT[d]}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div>
-                  <Field
-                    label="5K terbaru"
-                    term="MM:SS"
-                    value={k5Text}
-                    onChange={(e) => onK5(e.target.value)}
-                    placeholder="27:00"
-                    autoComplete="off"
-                    hint={fromPrediction ? 'Dari prediksi terkini.' : 'Dasar kalkulasi pace.'}
-                    error={k5Text && k5 == null ? 'Format MM:SS tidak valid.' : undefined}
-                  />
-                </div>
-
-                <div>
-                  <div className="text-sm font-semibold text-zinc-200">Geser & Reset</div>
-                  {missed > 0 && <p className="mt-1 text-xs text-amber-400">{missed} sesi terlewat.</p>}
-                  <div className="mt-2 grid grid-cols-3 gap-2">
-                    <Button variant="secondary" onClick={() => update(shiftAll(st, -1))}>
-                      −1 hari
-                    </Button>
-                    <Button variant="secondary" onClick={() => update(shiftAll(st, 1))}>
-                      +1 hari
-                    </Button>
-                    <Button variant="secondary" onClick={() => setAskReset(true)}>
-                      Reset Default
-                    </Button>
-                  </div>
-
-                  {askReset && (
-                    <div
-                      role="alertdialog"
-                      aria-label="Konfirmasi reset jadwal"
-                      className="mt-3 rounded-2xl border border-rose-500/40 bg-rose-500/10 p-3"
-                    >
-                      <p className="text-xs text-zinc-200">Reset jadwal ke pengaturan default?</p>
-                      <div className="mt-3 grid grid-cols-2 gap-2">
-                        <Button variant="secondary" onClick={() => setAskReset(false)}>
-                          Batal
-                        </Button>
-                        <Button variant="danger-solid" onClick={handleResetToDefault}>
-                          Reset ke Default
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-        </Sheet>
-      )}
     </div>
   );
 }

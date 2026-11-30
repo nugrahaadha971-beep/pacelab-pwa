@@ -572,5 +572,148 @@ test('timeout: pesan memakai batas sebenarnya, dan total percobaan dibatasi angg
   assert.ok(calls >= 1);
 });
 
+test('getSleepReadiness mengklasifikasikan Prima (80-100), Cukup (60-79), dan Pemulihan (<60)', async () => {
+  const { getSleepReadiness } = await import('./aiCoach.ts');
+  assert.equal(getSleepReadiness(92).status, 'prima');
+  assert.equal(getSleepReadiness(92).label, 'Prima');
+  assert.equal(getSleepReadiness(78).status, 'cukup');
+  assert.equal(getSleepReadiness(78).label, 'Cukup');
+  assert.equal(getSleepReadiness(54).status, 'pemulihan');
+  assert.equal(getSleepReadiness(54).label, 'Pemulihan');
+});
 
+test('generateDailyAiWorkout: fallback offline/tanpa API key patuh Sleep Score & Karvonen HRR', async () => {
+  const { generateDailyAiWorkout } = await import('./aiCoach.ts');
+  const now = Date.UTC(2026, 10, 24, 8, 0, 0);
+  const profile = {
+    age: 30,
+    restingHr: 58,
+    maxHr: 195,
+    hrMethod: 'hrr' as const,
+    targetDistance: '5K' as const,
+    targetRaceDate: Date.UTC(2027, 0, 31),
+    targetTimeSec: 1500,
+  };
+  const common = {
+    profile,
+    acwr: { acute: 100, chronicWeekly: 100, ratio: 1.0, status: 'sweet_spot' as const },
+    efTrend: { recent: 1.4, prior: 1.38, changePct: 1.4, improving: true },
+    latestDriftPct: 3.2,
+    weeklyVolumeKm: 20,
+    latestAvgPaceSec: 390,
+    workouts: [] as Workout[],
+    now,
+  };
 
+  // Sleep Score < 60 => wajib Easy Recovery Z1-Z2 25-30 menit
+  const lowSleep = await generateDailyAiWorkout(
+    { ...common, dateIso: '2026-11-24', sleepScore: 48 },
+    { apiKey: '', isOnline: false },
+  );
+  assert.equal(lowSleep.source, 'fallback');
+  assert.equal(lowSleep.session.kind, 'recovery');
+  assert.ok((lowSleep.session.durationMin ?? 0) <= 30);
+  assert.equal(lowSleep.session.date, '2026-11-24');
+
+  // Sleep Score >= 80 di hari kerja tanpa sesi berat 48 jam => VO2 Max (Norwegian 4x4)
+  const highSleepWeekday = await generateDailyAiWorkout(
+    { ...common, dateIso: '2026-11-24', sleepScore: 88 },
+    { apiKey: '', isOnline: false },
+  );
+  assert.equal(highSleepWeekday.source, 'fallback');
+  assert.equal(highSleepWeekday.session.kind, 'speed');
+  assert.match(highSleepWeekday.session.name, /Norwegian 4×4/);
+
+  // Sleep Score >= 80 di akhir pekan (Sabtu) tanpa sesi berat 48 jam => Long Run terukur
+  const highSleepWeekend = await generateDailyAiWorkout(
+    { ...common, dateIso: '2026-11-28', sleepScore: 85 },
+    { apiKey: '', isOnline: false },
+  );
+  assert.equal(highSleepWeekend.session.kind, 'long');
+});
+
+test('generateDailyAiWorkout & generateWeeklyAiSchedule: memakai Gemini saat online + guardrail Sleep Score < 60', async () => {
+  const { generateDailyAiWorkout, generateWeeklyAiSchedule } = await import('./aiCoach.ts');
+  const now = Date.UTC(2026, 10, 24, 8, 0, 0);
+  const profile = {
+    age: 30,
+    restingHr: 58,
+    maxHr: 195,
+    hrMethod: 'hrr' as const,
+    targetDistance: '5K' as const,
+    targetRaceDate: Date.UTC(2027, 0, 31),
+    targetTimeSec: 1500,
+  };
+
+  // Simulasi Gemini mengembalikan sesi speed walau Sleep Score 45 -> guardrail menurunkan ke pemulihan
+  const speedMockFetch = (async () =>
+    new Response(
+      JSON.stringify({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    summary: 'Interval berat',
+                    session: {
+                      date: '2026-11-24',
+                      kind: 'speed',
+                      name: 'Interval VO2 Max',
+                      distanceKm: 7,
+                      durationMin: 40,
+                      hr: [170, 188],
+                      steps: ['4x1km keras'],
+                      note: 'Dorong maksimal',
+                    },
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    )) as typeof fetch;
+
+  const guarded = await generateDailyAiWorkout(
+    {
+      dateIso: '2026-11-24',
+      sleepScore: 45,
+      profile,
+      acwr: { acute: 100, chronicWeekly: 100, ratio: 1.0, status: 'sweet_spot' },
+      efTrend: { recent: 1.4, prior: 1.38, changePct: 1.4, improving: false },
+      latestDriftPct: 3.0,
+      weeklyVolumeKm: 18,
+      latestAvgPaceSec: 390,
+      workouts: [],
+      now,
+    },
+    { apiKey: 'AIzaDemo', isOnline: true, fetchImpl: speedMockFetch },
+  );
+  assert.equal(guarded.session.kind, 'recovery');
+  assert.ok((guarded.session.durationMin ?? 0) <= 30);
+
+  // Weekly fallback offline menyusun 3 sesi di minggu aktif sesuai Sleep Score
+  const weeklyOffline = await generateWeeklyAiSchedule(
+    {
+      profile,
+      trainingDays: [2, 4, 6, 0],
+      sleepScore: 72,
+      weekStartIso: '2026-11-23',
+      weekEndIso: '2026-11-29',
+      acwr: { acute: 100, chronicWeekly: 100, ratio: 1.0, status: 'sweet_spot' },
+      efTrend: { recent: 1.4, prior: 1.38, changePct: 1.4, improving: false },
+      latestDriftPct: 3.0,
+      weeklyVolumeKm: 20,
+      latestAvgPaceSec: 390,
+      workouts: [],
+      todayIso: '2026-11-23',
+      now,
+    },
+    { apiKey: '', isOnline: false },
+  );
+  assert.equal(weeklyOffline.source, 'fallback');
+  assert.equal(weeklyOffline.sessions.length, 3);
+  assert.match(weeklyOffline.summary, /Cukup/);
+});

@@ -133,3 +133,22 @@ test('requestRaceDayAnalysis memakai Structured JSON dari server saat online dan
   assert.equal(fallbackRes.analysis.source, 'offline');
   assert.match(fallbackRes.fallbackReason ?? '', /GEMINI_API_KEY/);
 });
+
+test('buildRaceDaySnapshot dan buildLocalRaceDayAnalysis mendukung jarak kustom 7.7K', () => {
+  const customProfile: UserProfile = {
+    ...profile,
+    targetDistance: '7.7K',
+    customDistanceKm: 7.7,
+    targetTimeSec: 2310, // 38:30 -> 5:00 /km
+  };
+  const snap = buildRaceDaySnapshot({ profile: customProfile, workouts: [], shoes, now: NOW });
+  assert.equal(snap.targetDistance, '7.7K');
+  assert.equal(snap.estimatedFinishSec, 2310);
+  assert.equal(snap.targetPacePerKm, '5:00 /km');
+
+  const analysis = buildLocalRaceDayAnalysis({ profile: customProfile, workouts: [], shoes, now: NOW });
+  assert.equal(analysis.pacingStrategy.length, 3);
+  assert.match(analysis.readinessHeadline, /7\.7K/);
+  assert.match(analysis.pacingStrategy[2].phase, /7,7/);
+});
+

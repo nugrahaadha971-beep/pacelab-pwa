@@ -8,7 +8,7 @@ import {
   type ProgramSessionSnapshot,
 } from '../analytics/aiCoach';
 import { stripMarkdown } from '../analytics/raceDayAnalyzer';
-import { currentVdot, PENALTY_RULES, velocityFor, ZONE_FRACTION } from '../analytics/predictor';
+import { currentVdot, defaultWeeklyKmFor, velocityFor, ZONE_FRACTION } from '../analytics/predictor';
 import { DAY_MS } from '../analytics/workload';
 import { resolveMaxHr } from '../plans/hrZones';
 import {
@@ -67,7 +67,8 @@ export default function ProgramEvaluationCard({
     const weeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
     const vd = currentVdot(workouts, now);
     const easyPace = vd != null ? 60000 / velocityFor(vd, ZONE_FRACTION.easy) : 360;
-    const maxWeeklyKm = profile.weeklyTargetKm ?? PENALTY_RULES[profile.targetDistance]?.weeklyKm ?? 50;
+    const maxWeeklyKm =
+      profile.weeklyTargetKm ?? defaultWeeklyKmFor(profile.targetDistance, profile.customDistanceKm);
 
     let flat: PlanSession[] = [];
     if (raceIso) {

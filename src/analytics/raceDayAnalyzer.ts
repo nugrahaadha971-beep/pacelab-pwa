@@ -8,8 +8,8 @@ import {
 } from './workload.ts';
 import {
   currentVdot,
-  predictAll,
-  RACE_KM,
+  distanceToKm,
+  predictForDistance,
   riegelProject,
 } from './predictor.ts';
 import { hrRange, resolveMaxHr } from '../plans/hrZones.ts';
@@ -134,8 +134,9 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
 
   const load = acwr(input.workouts, input.profile, now);
   const ef = efTrend(input.workouts, now);
-  const preds = predictAll(input.workouts, now);
-  const pred = preds[distance];
+  const targetKm = distanceToKm(distance, input.profile.customDistanceKm);
+  const profileKm = distanceToKm(input.profile.targetDistance, input.profile.customDistanceKm);
+  const pred = predictForDistance(input.workouts, now, distance, input.profile.customDistanceKm);
   const vd = currentVdot(input.workouts, now);
 
   const last28 = input.workouts.filter((w) => w.date <= now && now - w.date <= 28 * DAY_MS);
@@ -166,13 +167,13 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
         ? input.profile.targetTimeSec
         : riegelProject(
             input.profile.targetTimeSec,
-            RACE_KM[input.profile.targetDistance],
-            RACE_KM[distance],
+            profileKm,
+            targetKm,
           )
-      : RACE_KM[distance] * 360;
+      : targetKm * 360;
 
   const estimatedFinishSec = pred ? Math.round(pred.finalSec) : Math.round(profileTargetTime);
-  const targetPaceSecPerKm = estimatedFinishSec / RACE_KM[distance];
+  const targetPaceSecPerKm = estimatedFinishSec / targetKm;
 
   const shoeEntries = calcAllShoesMileage(input.workouts, safeLoadShoes(input.shoes));
   const primaryShoe = shoeEntries.find((e) => e.shoe.isDefault) ?? shoeEntries[0] ?? null;
@@ -210,10 +211,11 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
 
 function buildHydrationAdvice(estimatedFinishSec: number, distance: RaceDistance): string {
   const min = estimatedFinishSec / 60;
-  if (min <= 40 || distance === '5K') {
+  const km = distanceToKm(distance);
+  if (min <= 40 || km <= 5.5) {
     return 'Hidrasi pra-lomba cukup 250–300 ml air 60 menit sebelum start; minum secukupnya di pos air.';
   }
-  if (min <= 85 || distance === '10K') {
+  if (min <= 85 || km <= 12) {
     return `Estimasi durasi ${Math.round(min)} menit: minum 150–200 ml air atau elektrolit tiap 20–25 menit untuk mencegah dehidrasi.`;
   }
   return `Durasi panjang (~${Math.round(min)} menit): targetkan 400–600 ml cairan dan 300–500 mg natrium/jam sejak menit ke-20.`;
@@ -221,11 +223,12 @@ function buildHydrationAdvice(estimatedFinishSec: number, distance: RaceDistance
 
 function buildNutritionTip(estimatedFinishSec: number, distance: RaceDistance): string {
   const min = estimatedFinishSec / 60;
-  if (distance === '5K' || min < 55) {
+  const km = distanceToKm(distance);
+  if (km <= 5.5 || min < 55) {
     return 'Konsumsi karbohidrat ringan 2 jam sebelum start; tidak perlu energy gel di tengah lomba.';
   }
-  if (distance === '10K' || min < 85) {
-    return 'Ambil 1 energy gel 15 menit sebelum start atau di Km 5 bila intensitas terasa berat.';
+  if (km <= 12 || min < 85) {
+    return 'Ambil 1 energy gel 15 menit sebelum start atau di tengah lomba bila intensitas terasa berat.';
   }
   return 'Jadwalkan 1 energy gel tiap 35–40 menit (disertai 2–3 teguk air putih, hindari minuman manis pekat bersamaan).';
 }
@@ -254,6 +257,22 @@ function phaseLabelsFor(distance: RaceDistance): [string, string, string] {
       return ['Awal (Km 1–5)', 'Pertengahan (Km 6–16)', 'Akhir (Km 17–21,1 · Negative Split)'];
     case '42.2K':
       return ['Awal (Km 1–10)', 'Pertengahan (Km 11–32)', 'Akhir (Km 33–42,2 · Negative Split)'];
+    default: {
+      const km = distanceToKm(distance);
+      const kmLabel = Number.isInteger(km) ? String(km) : km.toFixed(1).replace('.', ',');
+      if (km <= 3) {
+        return ['Awal (Sepertiga 1)', 'Pertengahan (Sepertiga 2)', `Akhir (Menuju ${kmLabel} km · Negative Split)`];
+      }
+      const p1End = Math.max(1, Math.round(km * 0.2));
+      const p2Start = p1End + 1;
+      const p2End = Math.max(p2Start, Math.round(km * 0.75));
+      const p3Start = Math.min(Math.ceil(km), p2End + 1);
+      return [
+        p1End === 1 ? 'Awal (Km 1)' : `Awal (Km 1–${p1End})`,
+        p2Start === p2End ? `Pertengahan (Km ${p2Start})` : `Pertengahan (Km ${p2Start}–${p2End})`,
+        p3Start >= km ? `Akhir (Km ${kmLabel} · Negative Split)` : `Akhir (Km ${p3Start}–${kmLabel} · Negative Split)`,
+      ];
+    }
   }
 }
 

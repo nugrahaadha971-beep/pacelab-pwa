@@ -1,8 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { X } from 'lucide-react';
 import { db } from '../db/database';
-import type { RaceDistance, UserProfile } from '../analytics/types';
-import { PENALTY_RULES, RACE_KM } from '../analytics/predictor';
+import type { StandardRaceDistance, UserProfile } from '../analytics/types';
+import {
+  defaultWeeklyKmFor,
+  distanceToKm,
+  formatRaceDistanceLabel,
+  isStandardRaceDistance,
+  MAX_CUSTOM_RACE_KM,
+  MIN_CUSTOM_RACE_KM,
+  parseCustomDistanceKm,
+} from '../analytics/predictor';
 import { parseDuration } from '../parsers/manual';
 import { fmtPace } from '../plans/pace';
 import { isoFromRaceTs, isValidIso } from '../plans/schedule';
@@ -10,12 +18,14 @@ import { fmtHms } from './format';
 import { useDialog } from './useDialog';
 import { Button, Field, PrimaryButton } from './ui';
 
-const TARGET_DISTANCES: ReadonlyArray<{ id: RaceDistance; label: string; sub: string }> = [
+const TARGET_DISTANCES: ReadonlyArray<{ id: StandardRaceDistance; label: string; sub: string }> = [
   { id: '5K', label: '5K', sub: '5 km' },
   { id: '10K', label: '10K', sub: '10 km' },
   { id: '21.1K', label: 'Half Marathon', sub: '21,1 km' },
   { id: '42.2K', label: 'Marathon', sub: '42,2 km' },
 ];
+
+type DistanceChoice = StandardRaceDistance | 'custom';
 
 interface TargetRaceModalProps {
   profile: UserProfile;
@@ -25,7 +35,17 @@ interface TargetRaceModalProps {
 
 export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRaceModalProps) {
   const ref = useDialog<HTMLDivElement>(onClose);
-  const [distance, setDistance] = useState<RaceDistance>(profile.targetDistance);
+  const initialIsStd = isStandardRaceDistance(profile.targetDistance);
+  const [choice, setChoice] = useState<DistanceChoice>(() =>
+    isStandardRaceDistance(profile.targetDistance) ? profile.targetDistance : 'custom',
+  );
+  const [customKmText, setCustomKmText] = useState(() =>
+    !initialIsStd
+      ? String(profile.customDistanceKm ?? distanceToKm(profile.targetDistance))
+      : profile.customDistanceKm != null
+        ? String(profile.customDistanceKm)
+        : '',
+  );
   const [raceDateIso, setRaceDateIso] = useState(() =>
     profile.targetRaceDate > 0 ? isoFromRaceTs(profile.targetRaceDate) : '',
   );
@@ -33,14 +53,34 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
   const [weeklyKmText, setWeeklyKmText] = useState(() =>
     profile.weeklyTargetKm != null ? String(profile.weeklyTargetKm) : '',
   );
-  const [errs, setErrs] = useState<{ raceDate?: string; targetTime?: string; weeklyTargetKm?: string }>({});
+  const [errs, setErrs] = useState<{
+    customKm?: string;
+    raceDate?: string;
+    targetTime?: string;
+    weeklyTargetKm?: string;
+  }>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const parsedCustomKm = parseCustomDistanceKm(customKmText);
+  const effectiveKm = choice === 'custom' ? parsedCustomKm : distanceToKm(choice);
+  const effectiveLabel =
+    choice === 'custom'
+      ? parsedCustomKm != null
+        ? formatRaceDistanceLabel(parsedCustomKm)
+        : 'jarak kustom'
+      : choice;
+  const suggestedWeeklyKm = defaultWeeklyKmFor(
+    effectiveLabel,
+    effectiveKm ?? undefined,
+  );
 
   const parsedTargetSec = parseDuration(targetTimeText);
   const targetPacePreview =
     parsedTargetSec != null && parsedTargetSec > 0
-      ? `Pace target: ${fmtPace(parsedTargetSec / RACE_KM[distance])} /km`
+      ? effectiveKm != null && effectiveKm > 0
+        ? `Pace target: ${fmtPace(parsedTargetSec / effectiveKm)} /km`
+        : `Isi jarak lomba (${MIN_CUSTOM_RACE_KM}–${MAX_CUSTOM_RACE_KM} km) untuk menghitung pace target`
       : 'Format jam:menit:detik atau menit:detik, contoh 00:50:00';
 
   const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
@@ -49,7 +89,16 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
     const trimmedWeekly = weeklyKmText.trim().replace(',', '.');
     const weekly = trimmedWeekly === '' ? undefined : Number(trimmedWeekly);
 
-    const nextErrs: { raceDate?: string; targetTime?: string; weeklyTargetKm?: string } = {};
+    const nextErrs: {
+      customKm?: string;
+      raceDate?: string;
+      targetTime?: string;
+      weeklyTargetKm?: string;
+    } = {};
+
+    if (choice === 'custom' && parsedCustomKm == null) {
+      nextErrs.customKm = `Isi jarak lomba antara ${MIN_CUSTOM_RACE_KM} hingga ${MAX_CUSTOM_RACE_KM} km.`;
+    }
     if (trimmedDate !== '' && !isValidIso(trimmedDate)) {
       nextErrs.raceDate = 'Tanggal lomba tidak valid.';
     }
@@ -64,11 +113,17 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
     setSaveError(null);
     if (Object.keys(nextErrs).length > 0 || parsedTargetSec == null) return;
 
+    const finalDistance =
+      choice === 'custom' && parsedCustomKm != null
+        ? formatRaceDistanceLabel(parsedCustomKm)
+        : (choice as StandardRaceDistance);
+
     setSaving(true);
     try {
       await db.userProfile.put({
         ...profile,
-        targetDistance: distance,
+        targetDistance: finalDistance,
+        customDistanceKm: choice === 'custom' && parsedCustomKm != null ? parsedCustomKm : undefined,
         targetRaceDate: trimmedDate ? Date.parse(trimmedDate) || 0 : 0,
         targetTimeSec: parsedTargetSec,
         weeklyTargetKm: weekly,
@@ -117,17 +172,17 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
         </div>
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4" noValidate>
-          <div>
+          <div className="space-y-2.5">
             <span className="text-sm font-semibold text-zinc-200">Jarak Lomba</span>
-            <div className="mt-1.5 grid grid-cols-2 gap-2" role="group" aria-label="Pilih jarak lomba">
+            <div className="grid grid-cols-2 gap-2" role="group" aria-label="Pilih jarak lomba">
               {TARGET_DISTANCES.map((d) => {
-                const active = distance === d.id;
+                const active = choice === d.id;
                 return (
                   <button
                     key={d.id}
                     type="button"
                     aria-pressed={active}
-                    onClick={() => setDistance(d.id)}
+                    onClick={() => setChoice(d.id)}
                     className={`flex min-h-[44px] flex-col items-start justify-center rounded-2xl border px-3.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                       active
                         ? 'border-[#BEF264] bg-[#BEF264]/15 text-white'
@@ -141,7 +196,40 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
                   </button>
                 );
               })}
+
+              <button
+                type="button"
+                aria-pressed={choice === 'custom'}
+                onClick={() => setChoice('custom')}
+                className={`col-span-2 flex min-h-[44px] flex-col items-start justify-center rounded-2xl border px-3.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  choice === 'custom'
+                    ? 'border-[#BEF264] bg-[#BEF264]/15 text-white'
+                    : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/20 hover:text-white'
+                }`}
+              >
+                <span className={`font-display text-xs font-bold ${choice === 'custom' ? 'text-[#BEF264]' : 'text-zinc-100'}`}>
+                  Kustom
+                </span>
+                <span className="font-mono text-[11px] text-zinc-400">Input km manual</span>
+              </button>
             </div>
+
+            {choice === 'custom' && (
+              <Field
+                label="Jarak Lomba Kustom"
+                term="km"
+                type="number"
+                inputMode="decimal"
+                step="0.1"
+                min="0.5"
+                max="250"
+                value={customKmText}
+                onChange={(e) => setCustomKmText(e.target.value)}
+                placeholder="7.7"
+                autoComplete="off"
+                error={errs.customKm}
+              />
+            )}
           </div>
 
           <Field
@@ -168,8 +256,8 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
             inputMode="decimal"
             value={weeklyKmText}
             onChange={(e) => setWeeklyKmText(e.target.value)}
-            placeholder={String(PENALTY_RULES[distance]?.weeklyKm ?? 30)}
-            hint={`Opsional — bawaan ${PENALTY_RULES[distance]?.weeklyKm ?? 30} km/minggu untuk ${distance}`}
+            placeholder={String(suggestedWeeklyKm)}
+            hint={`Opsional — bawaan ${suggestedWeeklyKm} km/minggu untuk ${effectiveLabel}`}
             error={errs.weeklyTargetKm}
           />
 

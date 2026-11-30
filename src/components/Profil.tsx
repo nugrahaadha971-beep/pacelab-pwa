@@ -4,7 +4,8 @@ import { clearAll, db, exportBackup, importBackup, type ImportMode } from '../db
 import { markBackupDone } from '../db/backupReminder';
 import { tanakaMaxHr } from '../analytics/workload';
 import { clearGeminiApiKey, loadGeminiApiKey, saveGeminiApiKey } from '../analytics/aiCoach';
-import type { HrMethod, RaceDistance, Sex, UserProfile, Workout } from '../analytics/types';
+import type { HrMethod, RaceDistance, Sex, StandardRaceDistance, UserProfile, Workout } from '../analytics/types';
+import { isStandardRaceDistance, parseCustomDistanceKm } from '../analytics/predictor';
 import { detectPeakHr } from '../plans/hrZones';
 import { HrZoneCard } from './HrZoneCard';
 import {
@@ -26,7 +27,7 @@ import { fmtHms } from './format';
 import ConfirmDialog from './ConfirmDialog';
 import { Button, Field, PrimaryButton, ScreenHeader, SelectField, StatusPill } from './ui';
 
-const DISTANCES: RaceDistance[] = ['5K', '10K', '21.1K', '42.2K'];
+const DISTANCES: StandardRaceDistance[] = ['5K', '10K', '21.1K', '42.2K'];
 
 interface Msg { text: string; ok: boolean }
 interface Errs { age?: string; restingHr?: string; maxHr?: string; targetTime?: string; weeklyTargetKm?: string }
@@ -100,11 +101,17 @@ export default function Profil({ profile, workouts = [], onSaved }: { profile: U
     setFormMsg(null);
     if (Object.keys(next).length > 0 || targetTimeSec == null) return;
 
+    const selectedTarget = String(f.get('target') ?? '10K') as RaceDistance;
+    const selectedCustomKm = isStandardRaceDistance(selectedTarget)
+      ? undefined
+      : (parseCustomDistanceKm(selectedTarget) ?? profile?.customDistanceKm);
+
     try {
       await db.userProfile.put({
         id: 'default', age, restingHr, maxHr, hrMethod,
         sex: (f.get('sex') as Sex) || 'male',
-        targetDistance: f.get('target') as RaceDistance,
+        targetDistance: selectedTarget,
+        ...(selectedCustomKm != null ? { customDistanceKm: selectedCustomKm } : {}),
         targetRaceDate: Date.parse(String(f.get('raceDate'))) || 0,
         targetTimeSec,
         weeklyTargetKm: weekly,
@@ -293,7 +300,12 @@ export default function Profil({ profile, workouts = [], onSaved }: { profile: U
 
         <div className="grid grid-cols-2 gap-3">
           <SelectField label="Jarak Target" name="target" defaultValue={profile?.targetDistance ?? '10K'}>
-            {DISTANCES.map((d) => <option key={d}>{d}</option>)}
+            {DISTANCES.map((d) => <option key={d} value={d}>{d}</option>)}
+            {profile?.targetDistance && !isStandardRaceDistance(profile.targetDistance) && (
+              <option key={profile.targetDistance} value={profile.targetDistance}>
+                {profile.targetDistance}
+              </option>
+            )}
           </SelectField>
           <Field
             label="Tanggal Lomba"

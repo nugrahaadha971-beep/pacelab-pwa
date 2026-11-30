@@ -1,7 +1,7 @@
 // Program MAF (Maximum Aerobic Function, metode Phil Maffetone). Murni (tanpa UI).
 // Semua lari dilakukan di zona detak jantung MAF; pace adalah hasil, bukan target.
 import { cardiacDrift } from '../analytics/workload.ts';
-import { RACE_KM } from '../analytics/predictor.ts';
+import { distanceToKm } from '../analytics/predictor.ts';
 import type { RaceDistance, Workout } from '../analytics/types.ts';
 import { hrRange, MAF_BAND_BPM } from './hrZones.ts';
 import type { TemplateSession, TemplateWeek } from './progressive5k.ts';
@@ -221,12 +221,14 @@ export interface MafRaceOutlook {
 
 /** Pace lomba [cepat, lambat] dari pace MAF: basis 5K lalu diskalakan ke jarak target. */
 function projectPace(mafPace: number, distance: RaceDistance): SecRange {
-  const scale = (RACE_KM[distance] / 5) ** MAF_DISTANCE_EXPONENT;
+  const scale = (distanceToKm(distance) / 5) ** MAF_DISTANCE_EXPONENT;
   return [Math.round((mafPace - MAF_RACE_OFFSET_SEC[0]) * scale), Math.round((mafPace - MAF_RACE_OFFSET_SEC[1]) * scale)];
 }
 
-const toTime = (pace: SecRange, distance: RaceDistance): SecRange =>
-  [Math.round(pace[0] * RACE_KM[distance]), Math.round(pace[1] * RACE_KM[distance])];
+const toTime = (pace: SecRange, distance: RaceDistance): SecRange => {
+  const km = distanceToKm(distance);
+  return [Math.round(pace[0] * km), Math.round(pace[1] * km)];
+};
 
 function weeksNote(weeks: number | null): string | null {
   if (weeks == null || !Number.isFinite(weeks)) return null;

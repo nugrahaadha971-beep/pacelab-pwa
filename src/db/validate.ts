@@ -1,10 +1,10 @@
-import type { RaceDistance, Source, UserProfile, Workout, WorkoutType } from '../analytics/types';
+import type { Source, UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
+import { normalizeRaceDistance, parseCustomDistanceKm } from '../analytics/predictor.ts';
 import { normalizeScheduleState } from '../plans/schedule.ts';
 import type { ScheduleState } from '../plans/schedule.ts';
 
 const SOURCES: readonly string[] = ['fit', 'gpx', 'manual'];
 const TYPES: readonly string[] = ['easy', 'tempo', 'interval', 'long_run', 'race'];
-const DISTANCES: readonly string[] = ['5K', '10K', '21.1K', '42.2K'];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const pos = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -63,15 +63,18 @@ export function normalizeWorkout(raw: unknown): Workout | null {
 export function normalizeProfile(raw: unknown): UserProfile | null {
   if (!isObj(raw)) return null;
   if (!pos(raw.age) || !pos(raw.restingHr) || !pos(raw.maxHr) || raw.maxHr <= raw.restingHr) return null;
-  if (typeof raw.targetDistance !== 'string' || !DISTANCES.includes(raw.targetDistance)) return null;
+  const targetDistance = normalizeRaceDistance(raw.targetDistance);
+  if (!targetDistance) return null;
   if (!pos(raw.targetTimeSec)) return null;
+  const customDistanceKm = parseCustomDistanceKm(raw.customDistanceKm);
   return {
     id: 'default',
     age: raw.age,
     restingHr: raw.restingHr,
     maxHr: raw.maxHr,
     ...(raw.sex === 'male' || raw.sex === 'female' ? { sex: raw.sex } : {}),
-    targetDistance: raw.targetDistance as RaceDistance,
+    targetDistance,
+    ...(customDistanceKm != null ? { customDistanceKm } : {}),
     targetRaceDate: typeof raw.targetRaceDate === 'number' && Number.isFinite(raw.targetRaceDate) ? raw.targetRaceDate : 0,
     targetTimeSec: raw.targetTimeSec,
     ...(pos(raw.weeklyTargetKm) ? { weeklyTargetKm: raw.weeklyTargetKm } : {}),

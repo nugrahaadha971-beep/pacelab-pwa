@@ -799,7 +799,86 @@ test('upsertEditedSession memperbarui sesi bawaan maupun AI ke customSessions ta
   assert.equal(editedItem.kind, 'speed');
 });
 
+test('Sleep Score & upsertAiSessionForDate: simpan skor per tanggal dan perbarui 1 hari AI tanpa menghapus hari lain', async () => {
+  const { setSleepScore, upsertAiSessionForDate } = await import('./schedule.ts');
+  const { getSleepScoreForDate, setSleepScoreState, loadScheduleState } = await import('./scheduleStore.ts');
 
+  const store = new Map<string, string>();
+  const prevStorage = (globalThis as { localStorage?: Storage }).localStorage;
+  (globalThis as { localStorage: Storage }).localStorage = {
+    get length() { return store.size; },
+    clear() { store.clear(); },
+    key(i: number) { return [...store.keys()][i] ?? null; },
+    getItem(k: string) { return store.get(k) ?? null; },
+    setItem(k: string, v: string) { store.set(k, v); },
+    removeItem(k: string) { store.delete(k); },
+  };
 
+  try {
+    let st = setSleepScore(DEFAULT_SCHEDULE_STATE, '2026-11-23', 140);
+    st = setSleepScore(st, '2026-11-24', 0);
+    assert.equal(st.sleepScores?.['2026-11-23'], 100);
+    assert.equal(st.sleepScores?.['2026-11-24'], 1);
 
+    const normalized = normalizeScheduleState({
+      ...st,
+      sleepScores: { '2026-11-23': 88, bad: 50, '2026-11-24': -5 },
+    });
+    assert.deepEqual(normalized?.sleepScores, { '2026-11-23': 88, '2026-11-24': 1 });
 
+    // Persisted via scheduleStore
+    const persisted = setSleepScoreState(loadScheduleState(), '2026-11-25', 52);
+    assert.equal(getSleepScoreForDate(persisted, '2026-11-25'), 52);
+    assert.equal(getSleepScoreForDate(persisted, '2026-11-26'), 78);
+    assert.equal(getSleepScoreForDate(loadScheduleState(), '2026-11-25'), 52);
+
+    // Upsert AI session per tanggal: hari lain tetap utuh, tanggal target diganti
+    const day1: PlanSession = {
+      id: 'ai-2026-11-24-daily',
+      weekNo: 1,
+      phase: 'build',
+      kind: 'recovery',
+      name: 'Easy Recovery',
+      steps: ['Lari santai 25 menit'],
+      date: '2026-11-24',
+      baseDate: '2026-11-24',
+      distanceKm: 3.5,
+      durationMin: 25,
+      zone: 'easy',
+      hr: [120, 140],
+    };
+    const day2: PlanSession = {
+      id: 'ai-2026-11-25-daily',
+      weekNo: 1,
+      phase: 'build',
+      kind: 'speed',
+      name: 'Norwegian 4×4',
+      steps: ['4×4 mnt Z4–Z5'],
+      date: '2026-11-25',
+      baseDate: '2026-11-25',
+      distanceKm: 7,
+      durationMin: 43,
+      zone: 'interval',
+      hr: [168, 185],
+    };
+    const day2Updated: PlanSession = {
+      ...day2,
+      kind: 'recovery',
+      name: 'Pemulihan Z1–Z2',
+      durationMin: 28,
+      zone: 'easy',
+      hr: [125, 142],
+    };
+
+    let sAi = upsertAiSessionForDate(DEFAULT_SCHEDULE_STATE, day1, 'Ringkasan hari 1');
+    sAi = upsertAiSessionForDate(sAi, day2, 'Ringkasan hari 2');
+    sAi = upsertAiSessionForDate(sAi, day2Updated, 'Diubah ke pemulihan');
+    assert.equal(sAi.aiSessions?.length, 2);
+    assert.equal(sAi.aiSessions?.[0].name, 'Easy Recovery');
+    assert.equal(sAi.aiSessions?.[1].name, 'Pemulihan Z1–Z2');
+    assert.equal(sAi.aiSummary, 'Diubah ke pemulihan');
+  } finally {
+    if (prevStorage === undefined) delete (globalThis as { localStorage?: Storage }).localStorage;
+    else (globalThis as { localStorage: Storage }).localStorage = prevStorage;
+  }
+});

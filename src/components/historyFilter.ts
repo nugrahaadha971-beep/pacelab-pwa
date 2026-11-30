@@ -1,15 +1,15 @@
-import type { RaceDistance, Source, Workout, WorkoutType } from '../analytics/types';
+import type { Source, StandardRaceDistance, Workout, WorkoutType } from '../analytics/types';
 
 const DAY = 86_400_000;
-export type DistFilter = 'all' | RaceDistance;
+export type DistFilter = 'all' | StandardRaceDistance;
 export type SourceFilter = 'all' | Source;
 export type TypeFilter = 'all' | WorkoutType;
 export interface HistoryFilter { q: string; dist: DistFilter; source: SourceFilter; type?: TypeFilter }
-type RaceTable = Record<RaceDistance, number>;
+type RaceTable = Record<StandardRaceDistance, number>;
 
 /** Kelompokkan jarak ke jarak lomba terdekat bila selisihnya ≤ 10%. */
-export function distanceBucket(km: number, table: RaceTable): RaceDistance | null {
-  const hit = (Object.keys(table) as RaceDistance[]).find((d) => Math.abs(km - table[d]) / table[d] <= 0.1);
+export function distanceBucket(km: number, table: RaceTable): StandardRaceDistance | null {
+  const hit = (Object.keys(table) as StandardRaceDistance[]).find((d) => Math.abs(km - table[d]) / table[d] <= 0.1);
   return hit ?? null;
 }
 

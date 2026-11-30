@@ -3,8 +3,9 @@ import { ChevronDown, Pencil } from 'lucide-react';
 import type { UserProfile, Workout } from '../analytics/types';
 import {
   currentVdot,
+  distanceToKm,
   predictAll,
-  RACE_KM,
+  predictForDistance,
   velocityFor,
   ZONE_FRACTION,
 } from '../analytics/predictor';
@@ -69,8 +70,10 @@ export default function Program({
   const daysLeft = rem ? rem.daysRemaining : null;
 
   const preds = predictAll(workouts, now);
-  const pred = preds[profile.targetDistance];
-  const currentPace = pred ? pred.finalSec / RACE_KM[profile.targetDistance] : null;
+  const pred = predictForDistance(workouts, now, profile.targetDistance, profile.customDistanceKm);
+  const currentPace = pred
+    ? pred.finalSec / distanceToKm(profile.targetDistance, profile.customDistanceKm)
+    : null;
   const last28 = workouts.filter((w) => w.date <= now && now - w.date <= 28 * DAY_MS);
   const weeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
   const vd = currentVdot(workouts, now);

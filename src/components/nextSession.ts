@@ -1,5 +1,5 @@
 import type { UserProfile, Workout } from '../analytics/types.ts';
-import { currentVdot, PENALTY_RULES, predictAll, RACE_KM, velocityFor, ZONE_FRACTION } from '../analytics/predictor.ts';
+import { currentVdot, defaultWeeklyKmFor, distanceToKm, predictAll, predictForDistance, velocityFor, ZONE_FRACTION } from '../analytics/predictor.ts';
 import { DAY_MS } from '../analytics/workload.ts';
 import { applyAdaptation, evaluateAdaptation, gatherAdaptiveInput, weekPace } from '../plans/adaptiveEngine.ts';
 import { hrRange, resolveMaxHr } from '../plans/hrZones.ts';
@@ -44,8 +44,9 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
   }
 
   const target = profile.targetDistance;
+  const targetKm = distanceToKm(target, profile.customDistanceKm);
   const preds = predictAll(workouts, now);
-  const pred = preds[target];
+  const pred = predictForDistance(workouts, now, target, profile.customDistanceKm);
 
   const last28 = workouts.filter((w) => w.date <= now && now - w.date <= 28 * DAY_MS);
   const startWeeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
@@ -58,7 +59,7 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
   const easyPace = paceSecPerKm('rec', row) ?? easyVdot;
 
   const maxHr = resolveMaxHr(profile, workouts);
-  const maxWeeklyKm = profile.weeklyTargetKm ?? PENALTY_RULES[target]?.weeklyKm ?? 50;
+  const maxWeeklyKm = profile.weeklyTargetKm ?? defaultWeeklyKmFor(target, profile.customDistanceKm);
   const workoutDays = new Set(workouts.map((w) => isoFromLocal(w.date)));
 
   let s: PlanSession | undefined;
@@ -95,8 +96,8 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
 
   if (!s) return null;
 
-  const targetPace = profile.targetTimeSec / RACE_KM[target];
-  const currentPace = pred ? pred.finalSec / RACE_KM[target] : null;
+  const targetPace = profile.targetTimeSec / targetKm;
+  const currentPace = pred ? pred.finalSec / targetKm : null;
   const easy = s.kind === 'recovery' || s.kind === 'long';
   let paceText: string | null = null;
   if (s.pace) {

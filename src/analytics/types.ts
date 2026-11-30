@@ -1,4 +1,5 @@
-export type RaceDistance = '5K' | '10K' | '21.1K' | '42.2K';
+export type StandardRaceDistance = '5K' | '10K' | '21.1K' | '42.2K';
+export type RaceDistance = StandardRaceDistance | `${number}K`;
 export type Source = 'fit' | 'gpx' | 'manual';
 /** Cara menghitung zona HR: Karvonen (% HRR, default) atau % HRmaks. */
 export type HrMethod = 'hrr' | 'hrmax';
@@ -45,6 +46,8 @@ export interface UserProfile {
   /** Memilih koefisien Banister TRIMP. Kosong = 'male' (perilaku lama). */
   sex?: Sex;
   targetDistance: RaceDistance;
+  /** Jarak lomba kustom dalam km (opsional, melengkapi label targetDistance seperti '7.7K'). */
+  customDistanceKm?: number;
   targetRaceDate: number;
   targetTimeSec: number;
   weeklyTargetKm?: number;

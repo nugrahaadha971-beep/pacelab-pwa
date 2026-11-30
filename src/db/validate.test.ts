@@ -86,3 +86,17 @@ test('normalizeProfile menjaga hrMethod yang valid dan membuang yang lain', () =
   assert.equal(normalizeProfile(P)?.hrMethod, undefined);
 });
 
+test('normalizeProfile menerima jarak kustom valid seperti 7.7K dan menolak jarak di luar batas 0.5–250 km', () => {
+  const custom = normalizeProfile({ ...P, targetDistance: '7.7K', customDistanceKm: 7.7 });
+  assert.equal(custom?.targetDistance, '7.7K');
+  assert.equal(custom?.customDistanceKm, 7.7);
+
+  const numeric = normalizeProfile({ ...P, targetDistance: 7.7 });
+  assert.equal(numeric?.targetDistance, '7.7K');
+
+  assert.equal(normalizeProfile({ ...P, targetDistance: '0.2K' }), null);
+  assert.equal(normalizeProfile({ ...P, targetDistance: '300K' }), null);
+  assert.equal(normalizeProfile({ ...P, targetDistance: 'lomba lari' }), null);
+});
+
+

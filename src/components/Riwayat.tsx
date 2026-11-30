@@ -3,7 +3,7 @@ import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import { db } from '../db/database';
 import { editWorkout } from '../db/workoutEdit';
 import type { UserProfile, Workout, WorkoutType } from '../analytics/types';
-import { currentVdot, PENALTY_RULES, predictAll, RACE_KM, velocityFor, ZONE_FRACTION } from '../analytics/predictor';
+import { currentVdot, defaultWeeklyKmFor, predictAll, RACE_KM, velocityFor, ZONE_FRACTION } from '../analytics/predictor';
 import { analyzeWorkoutSession } from '../analytics/sessionAnalysis';
 import { DAY_MS } from '../analytics/workload';
 import { parseDuration } from '../parsers/manual';
@@ -71,7 +71,8 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
   if (raceIso) {
     const last28 = workouts.filter((w) => w.date <= now && now - w.date <= 28 * DAY_MS);
     const startWeeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
-    const maxWeeklyKm = profile.weeklyTargetKm ?? PENALTY_RULES[profile.targetDistance]?.weeklyKm ?? 50;
+    const maxWeeklyKm =
+      profile.weeklyTargetKm ?? defaultWeeklyKmFor(profile.targetDistance, profile.customDistanceKm);
     const maxHr = resolveMaxHr(profile, workouts);
     const st = loadScheduleState();
     const base = buildPlan({
