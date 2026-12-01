@@ -1,4 +1,4 @@
-export const BACKUP_KEY = 'pacelab.lastBackup';
+export const BACKUP_KEY = 'laju_last_backup_v1';
 
 export function markBackupDone(now = Date.now()): void {
   try {

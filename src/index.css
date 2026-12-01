@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 html, body, #root {
-  background: #09090B;
+  background: #111312;
   color: #f4f4f5;
 }
 html, body {
@@ -35,11 +35,11 @@ h1, h2, h3 {
 
 @layer components {
   .sport-card {
-    @apply rounded-3xl bg-[#121215];
+    @apply rounded-3xl bg-[#171A18];
     border: 1px solid rgba(255, 255, 255, 0.1);
   }
   .sport-subcard {
-    @apply rounded-2xl bg-[#18181D];
+    @apply rounded-2xl bg-[#1E2220];
     border: 1px solid rgba(255, 255, 255, 0.08);
   }
 }
@@ -53,7 +53,7 @@ h1, h2, h3 {
   }
 }
 
-@keyframes pacelab-wave {
+@keyframes laju-wave {
   0%, 100% {
     transform: scaleY(0.35);
     opacity: 0.55;
@@ -64,7 +64,7 @@ h1, h2, h3 {
   }
 }
 
-@keyframes pacelab-shimmer {
+@keyframes laju-shimmer {
   0% {
     background-position: 200% 0;
   }

@@ -112,7 +112,7 @@ export default function Beranda({ profile, workouts, onNavigate, onOpenStatistik
         <button
           type="button"
           onClick={onOpenCatat}
-          className="inline-flex min-h-[48px] w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-[#BEF264] px-5 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_24px_rgba(190,242,100,0.2)] transition duration-150 hover:bg-[#d4fc82] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B] sm:w-auto"
+          className="inline-flex min-h-[48px] w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-[#C6FF00] px-5 font-display text-sm font-extrabold text-[#111312] shadow-[0_0_24px_rgba(198,255,0,0.2)] transition duration-150 hover:bg-[#d4ff33] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#111312] sm:w-auto"
         >
           <Upload size={17} strokeWidth={2.4} aria-hidden />
           <span>Upload .FIT / Catat Lari</span>

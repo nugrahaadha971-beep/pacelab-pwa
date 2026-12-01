@@ -32,12 +32,15 @@ test('normalizeProfile: Max HR harus > Resting HR; weeklyTargetKm opsional', () 
   assert.equal(normalizeProfile({ ...P, weeklyTargetKm: 40 })?.weeklyTargetKm, 40);
 });
 
-test('parseBackup: tolak berkas asing; hitung sesi yang dilewati; profil dari array', () => {
+test('parseBackup: tolak berkas asing; terima LAJU maupun cadangan pacelab lama; hitung sesi yang dilewati; profil dari array', () => {
   assert.throws(() => parseBackup({ app: 'lain', workouts: [] }), /tidak valid/);
-  const r = parseBackup({ app: 'pacelab', workouts: [W, { bad: true }], userProfile: [P] });
+  const r = parseBackup({ app: 'LAJU', workouts: [W, { bad: true }], userProfile: [P] });
   assert.equal(r.workouts.length, 1);
   assert.equal(r.skipped, 1);
   assert.equal(r.profile?.age, 30);
+
+  const legacy = parseBackup({ app: 'pacelab', workouts: [W] });
+  assert.equal(legacy.workouts.length, 1);
 });
 
 test('isDuplicate: toleransi 2 menit dan 0,1 km', () => {
@@ -53,14 +56,21 @@ test('normalizeProfile: menerima sex male/female dan mengabaikan nilai tidak dik
   assert.equal(normalizeProfile({ ...P, sex: 'other' })?.sex, undefined);
 });
 
-test('parseBackup membaca prefs (sepatu, mode, k5) dan membuang kunci asing seperti API key', () => {
+test('parseBackup membaca prefs (baru & lama) dan membuang kunci asing seperti API key', () => {
   const r = parseBackup({
+    app: 'LAJU',
+    workouts: [],
+    prefs: { laju_shoes_v1: '[]', laju_k5_v1: '00:25:00', laju_gemini_api_key: 'RAHASIA', x: 1 },
+  });
+  assert.deepEqual(r.prefs, { laju_shoes_v1: '[]', laju_k5_v1: '00:25:00' });
+
+  const legacy = parseBackup({
     app: 'pacelab',
     workouts: [],
     prefs: { pacelab_shoes: '[]', 'pacelab.k5': '00:25:00', pacelab_gemini_api_key: 'RAHASIA', x: 1 },
   });
-  assert.deepEqual(r.prefs, { pacelab_shoes: '[]', 'pacelab.k5': '00:25:00' });
-  assert.equal(parseBackup({ app: 'pacelab', workouts: [] }).prefs, null);
+  assert.deepEqual(legacy.prefs, { laju_shoes_v1: '[]', laju_k5_v1: '00:25:00' });
+  assert.equal(parseBackup({ app: 'LAJU', workouts: [] }).prefs, null);
 });
 
 test('PREF_KEYS sinkron dengan konstanta kunci penyimpanan', async () => {

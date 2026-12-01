@@ -1,15 +1,18 @@
 import Dexie, { type Table } from 'dexie';
 import type { UserProfile, Workout } from '../analytics/types';
 import { mergeWorkouts, parseBackup, PREF_KEYS } from './validate';
-import { wipeLocalKeys } from './localKeys';
+import { migrateLegacyLocalStorage, wipeLocalKeys } from './localKeys';
 import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore.ts';
 
-class PacelabDB extends Dexie {
+const DB_MIGRATED_KEY = 'laju_db_migrated_v1';
+const LEGACY_DB_NAME = 'pacelab';
+
+class LajuDB extends Dexie {
   workouts!: Table<Workout, number>;
   userProfile!: Table<UserProfile, string>;
 
   constructor() {
-    super('pacelab');
+    super('laju');
     this.version(1).stores({
       workouts: '++id, date, source, workoutType',
       userProfile: 'id',
@@ -17,7 +20,70 @@ class PacelabDB extends Dexie {
   }
 }
 
-export const db = new PacelabDB();
+export const db = new LajuDB();
+
+let migrationPromise: Promise<void> | null = null;
+
+/** Memigrasikan IndexedDB lama (`pacelab`) ke `laju` 1 kali tanpa menghapus data pengguna. */
+export async function migrateLegacyDatabase(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  if (migrationPromise) return migrationPromise;
+
+  migrationPromise = (async () => {
+    try {
+      migrateLegacyLocalStorage();
+      if (localStorage.getItem(DB_MIGRATED_KEY) === '1') return;
+
+      const [existingWorkouts, existingProfiles] = await Promise.all([
+        db.workouts.count(),
+        db.userProfile.count(),
+      ]);
+      if (existingWorkouts > 0 || existingProfiles > 0) {
+        localStorage.setItem(DB_MIGRATED_KEY, '1');
+        return;
+      }
+
+      const legacyExists = await Dexie.exists(LEGACY_DB_NAME);
+      if (!legacyExists) {
+        localStorage.setItem(DB_MIGRATED_KEY, '1');
+        return;
+      }
+
+      const legacyDb = new Dexie(LEGACY_DB_NAME);
+      legacyDb.version(1).stores({
+        workouts: '++id, date, source, workoutType',
+        userProfile: 'id',
+      });
+      await legacyDb.open();
+
+      try {
+        const [legacyWorkouts, legacyProfiles] = await Promise.all([
+          legacyDb.table<Workout, number>('workouts').toArray(),
+          legacyDb.table<UserProfile, string>('userProfile').toArray(),
+        ]);
+
+        if (legacyWorkouts.length > 0 || legacyProfiles.length > 0) {
+          await db.transaction('rw', db.workouts, db.userProfile, async () => {
+            if (legacyProfiles.length > 0) {
+              await db.userProfile.bulkPut(legacyProfiles);
+            }
+            if (legacyWorkouts.length > 0) {
+              await db.workouts.bulkPut(legacyWorkouts);
+            }
+          });
+        }
+      } finally {
+        legacyDb.close();
+      }
+
+      localStorage.setItem(DB_MIGRATED_KEY, '1');
+    } catch {
+      /* migrasi gagal atau IndexedDB diblokir: biarkan aplikasi tetap berjalan */
+    }
+  })();
+
+  return migrationPromise;
+}
 
 export type ImportMode = 'replace' | 'merge';
 
@@ -38,7 +104,7 @@ export async function exportBackup(): Promise<string> {
   const [workouts, profiles] = await Promise.all([db.workouts.toArray(), db.userProfile.toArray()]);
   return JSON.stringify(
     {
-      app: 'pacelab',
+      app: 'LAJU',
       version: 3,
       exportedAt: Date.now(),
       workouts,
@@ -114,6 +180,13 @@ export async function clearAll(): Promise<void> {
     await db.workouts.clear();
     await db.userProfile.clear();
   });
+  try {
+    if (typeof indexedDB !== 'undefined') {
+      await Dexie.delete(LEGACY_DB_NAME).catch(() => undefined);
+    }
+  } catch {
+    /* abaikan */
+  }
   try {
     wipeLocalKeys(localStorage);
   } catch {

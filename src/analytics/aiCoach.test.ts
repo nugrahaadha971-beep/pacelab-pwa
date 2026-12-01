@@ -57,8 +57,8 @@ const baseContext = () => {
   };
 };
 
-test('storage key konstan tepat pacelab_gemini_api_key & CRUD localStorage bekerja', () => {
-  assert.equal(GEMINI_API_KEY_STORAGE_KEY, 'pacelab_gemini_api_key');
+test('storage key konstan tepat laju_gemini_api_key & CRUD localStorage bekerja', () => {
+  assert.equal(GEMINI_API_KEY_STORAGE_KEY, 'laju_gemini_api_key');
   const map = new Map<string, string>();
   const orig = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', {
@@ -72,7 +72,7 @@ test('storage key konstan tepat pacelab_gemini_api_key & CRUD localStorage beker
   try {
     assert.equal(loadGeminiApiKey(), '');
     saveGeminiApiKey('  AIzaTestKey123  ');
-    assert.equal(map.get('pacelab_gemini_api_key'), 'AIzaTestKey123');
+    assert.equal(map.get('laju_gemini_api_key'), 'AIzaTestKey123');
     assert.equal(loadGeminiApiKey(), 'AIzaTestKey123');
     clearGeminiApiKey();
     assert.equal(loadGeminiApiKey(), '');

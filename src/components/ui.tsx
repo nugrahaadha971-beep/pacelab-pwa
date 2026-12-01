@@ -1,6 +1,6 @@
 /**
- * Komponen UI dasar PACELAB.
- * Palet Athlete Dark Mode (#09090B / #121215 / #18181D) dengan aksen Electric Lime (#BEF264) & Cyan (#38BDF8).
+ * Komponen UI dasar LAJU.
+ * Palet Athlete Dark Mode (#111312 / #171A18 / #1E2220) dengan aksen Neon Lime (#C6FF00) & Cyan (#38BDF8).
  */
 import { useId, useState } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
@@ -23,8 +23,8 @@ const TONE_TEXT: Record<Tone, string> = {
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-solid';
 
 const BUTTON_STYLE: Record<ButtonVariant, string> = {
-  primary: 'min-h-[48px] bg-[#BEF264] text-[#09090B] font-extrabold shadow-[0_0_24px_rgba(190,242,100,0.2)] hover:bg-[#d4fc82]',
-  secondary: 'min-h-[44px] border border-white/10 bg-[#18181D] text-zinc-100 font-semibold hover:border-white/20 hover:bg-[#202027]',
+  primary: 'min-h-[48px] bg-[#C6FF00] text-[#111312] font-extrabold shadow-[0_0_24px_rgba(198,255,0,0.2)] hover:bg-[#d4ff33]',
+  secondary: 'min-h-[44px] border border-white/10 bg-[#1E2220] text-zinc-100 font-semibold hover:border-white/20 hover:bg-[#252A27]',
   danger: 'min-h-[44px] border border-rose-500/50 bg-transparent text-rose-400 font-semibold hover:bg-rose-500/10',
   /** Tombol konfirmasi tindakan yang tidak bisa dibatalkan (di dalam dialog). */
   'danger-solid': 'min-h-[44px] bg-rose-500 text-white font-extrabold hover:bg-rose-400',
@@ -36,7 +36,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   block?: boolean;
 }
 
-/** Tombol dengan area sentuh minimal 44 px (utama 48 px) dan indikator fokus Electric Lime yang jelas. */
+/** Tombol dengan area sentuh minimal 44 px (utama 48 px) dan indikator fokus Neon Lime yang jelas. */
 export function Button({ variant = 'primary', block = true, className, type = 'button', ...rest }: ButtonProps) {
   return (
     <button
@@ -44,7 +44,7 @@ export function Button({ variant = 'primary', block = true, className, type = 'b
       {...rest}
       className={cx(
         'inline-flex items-center justify-center rounded-2xl px-4 py-2 font-display text-sm transition duration-150',
-        'active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]',
+        'active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#111312]',
         'disabled:cursor-not-allowed disabled:opacity-50',
         BUTTON_STYLE[variant],
         block && 'w-full',
@@ -267,8 +267,8 @@ export function SegmentedTabs<T extends string>({
           aria-controls={`${idBase}-panel-${t.id}`}
           onClick={() => onChange(t.id)}
           className={cx(
-            'min-h-[44px] whitespace-nowrap rounded-xl px-3 font-display text-sm font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]',
-            value === t.id ? 'bg-[#BEF264] text-[#09090B] shadow-sm' : 'text-zinc-400 hover:text-zinc-100',
+            'min-h-[44px] whitespace-nowrap rounded-xl px-3 font-display text-sm font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]',
+            value === t.id ? 'bg-[#C6FF00] text-[#111312] shadow-sm' : 'text-zinc-400 hover:text-zinc-100',
           )}
         >
           {t.label}

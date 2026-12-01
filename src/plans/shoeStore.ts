@@ -1,8 +1,8 @@
 import type { Workout } from '../analytics/types.ts';
 import { isoFromLocal, isValidIso } from './schedule.ts';
 
-export const SHOE_KEY = 'pacelab_shoe';
-export const SHOES_KEY = 'pacelab_shoes';
+export const SHOE_KEY = 'laju_shoe_v1';
+export const SHOES_KEY = 'laju_shoes_v1';
 
 export interface ShoeConfig {
   name: string;
@@ -132,11 +132,15 @@ export function migrateLegacyShoe(rawLegacy: unknown): ShoeItem[] {
 
 export function loadShoes(): ShoeItem[] {
   try {
-    const rawList = localStorage.getItem(SHOES_KEY);
+    const rawList = localStorage.getItem(SHOES_KEY) ?? localStorage.getItem('pacelab_shoes');
     if (rawList != null) {
-      return normalizeShoeList(JSON.parse(rawList));
+      const normalized = normalizeShoeList(JSON.parse(rawList));
+      if (localStorage.getItem(SHOES_KEY) == null) {
+        localStorage.setItem(SHOES_KEY, JSON.stringify(normalized));
+      }
+      return normalized;
     }
-    const rawLegacy = localStorage.getItem(SHOE_KEY);
+    const rawLegacy = localStorage.getItem(SHOE_KEY) ?? localStorage.getItem('pacelab_shoe');
     if (rawLegacy != null) {
       const migrated = migrateLegacyShoe(JSON.parse(rawLegacy));
       if (migrated.length > 0) {

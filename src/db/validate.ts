@@ -83,12 +83,29 @@ export function normalizeProfile(raw: unknown): UserProfile | null {
 }
 
 /** Preferensi localStorage yang ikut cadangan. API key Gemini sengaja TIDAK ikut. */
-export const PREF_KEYS = ['pacelab_shoes', 'pacelab.planMode', 'pacelab.mafAdj', 'pacelab.k5'] as const;
+export const PREF_KEYS = [
+  'laju_shoes_v1',
+  'laju_plan_mode_v1',
+  'laju_maf_adj_v1',
+  'laju_k5_v1',
+] as const;
+
+const LEGACY_PREF_MAP: Record<string, (typeof PREF_KEYS)[number]> = {
+  pacelab_shoes: 'laju_shoes_v1',
+  'pacelab.planMode': 'laju_plan_mode_v1',
+  'pacelab.mafAdj': 'laju_maf_adj_v1',
+  'pacelab.k5': 'laju_k5_v1',
+};
+
 const MAX_PREF_LEN = 200_000;
 
 export function normalizePrefs(raw: unknown): Record<string, string> | null {
   if (!isObj(raw)) return null;
   const out: Record<string, string> = {};
+  for (const [legacyKey, nextKey] of Object.entries(LEGACY_PREF_MAP)) {
+    const v = raw[legacyKey];
+    if (typeof v === 'string' && v.length <= MAX_PREF_LEN) out[nextKey] = v;
+  }
   for (const k of PREF_KEYS) {
     const v = raw[k];
     if (typeof v === 'string' && v.length <= MAX_PREF_LEN) out[k] = v;
@@ -105,7 +122,8 @@ export interface ParsedBackup {
 }
 
 export function parseBackup(data: unknown): ParsedBackup {
-  if (!isObj(data) || data.app !== 'pacelab' || !Array.isArray(data.workouts)) {
+  const appId = isObj(data) && typeof data.app === 'string' ? data.app.toLowerCase() : '';
+  if (!isObj(data) || (appId !== 'laju' && appId !== 'pacelab') || !Array.isArray(data.workouts)) {
     throw new Error('Berkas cadangan tidak valid.');
   }
   const workouts: Workout[] = [];

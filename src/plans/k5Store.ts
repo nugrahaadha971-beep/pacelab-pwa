@@ -1,4 +1,4 @@
-export const K5_KEY = 'pacelab.k5';
+export const K5_KEY = 'laju_k5_v1';
 
 /** Input waktu 5K (teks HH:MM:SS / MM:SS) yang dipakai Program, Riwayat, dan Beranda. */
 export function loadK5(): string | null {

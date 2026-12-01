@@ -126,7 +126,7 @@ export default function Profil({ profile, workouts = [], onSaved }: { profile: U
 
   const exportJson = async () => {
     const url = URL.createObjectURL(new Blob([await exportBackup()], { type: 'application/json' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: `pacelab-${new Date().toISOString().slice(0, 10)}.json` });
+    const a = Object.assign(document.createElement('a'), { href: url, download: `laju-backup-${new Date().toISOString().slice(0, 10)}.json` });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     markBackupDone();

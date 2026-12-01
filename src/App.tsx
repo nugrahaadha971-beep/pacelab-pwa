@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BarChart3, CalendarDays, Home, Plus, User } from 'lucide-react';
-import { db } from './db/database';
+import { db, migrateLegacyDatabase } from './db/database';
 import type { UserProfile, Workout } from './analytics/types';
 import Beranda from './components/Beranda';
 import Program from './components/Program';
@@ -30,6 +30,7 @@ export default function App() {
 
   const reload = async () => {
     try {
+      await migrateLegacyDatabase();
       const [p, w] = await Promise.all([db.userProfile.get('default'), db.workouts.toArray()]);
       setProfile(p ?? null);
       setWorkouts(w);
@@ -58,15 +59,15 @@ export default function App() {
 
   if (loadError) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#09090B] px-6 text-center text-zinc-300">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#111312] px-6 text-center text-zinc-300">
         <p className="text-sm font-semibold text-rose-400">Gagal membuka penyimpanan lokal.</p>
         <p className="max-w-sm text-xs text-zinc-400">
-          {loadError} Jika memakai mode privat, buka PACELAB di jendela biasa. Data tidak dihapus.
+          {loadError} Jika memakai mode privat, buka LAJU di jendela biasa. Data tidak dihapus.
         </p>
         <button
           type="button"
           onClick={() => void reload()}
-          className="min-h-[44px] rounded-2xl bg-[#BEF264] px-5 font-display text-sm font-extrabold text-[#09090B]"
+          className="min-h-[44px] rounded-2xl bg-[#C6FF00] px-5 font-display text-sm font-extrabold text-[#111312]"
         >
           Coba lagi
         </button>
@@ -76,7 +77,7 @@ export default function App() {
 
   if (profile === undefined) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#09090B] text-sm text-zinc-400">
+      <div className="flex min-h-dvh items-center justify-center bg-[#111312] text-sm text-zinc-400">
         Memuat data latihan…
       </div>
     );
@@ -84,7 +85,7 @@ export default function App() {
 
   if (profile === null) {
     return (
-      <div className="flex min-h-dvh flex-col bg-[#09090B] text-zinc-100">
+      <div className="flex min-h-dvh flex-col bg-[#111312] text-zinc-100">
         <main className="mx-auto w-full max-w-xl flex-1 min-h-0 px-4 pb-12 pt-8 sm:px-6">
           <Profil profile={null} onSaved={reload} />
         </main>
@@ -93,18 +94,18 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#09090B] text-zinc-100">
+    <div className="flex min-h-dvh flex-col bg-[#111312] text-zinc-100">
       {/* Desktop Left Sidebar (>= 768px): 3 Tab Utama + CTA Catat Lari */}
       <aside
         aria-label="Navigasi desktop"
-        className="hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-60 md:flex-col md:border-r md:border-white/10 md:bg-[#0B0B0E]/90 md:backdrop-blur-md lg:w-64"
+        className="hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-60 md:flex-col md:border-r md:border-white/10 md:bg-[#141715]/95 md:backdrop-blur-md lg:w-64"
       >
         <div className="flex h-16 items-center px-5">
           <button
             type="button"
             onClick={() => setTab('beranda')}
-            aria-label="PACELAB Beranda"
-            className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            aria-label="LAJU Beranda"
+            className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
           >
             <BrandLogo size={32} showText />
           </button>
@@ -114,7 +115,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setCatatOpen(true)}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#BEF264] px-4 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_24px_rgba(190,242,100,0.2)] transition duration-150 hover:bg-[#d4fc82] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]"
+            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C6FF00] px-4 font-display text-sm font-extrabold text-[#111312] shadow-[0_0_24px_rgba(198,255,0,0.2)] transition duration-150 hover:bg-[#d4ff33] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#111312]"
           >
             <Plus size={18} strokeWidth={2.6} aria-hidden />
             <span className="whitespace-nowrap">Upload .FIT / Catat Lari</span>
@@ -130,9 +131,9 @@ export default function App() {
                 type="button"
                 onClick={() => setTab(id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-h-[44px] w-full items-center gap-3 rounded-2xl border px-3.5 text-sm font-semibold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                className={`flex min-h-[44px] w-full items-center gap-3 rounded-2xl border px-3.5 text-sm font-semibold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
                   active
-                    ? 'border-[#BEF264]/25 bg-[#BEF264]/10 text-[#BEF264]'
+                    ? 'border-[#C6FF00]/25 bg-[#C6FF00]/10 text-[#C6FF00]'
                     : 'border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100'
                 }`}
               >
@@ -144,10 +145,10 @@ export default function App() {
         </nav>
 
         <div className="border-t border-white/10 p-4">
-          <div className="rounded-2xl border border-white/[0.07] bg-[#121215] px-3.5 py-3 text-xs">
+          <div className="rounded-2xl border border-white/[0.07] bg-[#171A18] px-3.5 py-3 text-xs">
             <div className="text-[11px] font-medium text-zinc-400">Target Lomba</div>
             <div className="mt-1 flex items-baseline justify-between gap-2 tabular-nums">
-              <span className="font-mono text-sm font-bold text-[#BEF264]">{profile.targetDistance}</span>
+              <span className="font-mono text-sm font-bold text-[#C6FF00]">{profile.targetDistance}</span>
               <span className="font-mono text-zinc-200">{fmtHms(profile.targetTimeSec)}</span>
             </div>
           </div>
@@ -155,13 +156,13 @@ export default function App() {
       </aside>
 
       {/* Mobile Top Header (< 768px) — Logo + Ikon Profil Pojok Kanan Atas */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#09090B]/85 backdrop-blur-md md:hidden">
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#111312]/90 backdrop-blur-md md:hidden">
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4">
           <button
             type="button"
             onClick={() => setTab('beranda')}
-            aria-label="PACELAB Beranda"
-            className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            aria-label="LAJU Beranda"
+            className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
           >
             <BrandLogo size={30} showText />
           </button>
@@ -170,10 +171,10 @@ export default function App() {
             onClick={() => setTab('profil')}
             aria-label="Profil"
             aria-current={tab === 'profil' ? 'page' : undefined}
-            className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+            className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
               tab === 'profil'
-                ? 'border-[#BEF264]/45 bg-[#BEF264]/15 text-[#BEF264]'
-                : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/20 hover:text-white'
+                ? 'border-[#C6FF00]/45 bg-[#C6FF00]/15 text-[#C6FF00]'
+                : 'border-white/10 bg-[#171A18] text-zinc-300 hover:border-white/20 hover:text-white'
             }`}
           >
             <User size={18} aria-hidden />
@@ -184,16 +185,16 @@ export default function App() {
       {/* Main Content Canvas */}
       <div className="flex flex-1 min-h-0 flex-col md:pl-60 lg:pl-64">
         {/* Desktop Top Utility Bar (>= 768px) — Ikon Profil Pojok Kanan Atas */}
-        <header className="sticky top-0 z-20 hidden h-14 items-center justify-end border-b border-white/10 bg-[#09090B]/85 px-6 backdrop-blur-md md:flex lg:px-8">
+        <header className="sticky top-0 z-20 hidden h-14 items-center justify-end border-b border-white/10 bg-[#111312]/90 px-6 backdrop-blur-md md:flex lg:px-8">
           <button
             type="button"
             onClick={() => setTab('profil')}
             aria-label="Profil & Pengaturan"
             aria-current={tab === 'profil' ? 'page' : undefined}
-            className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+            className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
               tab === 'profil'
-                ? 'border-[#BEF264]/45 bg-[#BEF264]/15 text-[#BEF264]'
-                : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/20 hover:text-white'
+                ? 'border-[#C6FF00]/45 bg-[#C6FF00]/15 text-[#C6FF00]'
+                : 'border-white/10 bg-[#171A18] text-zinc-300 hover:border-white/20 hover:text-white'
             }`}
           >
             <User size={15} aria-hidden />
@@ -239,7 +240,7 @@ export default function App() {
 
       {/* Mobile Fixed Bottom Navigation Bar (< 768px): 3 Tab Utama */}
       <div
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#09090B]/95 backdrop-blur-md md:hidden"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#111312]/95 backdrop-blur-md md:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         <nav
@@ -255,12 +256,12 @@ export default function App() {
                 onClick={() => setTab(id)}
                 aria-label={label}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                  active ? 'text-[#BEF264]' : 'text-zinc-400 hover:text-zinc-200'
+                className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
+                  active ? 'text-[#C6FF00]' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 {active && (
-                  <span aria-hidden className="absolute top-0.5 h-0.5 w-6 rounded-full bg-[#BEF264]" />
+                  <span aria-hidden className="absolute top-0.5 h-0.5 w-6 rounded-full bg-[#C6FF00]" />
                 )}
                 <Icon size={20} strokeWidth={active ? 2.4 : 1.9} aria-hidden />
                 <span className="whitespace-nowrap">{label}</span>
@@ -274,14 +275,14 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-md flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#BEF264]/40 bg-[#121215]/95 px-4 py-3 text-xs text-zinc-100 shadow-2xl backdrop-blur-md md:bottom-5 md:left-auto md:right-6"
+          className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-md flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C6FF00]/40 bg-[#171A18]/95 px-4 py-3 text-xs text-zinc-100 shadow-2xl backdrop-blur-md md:bottom-5 md:left-auto md:right-6"
         >
-          <span className="font-semibold">Versi baru PACELAB tersedia.</span>
+          <span className="font-semibold">Versi baru LAJU tersedia.</span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => clearSwUpdate()}
-              className="min-h-[44px] rounded-xl border border-white/10 bg-[#18181D] px-3 font-semibold text-zinc-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="min-h-[44px] rounded-xl border border-white/10 bg-[#1E2220] px-3 font-semibold text-zinc-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
             >
               Nanti
             </button>
@@ -292,7 +293,7 @@ export default function App() {
                 clearSwUpdate();
                 fn();
               }}
-              className="min-h-[44px] rounded-xl bg-[#BEF264] px-3.5 font-display font-extrabold text-[#09090B] hover:bg-[#d4fc82] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="min-h-[44px] rounded-xl bg-[#C6FF00] px-3.5 font-display font-extrabold text-[#111312] hover:bg-[#d4ff33] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
             >
               Muat ulang
             </button>

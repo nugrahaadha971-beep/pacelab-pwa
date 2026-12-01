@@ -29,7 +29,8 @@ import type { PlanMode } from './planSelector.ts';
 import { normalizeMafAdj } from './maf.ts';
 import type { MafAdjustment } from './maf.ts';
 
-export const SCHEDULE_KEY = 'pacelab.schedule';
+export const SCHEDULE_KEY = 'laju_schedule_v1';
+export const SLEEP_SCORE_KEY = 'laju_sleep_score_v1';
 
 export function loadScheduleState(): ScheduleState {
   try {
@@ -96,6 +97,9 @@ export function setSleepScoreState(
 ): ScheduleState {
   const next = setSleepScore(current, dateIso, score);
   saveScheduleState(next);
+  try {
+    localStorage.setItem(SLEEP_SCORE_KEY, JSON.stringify({ date: dateIso, score: clampSleepScore(score) }));
+  } catch { /* penyimpanan tidak tersedia: abaikan */ }
   return next;
 }
 
@@ -180,7 +184,7 @@ export function setProgramTitleState(current: ScheduleState, title: string): Sch
   return next;
 }
 
-export const PLAN_MODE_KEY = 'pacelab.planMode';
+export const PLAN_MODE_KEY = 'laju_plan_mode_v1';
 export function loadPlanMode(): PlanMode {
   try { return normalizePlanMode(localStorage.getItem(PLAN_MODE_KEY)); } catch { return 'auto'; }
 }
@@ -188,7 +192,7 @@ export function savePlanMode(m: PlanMode): void {
   try { localStorage.setItem(PLAN_MODE_KEY, m); } catch { /* penyimpanan tidak tersedia: abaikan */ }
 }
 
-export const MAF_ADJ_KEY = 'pacelab.mafAdj';
+export const MAF_ADJ_KEY = 'laju_maf_adj_v1';
 export function loadMafAdj(): MafAdjustment {
   try { return normalizeMafAdj(Number(localStorage.getItem(MAF_ADJ_KEY))); } catch { return 0; }
 }

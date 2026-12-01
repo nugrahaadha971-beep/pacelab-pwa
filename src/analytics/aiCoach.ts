@@ -14,9 +14,9 @@ const CURRICULUM_LABEL: Record<CurriculumId, string> = {
   custom: 'Program Latihan Kustom',
 };
 
-export const GEMINI_API_KEY_STORAGE_KEY = 'pacelab_gemini_api_key';
-export const GEMINI_MODEL_STORAGE_KEY = 'pacelab_gemini_model';
-export const AI_COACH_CACHE_STORAGE_KEY = 'pacelab_ai_coach_cache';
+export const GEMINI_API_KEY_STORAGE_KEY = 'laju_gemini_api_key';
+export const GEMINI_MODEL_STORAGE_KEY = 'laju_gemini_model';
+export const AI_COACH_CACHE_STORAGE_KEY = 'laju_ai_cache_v1';
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const GEMINI_MODEL_PRIORITY: readonly string[] = [
   'gemini-2.5-flash',

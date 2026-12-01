@@ -29,9 +29,9 @@ export default function AiLoader() {
           {BAR_DELAYS.map((delay, idx) => (
             <span
               key={idx}
-              className="h-5 w-1 origin-bottom rounded-full bg-[#BEF264]"
+              className="h-5 w-1 origin-bottom rounded-full bg-[#C6FF00]"
               style={{
-                animation: 'pacelab-wave 1s ease-in-out infinite',
+                animation: 'laju-wave 1s ease-in-out infinite',
                 animationDelay: delay,
               }}
             />
@@ -46,17 +46,17 @@ export default function AiLoader() {
         <div
           className="h-2.5 w-full rounded-full"
           style={{
-            background: 'linear-gradient(90deg, #18181D 25%, rgba(190, 242, 100, 0.16) 50%, #18181D 75%)',
+            background: 'linear-gradient(90deg, #1E2220 25%, rgba(198, 255, 0, 0.16) 50%, #1E2220 75%)',
             backgroundSize: '200% 100%',
-            animation: 'pacelab-shimmer 1.6s linear infinite',
+            animation: 'laju-shimmer 1.6s linear infinite',
           }}
         />
         <div
           className="h-2.5 w-3/4 rounded-full"
           style={{
-            background: 'linear-gradient(90deg, #18181D 25%, rgba(56, 189, 248, 0.16) 50%, #18181D 75%)',
+            background: 'linear-gradient(90deg, #1E2220 25%, rgba(56, 189, 248, 0.16) 50%, #1E2220 75%)',
             backgroundSize: '200% 100%',
-            animation: 'pacelab-shimmer 1.6s linear infinite',
+            animation: 'laju-shimmer 1.6s linear infinite',
           }}
         />
       </div>

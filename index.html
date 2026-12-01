@@ -3,48 +3,68 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#070709" />
+    <meta name="theme-color" content="#111312" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="LAJU" />
+    <meta
+      name="description"
+      content="LAJU — Analitik performa lari offline-first dan perencana latihan adaptif berbasis detak jantung."
+    />
+    <meta property="og:title" content="LAJU" />
+    <meta
+      property="og:description"
+      content="Analitik performa lari offline-first dan perencana latihan adaptif berbasis detak jantung."
+    />
     <link rel="manifest" href="%BASE_URL%manifest.json" />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%icons/icon.svg" />
     <link rel="icon" href="%BASE_URL%icons/icon-192.png" />
     <link rel="apple-touch-icon" href="%BASE_URL%icons/icon-192.png" />
-    <title>PACELAB</title>
+    <title>LAJU</title>
     <style>
-      @keyframes pl-radar {
+      @keyframes laju-radar {
         0% { transform: scale(0.92); opacity: 0.7; }
         50% { transform: scale(1.06); opacity: 0.25; }
         100% { transform: scale(0.92); opacity: 0.7; }
       }
-      @keyframes pl-bar {
+      @keyframes laju-bar {
         0% { transform: translateX(-100%); }
         60% { transform: translateX(0%); }
         100% { transform: translateX(100%); }
       }
     </style>
   </head>
-  <body style="margin:0;background:#070709">
+  <body style="margin:0;background:#111312">
     <div
       id="initial-splash"
-      style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#070709;background-image:linear-gradient(to right,rgba(255,255,255,0.03) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,0.03) 1px,transparent 1px);background-size:32px 32px;transition:opacity 300ms ease;opacity:1;padding:24px"
+      style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#111312;background-image:linear-gradient(to right,rgba(255,255,255,0.025) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,0.025) 1px,transparent 1px);background-size:32px 32px;transition:opacity 300ms ease;opacity:1;padding:24px"
     >
       <div style="position:relative;display:flex;align-items:center;justify-content:center;width:120px;height:120px">
         <div
-          style="position:absolute;inset:0;border-radius:9999px;background:#111216;border:1.5px solid rgba(200,255,0,0.45);box-shadow:0 0 32px rgba(200,255,0,0.14);animation:pl-radar 2s ease-in-out infinite"
+          style="position:absolute;inset:0;border-radius:9999px;background:#171A18;border:1.5px solid rgba(198,255,0,0.45);box-shadow:0 0 32px rgba(198,255,0,0.16);animation:laju-radar 2s ease-in-out infinite"
         ></div>
-        <svg width="72" height="72" viewBox="0 0 512 512" fill="none" style="position:relative;z-index:1">
-          <rect width="512" height="512" rx="112" fill="#070709" />
-          <rect x="8" y="8" width="496" height="496" rx="104" stroke="#C8FF00" stroke-opacity="0.22" stroke-width="4" />
-          <path d="M112 136H164L218 256L164 376H112L166 256L112 136Z" fill="#C8FF00" />
-          <path d="M174 136H196L250 256L196 376H174L228 256L174 136Z" fill="#38BDF8" />
-          <path d="M226 136H348L396 184V256L348 304H272V376H226V136ZM272 178V262H330L354 238V202L330 178H272Z" fill="#C8FF00" />
-          <path d="M254 220H286L298 192L314 248L326 220H366" stroke="#070709" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" />
+        <svg width="76" height="76" viewBox="0 0 512 512" fill="none" style="position:relative;z-index:1">
+          <rect width="512" height="512" rx="112" fill="#111312" />
+          <path d="M108 164 L198 158 L194 170 Z" fill="#FFFFFF" />
+          <path d="M46 212 L185 204 L180 218 Z" fill="#C6FF00" />
+          <path d="M84 260 L172 252 L166 266 Z" fill="#C6FF00" />
+          <path d="M110 304 L159 296 L154 310 Z" fill="#C6FF00" />
+          <path d="M96 346 L146 339 L142 351 Z" fill="#FFFFFF" />
+          <path d="M214 124 L240 216 L212 344 L360 344 L302 404 L132 404 L204 146 Z" fill="#C6FF00" />
+          <path d="M216 124 H288 L240 216 Z" fill="#FFFFFF" />
+          <path d="M368 346 V404 H312 Z" fill="#FFFFFF" />
+          <ellipse cx="412" cy="166" rx="19" ry="17.5" fill="#C6FF00" />
+          <path d="M401 149 L362 147 L395 160 Z" fill="#C6FF00" />
+          <path d="M268 208 C302 162 360 152 396 182 C412 195 423 211 433 218 C445 211 456 195 464 181 C464 214 444 240 420 240 C406 240 394 227 386 214 C377 233 367 250 355 262 C387 258 408 266 402 284 C394 304 354 324 310 340 C335 316 364 293 370 281 C358 278 341 278 329 281 C304 311 273 343 236 369 C262 327 297 284 318 252 C330 234 341 217 350 199 C331 190 302 193 268 208 Z" fill="#C6FF00" />
+          <path d="M326 200 L282 204 L318 211 Z" fill="#C6FF00" />
+          <path d="M318 220 L288 224 L313 230 Z" fill="#C6FF00" />
         </svg>
       </div>
-      <div style="margin-top:20px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-weight:700;font-size:24px;letter-spacing:-0.02em;color:#ffffff">
-        PACE<span style="color:#C8FF00">LAB</span>
+      <div style="margin-top:20px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-weight:900;font-style:italic;font-size:28px;letter-spacing:-0.02em;color:#C6FF00">
+        LAJU
       </div>
-      <div style="margin-top:16px;width:140px;height:3px;border-radius:9999px;background:#191B22;overflow:hidden">
-        <div style="width:100%;height:100%;background:linear-gradient(90deg,#38BDF8,#C8FF00);border-radius:9999px;animation:pl-bar 1.2s ease-in-out infinite"></div>
+      <div style="margin-top:16px;width:140px;height:3px;border-radius:9999px;background:#1F2320;overflow:hidden">
+        <div style="width:100%;height:100%;background:linear-gradient(90deg,#38BDF8,#C6FF00);border-radius:9999px;animation:laju-bar 1.2s ease-in-out infinite"></div>
       </div>
       <div style="margin-top:12px;font-family:'DM Sans',sans-serif;font-size:10px;font-weight:700;letter-spacing:0.16em;color:#94a3b8;text-transform:uppercase">
         MENYIAPKAN ANALITIK LARI...

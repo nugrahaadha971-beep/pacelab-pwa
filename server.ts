@@ -176,7 +176,7 @@ async function startServer() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`PACELAB server running on http://0.0.0.0:${PORT}`);
+    console.log(`LAJU server running on http://0.0.0.0:${PORT}`);
   });
 }
 

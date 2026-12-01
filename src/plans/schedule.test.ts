@@ -201,9 +201,9 @@ test('toggleDay: minimal 3 hari latihan; normalizeScheduleState membersihkan dat
 
 test('cadangan JSON: jadwal ikut diekspor/diimpor lewat parseBackup', () => {
   const st = { days: [0, 1, 3, 5], shift: 2, overrides: { 'n0-1': '2026-11-24' }, done: { 'n0-0': true } };
-  const r = parseBackup({ app: 'pacelab', workouts: [], schedule: st });
+  const r = parseBackup({ app: 'LAJU', workouts: [], schedule: st });
   assert.deepEqual(r.schedule, st);
-  assert.equal(parseBackup({ app: 'pacelab', workouts: [] }).schedule, null);
+  assert.equal(parseBackup({ app: 'LAJU', workouts: [] }).schedule, null);
 });
 
 test('Base: data volume sangat kecil tidak menghasilkan lari mini; Easy Run 2,0–2,5 km, volume awal ≥ 10 km', async () => {
@@ -398,7 +398,7 @@ test('AI schedule: normalizeScheduleState, resetSchedule, clearAiSchedule, dan p
   assert.equal(normalized.aiSessions?.length, 1);
   assert.deepEqual(normalized.aiSessions?.[0], aiSession);
 
-  const backup = parseBackup({ app: 'pacelab', workouts: [], schedule: normalized });
+  const backup = parseBackup({ app: 'LAJU', workouts: [], schedule: normalized });
   assert.deepEqual(backup.schedule, normalized);
 
   const cleared = clearAiSchedule({ ...normalized, overrides: { 'ai-2026-11-17-0': '2026-11-18', 'n0-1': '2026-11-24' } });
@@ -696,7 +696,7 @@ test('workoutTypes: Karvonen getZoneBpm, summarizeWorkout, WORKOUT_PRESETS, norm
   assert.ok(normalized?.customSessions?.[0].structuredSteps);
   assert.equal(normalized!.customSessions![0].structuredSteps!.length, 3);
 
-  const backup = parseBackup({ app: 'pacelab', workouts: [], schedule: normalized });
+  const backup = parseBackup({ app: 'LAJU', workouts: [], schedule: normalized });
   assert.deepEqual(
     backup.schedule?.customSessions?.[0].structuredSteps,
     normalized!.customSessions![0].structuredSteps,

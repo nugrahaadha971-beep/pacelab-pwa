@@ -12,8 +12,10 @@ import '@fontsource/plus-jakarta-sans/700.css';
 import '@fontsource/plus-jakarta-sans/800.css';
 import './index.css';
 import App from './App';
+import { migrateLegacyLocalStorage } from './db/localKeys';
 import { notifySwUpdate } from './swUpdate';
 
+migrateLegacyLocalStorage();
 void navigator.storage?.persist?.().catch(() => undefined);
 
 const updateSW = registerSW({
