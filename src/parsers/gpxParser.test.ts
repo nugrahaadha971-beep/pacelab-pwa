@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeGpxPoints, type GpxPoint } from './gpxParser.ts';
+import { analyzeGpxPoints, GPX_SEGMENT_GAP_SEC, type GpxPoint } from './gpxParser.ts';
 
 /** Buat deret titik GPS ke utara sepanjang jarak/kecepatan tertentu (1° lat ≈ 111.195 km). */
 function buildLinearTrack(): GpxPoint[] {
@@ -113,5 +113,57 @@ describe('gpxParser (analyzeGpxPoints)', () => {
       cad: 172,
     }));
     assert.equal(analyzeGpxPoints(pts).avgCadence, 172);
+  });
+
+  it('meredam noise elevasi GPS pada rute datar namun tetap mengakumulasi tanjakan landai', () => {
+    const t0 = Date.UTC(2026, 10, 1);
+    const noisePattern = [0, 1.4, -1.2, 1.3, -1.4, 0.9, -0.8, 1.1];
+    const flatNoisy: GpxPoint[] = Array.from({ length: 80 }, (_, i) => ({
+      lat: -6.2 + (i * 3) / 111_320,
+      lon: 106.8,
+      ele: 10 + noisePattern[i % noisePattern.length],
+      t: t0 + i * 1000,
+      hr: 140,
+      cad: 85,
+    }));
+    assert.equal(analyzeGpxPoints(flatNoisy).elevationGain, 0);
+
+    // Tanjakan landai +0.2 m per titik sepanjang 150 titik = +30 m
+    const gradualClimb: GpxPoint[] = Array.from({ length: 151 }, (_, i) => ({
+      lat: -6.2 + (i * 3) / 111_320,
+      lon: 106.8,
+      ele: 10 + i * 0.2,
+      t: t0 + i * 1000,
+      hr: 150,
+      cad: 85,
+    }));
+    assert.equal(analyzeGpxPoints(gradualClimb).elevationGain, 30);
+  });
+
+  it('tidak menjumlahkan jarak maupun elevasi lompatan antar-segmen (<trkseg>) atau jeda panjang', () => {
+    const t0 = Date.UTC(2026, 10, 1);
+    const mPerDeg = 111_195;
+    const pts: GpxPoint[] = [
+      // Segmen 0: 500 m
+      { lat: -6.2, lon: 106.8, ele: 10, t: t0, hr: 140, cad: 85, seg: 0 },
+      { lat: -6.2 + 500 / mPerDeg, lon: 106.8, ele: 10, t: t0 + 200_000, hr: 145, cad: 85, seg: 0 },
+      // Segmen 1: lompat 2 km setelah jeda tanpa dihitung ke jarak maupun elevasi
+      { lat: -6.2 + 2500 / mPerDeg, lon: 106.8, ele: 50, t: t0 + 260_000, hr: 142, cad: 85, seg: 1 },
+      { lat: -6.2 + 3000 / mPerDeg, lon: 106.8, ele: 50, t: t0 + 460_000, hr: 148, cad: 85, seg: 1 },
+    ];
+    const rSeg = analyzeGpxPoints(pts);
+    assert.ok(Math.abs(rSeg.distanceKm - 1.0) < 0.02, `distanceKm=${rSeg.distanceKm}`);
+    assert.equal(rSeg.elevationGain, 0);
+
+    // Tanpa atribut seg, jeda waktu > GPX_SEGMENT_GAP_SEC tetap dianggap pemutus segmen
+    const gapPts: GpxPoint[] = [
+      { lat: -6.2, lon: 106.8, ele: 10, t: t0, hr: 140, cad: 85 },
+      { lat: -6.2 + 500 / mPerDeg, lon: 106.8, ele: 10, t: t0 + 200_000, hr: 145, cad: 85 },
+      { lat: -6.2 + 2500 / mPerDeg, lon: 106.8, ele: 50, t: t0 + (200 + GPX_SEGMENT_GAP_SEC + 60) * 1000, hr: 142, cad: 85 },
+      { lat: -6.2 + 3000 / mPerDeg, lon: 106.8, ele: 50, t: t0 + (200 + GPX_SEGMENT_GAP_SEC + 260) * 1000, hr: 148, cad: 85 },
+    ];
+    const rGap = analyzeGpxPoints(gapPts);
+    assert.ok(Math.abs(rGap.distanceKm - 1.0) < 0.02, `gap distanceKm=${rGap.distanceKm}`);
+    assert.equal(rGap.elevationGain, 0);
   });
 });

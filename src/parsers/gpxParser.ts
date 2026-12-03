@@ -1,4 +1,13 @@
 import type { LapSplit, WorkoutDraft } from '../analytics/types.ts';
+import {
+  DEFAULT_ELE_THRESHOLD_M,
+  DEFAULT_GPX_MAX_SPEED_MS,
+  DEFAULT_GPX_SEGMENT_GAP_SEC,
+  gpxPointsToActivity,
+  gpxToActivity,
+  type GpxParseOptions,
+} from './core/gpxActivity.ts';
+import { toDraft } from './core/toDraft.ts';
 
 type Draft = Omit<WorkoutDraft, 'workoutType' | 'rpe'>;
 export interface GpxPoint {
@@ -8,7 +17,18 @@ export interface GpxPoint {
   t: number;
   hr: number | null;
   cad: number | null;
+  seg?: number;
 }
+
+/**
+ * ASUMSI: ambang histeresis perubahan elevasi (meter) untuk meredam noise altimeter/GPS
+ * pada rute datar tanpa menghilangkan tanjakan landai berkelanjutan.
+ * Trade-off: undulasi nyata < 3 m diabaikan, pembalikan puncak-lembah bisa terpotong hingga 1× ambang,
+ * dan spike tunggal >= 3 m tidak tersaring tanpa validasi berkas GPX perangkat nyata.
+ */
+export const ELEVATION_GAIN_THRESHOLD_M = DEFAULT_ELE_THRESHOLD_M;
+export const GPX_SEGMENT_GAP_SEC = DEFAULT_GPX_SEGMENT_GAP_SEC;
+export const GPX_MAX_SPEED_MS = DEFAULT_GPX_MAX_SPEED_MS;
 
 /** Cadence per kaki (≈ 60–100) dikali 2; nilai ≥ 120 dianggap sudah spm. */
 export const toSpm = (raw: number): number => (raw >= 120 ? raw : raw * 2);
@@ -49,7 +69,16 @@ function computeHrZonePct(
   return pcts;
 }
 
-export function analyzeGpxPoints(pts: ReadonlyArray<GpxPoint>, profileMaxHr?: number): Draft {
+export function analyzeGpxPoints(
+  pts: ReadonlyArray<GpxPoint>,
+  profileMaxHr?: number,
+  opts?: GpxParseOptions,
+): Draft {
+  return toDraft(gpxPointsToActivity(pts, opts), profileMaxHr);
+}
+
+/** Implementasi analisis titik GPX lama (disimpan sementara sebagai fallback referensi). */
+export function analyzeGpxPointsLegacy(pts: ReadonlyArray<GpxPoint>, profileMaxHr?: number): Draft {
   if (pts.length < 2) throw new Error('Jejak GPS terlalu sedikit atau tanpa waktu.');
 
   let dist = 0;
@@ -83,12 +112,41 @@ export function analyzeGpxPoints(pts: ReadonlyArray<GpxPoint>, profileMaxHr?: nu
   }
   const segments: Segment[] = [];
 
+  let eleAnchor: number | null = pts[0].ele;
+
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
     const b = pts[i];
     const d = haversineM(a, b);
     const dt = (b.t - a.t) / 1000;
     const speed = dt > 0 ? d / dt : 0;
+    const isSegmentBreak =
+      (a.seg !== undefined && b.seg !== undefined && a.seg !== b.seg) ||
+      dt > GPX_SEGMENT_GAP_SEC ||
+      (dt > 0 && speed > GPX_MAX_SPEED_MS && d > 50);
+
+    if (isSegmentBreak) {
+      if (inWalkStreak && hasRun && walkStreakSec >= 10) {
+        walkCount++;
+      }
+      inWalkStreak = false;
+      walkStreakSec = 0;
+      if (b.ele != null) eleAnchor = b.ele;
+      if (lapDist === 0) lapStart = b.t;
+      if (b.hr != null) {
+        hrSum += b.hr;
+        hrN++;
+        lapHrSum += b.hr;
+        lapHrN++;
+        hrMax = Math.max(hrMax ?? 0, b.hr);
+      }
+      if (b.cad != null) {
+        cadSum += b.cad;
+        cadN++;
+      }
+      continue;
+    }
+
     const isMoving = dt > 0 && speed >= 0.5;
 
     dist += d;
@@ -114,7 +172,16 @@ export function analyzeGpxPoints(pts: ReadonlyArray<GpxPoint>, profileMaxHr?: nu
       }
     }
 
-    if (a.ele != null && b.ele != null && b.ele > a.ele) elevGain += b.ele - a.ele;
+    if (b.ele != null) {
+      if (eleAnchor == null) {
+        eleAnchor = b.ele;
+      } else if (b.ele - eleAnchor >= ELEVATION_GAIN_THRESHOLD_M) {
+        elevGain += b.ele - eleAnchor;
+        eleAnchor = b.ele;
+      } else if (eleAnchor - b.ele >= ELEVATION_GAIN_THRESHOLD_M) {
+        eleAnchor = b.ele;
+      }
+    }
     if (b.hr != null) {
       hrSum += b.hr;
       hrN++;
@@ -240,7 +307,12 @@ export function analyzeGpxPoints(pts: ReadonlyArray<GpxPoint>, profileMaxHr?: nu
   };
 }
 
-export function parseGpx(xml: string, profileMaxHr?: number): Draft {
+export function parseGpx(xml: string, profileMaxHr?: number, opts?: GpxParseOptions): Draft {
+  return toDraft(gpxToActivity(xml, opts), profileMaxHr);
+}
+
+/** Parser GPX berbasis DOMParser lama (disimpan sementara sebagai fallback referensi). */
+export function parseGpxLegacy(xml: string, profileMaxHr?: number): Draft {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new Error('Berkas GPX tidak valid (XML rusak).');
 
@@ -250,13 +322,33 @@ export function parseGpx(xml: string, profileMaxHr?: number): Draft {
     throw new Error(`Berkas GPX ini tampaknya bukan lari (jenis: ${trkType}).`);
   }
 
+  const trksegs = Array.from(doc.getElementsByTagName('trkseg'));
   const pts: GpxPoint[] = [];
-  for (const el of Array.from(doc.getElementsByTagName('trkpt'))) {
+  const pushPoint = (el: Element, seg?: number) => {
     const lat = Number(el.getAttribute('lat'));
     const lon = Number(el.getAttribute('lon'));
     const t = Date.parse(child(el, 'time') ?? '');
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(t)) continue;
-    pts.push({ lat, lon, ele: num(child(el, 'ele')), t, hr: num(desc(el, 'hr')), cad: num(desc(el, 'cad')) });
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(t)) return;
+    pts.push({
+      lat,
+      lon,
+      ele: num(child(el, 'ele')),
+      t,
+      hr: num(desc(el, 'hr')),
+      cad: num(desc(el, 'cad')),
+      ...(seg !== undefined ? { seg } : {}),
+    });
+  };
+  if (trksegs.length > 0) {
+    trksegs.forEach((segEl, segIdx) => {
+      for (const el of Array.from(segEl.getElementsByTagName('trkpt'))) {
+        pushPoint(el, segIdx);
+      }
+    });
+  } else {
+    for (const el of Array.from(doc.getElementsByTagName('trkpt'))) {
+      pushPoint(el);
+    }
   }
-  return analyzeGpxPoints(pts, profileMaxHr);
+  return analyzeGpxPointsLegacy(pts, profileMaxHr);
 }

@@ -204,7 +204,7 @@ Setiap sesi latihan kini dievaluasi terhadap zona targetnya, bukan hanya dicatat
 ## v2.3.1 — Perbaikan bug & keandalan inti
 - **ACWR pengguna baru (`BUG-01`)**: baseline kronis 28 hari dibagi jumlah minggu riwayat yang tersedia (`Math.min(4, historyDays / 7)`) dan membutuhkan minimal 14 hari riwayat (`ACWR_MIN_HISTORY_DAYS = 14`) sebelum dinilai, sehingga pelari baru tidak otomatis berstatus `high_fatigue`.
 - **Validasi input & cadangan (`BUG-02`..`BUG-05`)**: menolak durasi `0`, jarak `> 300 km`, dan pace di luar `2:00–20:00 /km`; melarang target waktu `0` dan mengatur batas rentang usia (`10–100`), Resting HR (`30–120`), Max HR (`> Resting HR`, maks `230`); melaporkan sesi rusak yang dilewati saat impor; menyertakan data sepatu & preferensi (`pacelab_shoes`, `pacelab.planMode`, `pacelab.mafAdj`, `pacelab.k5`) ke cadangan JSON v3 (`prefs`) tanpa mengekspor API key Gemini; memastikan "Hapus semua data lokal" membersihkan seluruh kunci di `ALL_LOCAL_KEYS` termasuk API key & cache AI.
-- **Parser & ketahanan (`BUG-06`..`BUG-12`)**: pace lap GPX/FIT memakai waktu bergerak (mengabaikan jeda/auto-pause); deteksi spm (`toSpm`) tidak menggandakan cadence `>= 120`; pemuatan IndexedDB dibungkus `try/catch` dengan layar pemulihan; `npm start` menjalankan server produksi `tsx server.ts` sementara `npm run dev` memakai `tsx server.ts --dev`; cache Pelatih AI menyertakan tanda tangan sesi (jenis, RPE, HR, jarak, durasi), profil, dan program; batas waktu per model Gemini dinaikkan menjadi 30 detik (anggaran total 75 detik) dengan penutupan stream respons; `/api/race-day-analyze` mendukung `GEMINI_MODELS` (daftar dipisah koma, default `gemini-4-hydrogen`), sanitasi snapshot, pembatas laju per IP, dan tanpa membocorkan error mentah ke klien.
+- **Parser & ketahanan (`BUG-06`..`BUG-12`)**: pace lap GPX/FIT memakai waktu bergerak (mengabaikan jeda/auto-pause); deteksi spm (`toSpm`) tidak menggandakan cadence `>= 120`; pemuatan IndexedDB dibungkus `try/catch` dengan layar pemulihan; `npm start` menjalankan server produksi `tsx server.ts` sementara `npm run dev` memakai `tsx server.ts --dev`; cache Pelatih AI menyertakan tanda tangan sesi (jenis, RPE, HR, jarak, durasi), profil, dan program; batas waktu per model Gemini pada klien (`aiCoach.ts`) dinaikkan menjadi 30 detik (anggaran total 75 detik) dengan penutupan stream respons; endpoint server `/api/race-day-analyze` (`server.ts`) memakai batas 30 detik per model dengan anggaran total 40 detik (di bawah batas abort klien 45 detik di `raceDayAnalyzer.ts`), mendukung `GEMINI_MODELS` (daftar dipisah koma, default `gemini-4-hydrogen`), sanitasi snapshot, pembatas laju per IP, dan tanpa membocorkan error mentah ke klien.
 - **Konfigurasi model Gemini**: atur `GEMINI_MODELS=gemini-4-hydrogen,gemini-2.5-flash` di `.env` (urutan prioritas cadangan).
 
 ## v2.4.0 — Peningkatan & fitur baru
@@ -218,7 +218,7 @@ Setiap sesi latihan kini dievaluasi terhadap zona targetnya, bukan hanya dicatat
 
 ## Deploy ke GitHub Pages
 
-1. Buat `package-lock.json` yang deterministik untuk CI (`npm ci`) lalu commit:
+1. Buat `package-lock.json` yang deterministik untuk CI (`npm ci`) lalu commit (dan hindari menyimpan lockfile manajer paket lain seperti `bun.lock` agar CI tetap konsisten; bila `package-lock.json` tidak ada, `.github/workflows/deploy.yml` otomatis jatuh ke `npm install` yang resolusi versinya tidak deterministik):
    ```bash
    npm install --package-lock-only
    ```

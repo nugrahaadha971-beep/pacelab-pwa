@@ -1,4 +1,6 @@
-import type { LapSplit, WorkoutDraft } from '../analytics/types';
+import type { LapSplit, WorkoutDraft } from '../analytics/types.ts';
+import { fitToActivity } from './core/fitActivity.ts';
+import { toDraft } from './core/toDraft.ts';
 
 type Draft = Omit<WorkoutDraft, 'workoutType' | 'rpe'>;
 type Vals = Partial<Record<number, number>>;
@@ -34,8 +36,18 @@ function readField(dv: DataView, pos: number, f: FieldDef, le: boolean): number 
 
 const mean = (a: number[]) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
 
-/** Decoder biner FIT mandiri (tanpa dependensi). CRC berkas belum divalidasi. */
+/** Memakai pipeline parser baru (`fitToActivity` + `toDraft`). `parseFitLegacy` dipertahankan sebagai fallback. */
 export function parseFit(buf: ArrayBuffer): Draft {
+  const activity = fitToActivity(buf);
+  const isGeneric = activity.sport === 'generic' || activity.sport.startsWith('generic:');
+  if (activity.sportKind !== 'running' && activity.sportKind !== 'walking' && !isGeneric) {
+    throw new Error('Berkas FIT ini bukan aktivitas lari/jalan (mis. sepeda atau renang).');
+  }
+  return toDraft(activity);
+}
+
+/** Decoder biner FIT lama (disimpan sementara sebagai fallback referensi). */
+export function parseFitLegacy(buf: ArrayBuffer): Draft {
   if (buf.byteLength < 14) throw new Error('Berkas FIT terlalu kecil.');
   const dv = new DataView(buf);
   if (String.fromCharCode(...new Uint8Array(buf, 8, 4)) !== '.FIT') throw new Error('Bukan berkas FIT.');
@@ -116,8 +128,10 @@ export function parseFit(buf: ArrayBuffer): Draft {
   // Jarak: FIT menyimpan meter × 100
   const maxRecDist = Math.max(0, ...records.map((r) => r.dist ?? 0)) / 100;
   const distanceKm = (sess[9] !== undefined ? sess[9] / 100 : maxRecDist) / 1000;
-  const durationSec = sess[8] !== undefined ? sess[8] / 1000
-    : tsList.length > 1 ? tsList[tsList.length - 1] - tsList[0] : 0;
+  const rawTimerSec = sess[7] !== undefined && sess[7] > 0 ? sess[7] / 1000 : undefined;
+  const rawElapsedSec = sess[8] !== undefined ? sess[8] / 1000 : undefined;
+  const durationSec = rawTimerSec ?? rawElapsedSec
+    ?? (tsList.length > 1 ? tsList[tsList.length - 1] - tsList[0] : 0);
   if (distanceKm <= 0 || durationSec <= 0) throw new Error('Berkas FIT tidak berisi jarak yang valid.');
 
   const hrs = records.map((r) => r.hr).filter((x): x is number => x !== undefined);

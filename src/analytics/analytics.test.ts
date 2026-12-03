@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { tanakaMaxHr, banisterTrimp, sessionTrimp, acwr, acwrHistoryDays, ACWR_MIN_HISTORY_DAYS, efficiencyFactor, efTrend, steadyDrift, DAY_MS } from './workload.ts';
-import { riegelProject, predictAll } from './predictor.ts';
+import { riegelProject, predictAll, penaltyPct } from './predictor.ts';
 import { parseDuration } from '../parsers/manual.ts';
 import type { Workout } from './types';
 
@@ -142,4 +142,31 @@ test('jarak kustom (7.7K): distanceToKm, normalizeRaceDistance, defaultWeeklyKmF
   const expectedSec = riegelProject(1500, 5, 7.7);
   assert.ok(Math.abs(pred.finalSec - expectedSec) < 0.01);
 });
+
+test('penaltyPct menskalakan basis mingguan untuk riwayat pendek (14 hari = 7,56% untuk 3×10 km/minggu pada 21,1K)', () => {
+  const now = 100 * DAY_MS;
+  const days = [13, 11, 9, 6, 4, 2];
+  const ws14 = days.map((d, i) =>
+    mk({
+      date: now - d * DAY_MS,
+      distanceKm: 10,
+      durationSec: 3600,
+      workoutType: i === 5 ? 'long_run' : 'easy',
+    }),
+  );
+  const pen14 = penaltyPct('21.1K', ws14, now);
+  // Volume: 60 km / 2 minggu = 30 km/mgg -> 12% * (1 - 30/45) = 4,00%; Long run 10 km -> 8% * (1 - 10/18) = 3,56%
+  assert.ok(Math.abs(pen14 - (0.04 + 0.08 * (8 / 18))) < 1e-9, `pen14=${pen14}`);
+
+  // Riwayat 21 hari (3 minggu) dengan 90 km total -> tetap 30 km/mgg -> penalti tetap 7,56%
+  const ws21 = [
+    ...ws14,
+    mk({ date: now - 20 * DAY_MS, distanceKm: 10, durationSec: 3600, workoutType: 'easy' }),
+    mk({ date: now - 18 * DAY_MS, distanceKm: 10, durationSec: 3600, workoutType: 'easy' }),
+    mk({ date: now - 16 * DAY_MS, distanceKm: 10, durationSec: 3600, workoutType: 'easy' }),
+  ];
+  const pen21 = penaltyPct('21.1K', ws21, now);
+  assert.ok(Math.abs(pen21 - pen14) < 1e-9, `pen21=${pen21}`);
+});
+
 

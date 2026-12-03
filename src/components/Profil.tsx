@@ -23,7 +23,7 @@ import {
   type ShoeStatus,
 } from '../plans/shoeStore';
 import { parseDuration } from '../parsers/manual';
-import { fmtHms } from './format';
+import { fmtHms, todayStr } from './format';
 import ConfirmDialog from './ConfirmDialog';
 import { Button, Field, PrimaryButton, ScreenHeader, SelectField, StatusPill } from './ui';
 
@@ -126,7 +126,7 @@ export default function Profil({ profile, workouts = [], onSaved }: { profile: U
 
   const exportJson = async () => {
     const url = URL.createObjectURL(new Blob([await exportBackup()], { type: 'application/json' }));
-    const a = Object.assign(document.createElement('a'), { href: url, download: `laju-backup-${new Date().toISOString().slice(0, 10)}.json` });
+    const a = Object.assign(document.createElement('a'), { href: url, download: `laju-backup-${todayStr()}.json` });
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
     markBackupDone();

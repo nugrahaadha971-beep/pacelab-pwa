@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildRaceDayPrompt, cleanText, createRateLimiter, httpStatusOf, resolveModels,
-  runWithModelFallback, sanitizeSnapshot, SERVER_DEFAULT_MODEL, toClientError, withTimeout,
+  buildRaceDayPrompt, cleanText, createRateLimiter, httpStatusOf, isAllowedOrigin,
+  parseAllowedOrigins, resolveModels, runWithModelFallback, sanitizeSnapshot,
+  SERVER_DEFAULT_MODEL, toClientError, validateRaceDayRequestBody, withTimeout,
 } from './raceDayAi.ts';
 import { GEMINI_MODEL_PRIORITY } from '../analytics/aiCoach.ts';
 
@@ -69,6 +70,10 @@ test('httpStatusOf & toClientError: status dari field SDK, kode, atau teks; pesa
   assert.equal(httpStatusOf(new Error('{"error":{"status":"RESOURCE_EXHAUSTED"}}')), 429);
   assert.equal(httpStatusOf(new Error('API_KEY_INVALID')), 403);
   assert.equal(httpStatusOf(new Error('got 503 from upstream')), 503);
+  assert.equal(httpStatusOf(new Error('exceeded limit of 500 requests per day')), 502);
+  assert.equal(httpStatusOf(new Error('retry after 400 ms')), 502);
+  assert.equal(httpStatusOf(new Error('HTTP 400 Bad Request')), 400);
+  assert.equal(httpStatusOf(new Error('{"error":{"code":429,"message":"quota"}}')), 429);
   assert.equal(httpStatusOf(new Error('boom')), 502);
   assert.equal(httpStatusOf('apa saja'), 502);
   const e = toClientError(new Error('internal: key AIza... at 10.0.0.5 failed with 500'));
@@ -77,7 +82,7 @@ test('httpStatusOf & toClientError: status dari field SDK, kode, atau teks; pesa
   assert.equal(toClientError(Object.assign(new Error(''), { status: 429 })).code, 'quota_exceeded');
 });
 
-test('runWithModelFallback: lanjut hanya untuk status fallback', async () => {
+test('runWithModelFallback: lanjut hanya untuk status fallback dan patuh totalBudgetMs', async () => {
   const seen: string[] = [];
   const r = await runWithModelFallback(['a', 'b', 'c'], async (m) => {
     seen.push(m);
@@ -93,20 +98,49 @@ test('runWithModelFallback: lanjut hanya untuk status fallback', async () => {
   );
   assert.deepEqual(seen2, ['a'], '403 (key ditolak) tidak perlu mencoba model lain');
 
+  const seen400: string[] = [];
+  await assert.rejects(
+    runWithModelFallback(['a', 'b'], async (m) => { seen400.push(m); throw Object.assign(new Error('bad'), { status: 400 }); }),
+  );
+  assert.deepEqual(seen400, ['a'], '400 (request tidak valid) tidak boleh di-fallback ke model lain');
+
+  let clock = 0;
+  const seenBudget: string[] = [];
+  await assert.rejects(
+    runWithModelFallback(
+      ['a', 'b', 'c'],
+      async (m) => {
+        seenBudget.push(m);
+        clock += 25_000;
+        throw Object.assign(new Error('quota'), { status: 429 });
+      },
+      { totalBudgetMs: 40_000, now: () => clock },
+    ),
+  );
+  assert.deepEqual(seenBudget, ['a', 'b'], 'model ke-3 tidak dijalankan setelah totalBudgetMs terlampaui');
+
   await assert.rejects(runWithModelFallback([], async () => 1), /Tidak ada model/);
 });
 
-test('createRateLimiter: jendela tetap, reset setelah jendela berlalu, kunci terpisah', () => {
+test('createRateLimiter: jendela tetap, reset setelah jendela berlalu, kunci terpisah, dan tidak mereset semua saat penuh', () => {
   let t = 1_000;
-  const rl = createRateLimiter({ max: 2, windowMs: 60_000, now: () => t });
+  const rl = createRateLimiter({ max: 2, windowMs: 60_000, now: () => t, maxKeys: 3 });
   assert.equal(rl('ip1').allowed, true);
-  assert.equal(rl('ip1').allowed, true);
-  const blocked = rl('ip1');
-  assert.equal(blocked.allowed, false);
-  assert.equal(blocked.retryAfterSec, 60);
   assert.equal(rl('ip2').allowed, true);
+  t += 30_000;
+  assert.equal(rl('ip3').allowed, true);
+  assert.equal(rl('ip3').allowed, true);
+  const blocked3 = rl('ip3');
+  assert.equal(blocked3.allowed, false); // ip3 diblokir hingga t=91_000
+  assert.equal(blocked3.retryAfterSec, 60);
+
+  // t=62_000: ip1 dan ip2 kedaluwarsa, tetapi ip3 masih aktif dan harus tetap diblokir
+  t = 62_000;
+  assert.equal(rl('ip4').allowed, true);
+  assert.equal(rl('ip3').allowed, false);
+
   t += 60_000;
-  assert.equal(rl('ip1').allowed, true);
+  assert.equal(rl('ip3').allowed, true);
 });
 
 test('withTimeout: selesai normal, atau gagal berstatus 504 bila terlalu lama', async () => {
@@ -116,4 +150,30 @@ test('withTimeout: selesai normal, atau gagal berstatus 504 bila terlalu lama', 
     (e: unknown) => httpStatusOf(e) === 504,
   );
   assert.deepEqual(toClientError(Object.assign(new Error('t'), { status: 504 })).code, 'timeout');
+});
+
+test('parseAllowedOrigins & isAllowedOrigin: tolak wildcard *, tolak origin asing, izinkan same-origin dan daftar ALLOWED_ORIGINS', () => {
+  assert.deepEqual(parseAllowedOrigins('https://laju.example.com/, *, javascript:alert(1), https://APP.EXAMPLE.ORG/path'), [
+    'https://laju.example.com',
+    'https://app.example.org',
+  ]);
+  const allowed = ['https://laju.example.com'];
+  assert.equal(isAllowedOrigin(undefined, { host: 'api.example.com', allowedOrigins: allowed }), true);
+  assert.equal(isAllowedOrigin('https://laju.example.com', { host: 'api.example.com', allowedOrigins: allowed }), true);
+  assert.equal(isAllowedOrigin('https://api.example.com', { host: 'api.example.com', protocol: 'https', allowedOrigins: allowed }), true);
+  assert.equal(isAllowedOrigin('https://evil.attacker.com', { host: 'api.example.com', allowedOrigins: allowed }), false);
+  assert.equal(isAllowedOrigin('*', { host: 'api.example.com', allowedOrigins: allowed }), false);
+  assert.equal(isAllowedOrigin('http://localhost:3000', { host: 'api.example.com', allowLocalhost: false }), false);
+  assert.equal(isAllowedOrigin('http://localhost:3000', { host: 'api.example.com', allowLocalhost: true }), true);
+});
+
+test('validateRaceDayRequestBody: menolak body non-objek atau snapshot tidak valid', () => {
+  assert.equal(validateRaceDayRequestBody(null).ok, false);
+  assert.equal(validateRaceDayRequestBody([]).ok, false);
+  assert.equal(validateRaceDayRequestBody({ snapshot: {} }).ok, false);
+  const ok = validateRaceDayRequestBody({ snapshot: OK });
+  assert.equal(ok.ok, true);
+  if (ok.ok) {
+    assert.equal(ok.snapshot.targetDistance, '10K');
+  }
 });

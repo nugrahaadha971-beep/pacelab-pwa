@@ -10,7 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { Workout, WorkoutType } from '../analytics/types';
-import { efficiencyFactor } from '../analytics/workload';
+import { efficiencyFactor, safeDivide } from '../analytics/workload';
 import { fmtPace } from '../plans/pace';
 import { fmtDate } from './format';
 
@@ -27,8 +27,8 @@ const TYPE_LABEL: Record<WorkoutType, string> = {
 const shortDate = (ts: number) =>
   new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
 
-const dec = (x: number, digits = 1) => x.toFixed(digits).replace('.', ',');
-const avg = (nums: number[]) => nums.reduce((sum, n) => sum + n, 0) / nums.length;
+const dec = (x: number, digits = 1) => (Number.isFinite(x) ? x.toFixed(digits).replace('.', ',') : '–');
+const avg = (nums: number[]) => (nums.length > 0 ? safeDivide(nums.reduce((sum, n) => sum + n, 0), nums.length, 0) : 0);
 
 interface PaceHrPoint {
   idx: number;
@@ -136,6 +136,7 @@ export default function PaceHrChartCard({ workouts, days, className = '' }: Prop
 
   const filtered = [...workouts]
     .filter((w) => {
+      if (!Number.isFinite(w.date) || !Number.isFinite(w.distanceKm) || w.distanceKm <= 0) return false;
       if (w.avgPaceSecPerKm <= 0 || !Number.isFinite(w.avgPaceSecPerKm)) return false;
       if (w.avgHr == null || w.avgHr <= 0 || !Number.isFinite(w.avgHr)) return false;
       if (scope === 'aerobic') {
@@ -145,16 +146,19 @@ export default function PaceHrChartCard({ workouts, days, className = '' }: Prop
     })
     .sort((a, b) => a.date - b.date);
 
-  const points: PaceHrPoint[] = filtered.map((w, idx) => ({
-    idx,
-    dateLabel: shortDate(w.date),
-    fullDate: fmtDate(w.date),
-    typeLabel: TYPE_LABEL[w.workoutType],
-    distanceKm: w.distanceKm,
-    paceSec: Math.round(w.avgPaceSecPerKm),
-    avgHr: Math.round(w.avgHr as number),
-    ef: w.efficiencyFactor ?? efficiencyFactor(w),
-  }));
+  const points: PaceHrPoint[] = filtered.map((w, idx) => {
+    const rawEf = w.efficiencyFactor ?? efficiencyFactor(w);
+    return {
+      idx,
+      dateLabel: shortDate(w.date),
+      fullDate: fmtDate(w.date),
+      typeLabel: TYPE_LABEL[w.workoutType],
+      distanceKm: w.distanceKm,
+      paceSec: Math.round(w.avgPaceSecPerKm),
+      avgHr: Math.round(w.avgHr as number),
+      ef: rawEf != null && Number.isFinite(rawEf) && rawEf > 0 ? rawEf : null,
+    };
+  });
 
   const hasData = points.length > 0;
   const insight = buildInsight(points);

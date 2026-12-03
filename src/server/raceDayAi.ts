@@ -13,6 +13,68 @@ export function resolveModels(env: { GEMINI_MODELS?: string; GEMINI_MODEL?: stri
   return [...new Set(chain)];
 }
 
+// ── Validasi Origin / CORS ketat (tanpa wildcard *) ──
+
+function normalizeOriginUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.includes('*')) return null;
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    return `${u.protocol}//${u.host}`.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function parseAllowedOrigins(envValue?: string): string[] {
+  if (!envValue) return [];
+  const out = new Set<string>();
+  for (const part of envValue.split(',')) {
+    const normalized = normalizeOriginUrl(part);
+    if (normalized) out.add(normalized);
+  }
+  return [...out];
+}
+
+export interface OriginCheckOptions {
+  host?: string;
+  protocol?: string;
+  allowedOrigins?: readonly string[];
+  allowLocalhost?: boolean;
+}
+
+export function isAllowedOrigin(origin: string | undefined, opts: OriginCheckOptions = {}): boolean {
+  if (!origin) return true;
+  const normalized = normalizeOriginUrl(origin);
+  if (!normalized) return false;
+
+  if (opts.allowedOrigins && opts.allowedOrigins.some((o) => o.toLowerCase() === normalized)) {
+    return true;
+  }
+
+  const host = opts.host?.split(',')[0]?.trim().toLowerCase();
+  if (host) {
+    const proto = opts.protocol === 'https' ? 'https' : 'http';
+    if (normalized === `${proto}://${host}` || normalized === `https://${host}` || normalized === `http://${host}`) {
+      return true;
+    }
+  }
+
+  if (opts.allowLocalhost) {
+    try {
+      const u = new URL(normalized);
+      if (u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]') {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+
+  return false;
+}
+
 // ── Sanitasi payload dari klien (jangan percaya teks bebas yang masuk ke prompt) ──
 
 const ACWR_STATUSES = new Set(['sweet_spot', 'undertraining', 'high_fatigue', 'unknown']);
@@ -48,7 +110,7 @@ export interface RaceDaySnapshot {
 }
 
 export function sanitizeSnapshot(raw: unknown): RaceDaySnapshot | null {
-  if (typeof raw !== 'object' || raw === null) return null;
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
   const r = raw as Record<string, unknown>;
   const distance = normalizeRaceDistance(r.targetDistance);
   const finishSec = num(r.estimatedFinishSec);
@@ -74,6 +136,29 @@ export function sanitizeSnapshot(raw: unknown): RaceDaySnapshot | null {
     primaryShoeSummary: cleanText(r.primaryShoeSummary, 80),
     sessionsCount: num(r.sessionsCount) ?? 0,
   };
+}
+
+export function validateRaceDayRequestBody(
+  body: unknown,
+): { ok: true; snapshot: RaceDaySnapshot } | { ok: false; status: number; code: string; error: string } {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'bad_request',
+      error: 'Body permintaan harus berupa objek JSON.',
+    };
+  }
+  const snapshot = sanitizeSnapshot((body as { snapshot?: unknown }).snapshot);
+  if (!snapshot) {
+    return {
+      ok: false,
+      status: 400,
+      code: 'bad_request',
+      error: 'Payload snapshot lomba tidak lengkap atau tidak valid.',
+    };
+  }
+  return { ok: true, snapshot };
 }
 
 export function buildRaceDayPrompt(s: RaceDaySnapshot): string {
@@ -103,16 +188,33 @@ export function buildRaceDayPrompt(s: RaceDaySnapshot): string {
 
 // ── Penanganan error & fallback model ──
 
-/** Status HTTP dari error SDK (`status`), atau dari teks pesan; 502 bila tidak diketahui. */
+const HTTP_STATUS_CODES = '400|401|403|404|429|500|502|503|504';
+const JSON_STATUS_RE = new RegExp(`"(?:code|status)"\\s*:\\s*(${HTTP_STATUS_CODES})\\b`);
+const CONTEXT_STATUS_RE = new RegExp(
+  `(?:https?(?:/\\d(?:\\.\\d)?)?|status(?:\\s*code)?|error|err|code|got|returned|received|failed\\s+with)\\s*[:=]?\\s*(${HTTP_STATUS_CODES})\\b|\\[(${HTTP_STATUS_CODES})\\]|\\b(${HTTP_STATUS_CODES})\\s+(?:bad\\s+request|unauthorized|forbidden|not\\s+found|too\\s+many\\s+requests|internal\\s+server\\s+error|bad\\s+gateway|service\\s+unavailable|gateway\\s+timeout)\\b`,
+  'i',
+);
+
+/** Status HTTP dari error SDK (`status`), atau dari pola terstruktur pada pesan; 502 bila tidak diketahui. */
 export function httpStatusOf(err: unknown): number {
-  const e = err as { status?: unknown; code?: unknown } | null;
-  if (typeof e?.status === 'number') return e.status;
+  const e = err as { status?: unknown; statusCode?: unknown; code?: unknown; error?: { code?: unknown } } | null;
+  if (typeof e?.status === 'number' && e.status >= 400 && e.status < 600) return e.status;
+  if (typeof e?.statusCode === 'number' && e.statusCode >= 400 && e.statusCode < 600) return e.statusCode;
   if (typeof e?.code === 'number' && e.code >= 400 && e.code < 600) return e.code;
+  if (typeof e?.error?.code === 'number' && e.error.code >= 400 && e.error.code < 600) return e.error.code;
   const msg = err instanceof Error ? err.message : '';
   if (/RESOURCE_EXHAUSTED/.test(msg)) return 429;
   if (/PERMISSION_DENIED|API_KEY_INVALID/.test(msg)) return 403;
-  const m = /\b(400|401|403|404|429|500|502|503|504)\b/.exec(msg);
-  return m ? Number(m[1]) : 502;
+  if (/UNAUTHENTICATED/.test(msg)) return 401;
+  if (/INVALID_ARGUMENT/.test(msg)) return 400;
+  if (/NOT_FOUND/.test(msg)) return 404;
+  if (/UNAVAILABLE/.test(msg)) return 503;
+  if (/DEADLINE_EXCEEDED/.test(msg)) return 504;
+  const jsonMatch = JSON_STATUS_RE.exec(msg);
+  if (jsonMatch) return Number(jsonMatch[1]);
+  const ctxMatch = CONTEXT_STATUS_RE.exec(msg);
+  if (ctxMatch) return Number(ctxMatch[1] ?? ctxMatch[2] ?? ctxMatch[3]);
+  return 502;
 }
 
 export interface ClientError { status: number; code: string; error: string }
@@ -135,17 +237,32 @@ export function toClientError(err: unknown): ClientError {
   return { status: 502, code: 'api_error', error: 'Layanan AI sedang bermasalah.' };
 }
 
-const FALLBACK_STATUSES = new Set([400, 404, 429, 503]);
+const FALLBACK_STATUSES = new Set([404, 429, 503]);
+
+export interface ModelFallbackOptions {
+  totalBudgetMs?: number;
+  now?: () => number;
+}
 
 /** Coba model satu per satu; lanjut ke berikutnya hanya untuk status yang memang layak di-fallback. */
 export async function runWithModelFallback<T>(
   models: readonly string[],
-  call: (model: string) => Promise<T>,
+  call: (model: string, remainingMs: number) => Promise<T>,
+  opts: ModelFallbackOptions = {},
 ): Promise<{ result: T; model: string }> {
+  const now = opts.now ?? Date.now;
+  const deadline = opts.totalBudgetMs != null ? now() + opts.totalBudgetMs : null;
   let lastErr: unknown = new Error('Tidak ada model yang dikonfigurasi.');
   for (const model of models) {
+    const remaining = deadline != null ? deadline - now() : Infinity;
+    if (remaining <= 0) {
+      if (models.length > 0 && lastErr instanceof Error && lastErr.message === 'Tidak ada model yang dikonfigurasi.') {
+        lastErr = Object.assign(new Error('Anggaran waktu fallback model habis.'), { status: 504 });
+      }
+      break;
+    }
     try {
-      return { result: await call(model), model };
+      return { result: await call(model, remaining), model };
     } catch (err) {
       lastErr = err;
       if (!FALLBACK_STATUSES.has(httpStatusOf(err))) throw err;
@@ -162,7 +279,15 @@ export function createRateLimiter(opts: { max: number; windowMs: number; now?: (
   const hits = new Map<string, { n: number; reset: number }>();
   return (key: string): { allowed: boolean; retryAfterSec: number } => {
     const t = now();
-    if (hits.size > maxKeys) hits.clear();
+    if (hits.size >= maxKeys) {
+      for (const [k, v] of hits) {
+        if (v.reset <= t) hits.delete(k);
+      }
+      if (!hits.has(key) && hits.size >= maxKeys) {
+        const oldest = hits.keys().next().value;
+        if (oldest !== undefined) hits.delete(oldest);
+      }
+    }
     const h = hits.get(key);
     if (!h || h.reset <= t) {
       hits.set(key, { n: 1, reset: t + opts.windowMs });

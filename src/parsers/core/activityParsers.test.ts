@@ -1,0 +1,419 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { decodeFit } from './fitDecoder.ts';
+import { fitStartMs, fitToActivity, sportKindOf } from './fitActivity.ts';
+import { formatFitDeviceName } from './garminProducts.ts';
+import { gpxPointsToActivity, gpxToActivity, parseGpxXmlPoints, type GpxPointInput } from './gpxActivity.ts';
+import { toDraft } from './toDraft.ts';
+import { parseFit } from '../fitParser.ts';
+import { analyzeGpxPointsLegacy } from '../gpxParser.ts';
+
+const T0 = 1_100_000_000;
+
+function wrapFit(payload: number[]): ArrayBuffer {
+  const n = payload.length;
+  const hdr = [
+    14,
+    16,
+    0,
+    0,
+    n & 255,
+    (n >>> 8) & 255,
+    (n >>> 16) & 255,
+    (n >>> 24) & 255,
+    0x2e,
+    0x46,
+    0x49,
+    0x54,
+    0,
+    0,
+  ];
+  return new Uint8Array([...hdr, ...payload, 0, 0]).buffer;
+}
+
+describe('FIT decoder & fitActivity (Item 5, 8, 10, 11)', () => {
+  it('mendukung big-endian (arch = 1) dan beberapa local message types dalam satu berkas', () => {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => b.push(...xs);
+    const u16be = (v: number) => b.push((v >>> 8) & 255, v & 255);
+    const u32be = (v: number) => b.push((v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255);
+
+    // Local 0: file_id (global 0), big-endian: manufacturer=1 (Garmin), product=4432 (FR 165)
+    u8(0x40, 0, 1);
+    u16be(0);
+    u8(2, 1, 2, 0x84, 2, 2, 0x84);
+    u8(0x00);
+    u16be(1);
+    u16be(4432);
+
+    // Local 2: record (global 20), big-endian: ts(253), dist(5), hr(3)
+    u8(0x42, 0, 1);
+    u16be(20);
+    u8(3, 253, 4, 0x86, 5, 4, 0x86, 3, 1, 0x02);
+    u8(0x02);
+    u32be(T0);
+    u32be(0);
+    u8(142);
+    u8(0x02);
+    u32be(T0 + 300);
+    u32be(100_000);
+    u8(152);
+
+    // Local 5: session (global 18), big-endian: start(2), timer(7), elapsed(8), dist(9), sport(5)
+    u8(0x45, 0, 1);
+    u16be(18);
+    u8(5, 2, 4, 0x86, 7, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+    u8(0x05);
+    u32be(T0);
+    u32be(300_000);
+    u32be(320_000);
+    u32be(100_000);
+    u8(1);
+
+    const act = fitToActivity(wrapFit(b));
+    assert.equal(act.deviceName, 'Garmin Forerunner 165');
+    assert.equal(act.distanceM, 1000);
+    assert.equal(act.movingSec, 300);
+    assert.equal(act.elapsedSec, 320);
+    assert.equal(act.avgHr, 147);
+    assert.equal(act.sportKind, 'running');
+  });
+
+  it('mendekode field developer (field_description 206 + flag 0x20 + scale/offset/units)', () => {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => b.push(...xs);
+    const u16le = (v: number) => b.push(v & 255, (v >>> 8) & 255);
+    const u32le = (v: number) => b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255);
+    const strBytes = (s: string, len: number) => {
+      const enc = new TextEncoder().encode(s);
+      for (let i = 0; i < len; i++) b.push(i < enc.length ? enc[i] : 0);
+    };
+
+    // Definition global 206 (field_description): idx(0), defNum(1), baseType(2), name(3, len 8), scale(6), offset(7), units(8, len 4)
+    u8(0x40, 0, 0);
+    u16le(206);
+    u8(7, 0, 1, 0x02, 1, 1, 0x02, 2, 1, 0x02, 3, 8, 0x07, 6, 1, 0x02, 7, 1, 0x01, 8, 4, 0x07);
+    u8(0x00);
+    u8(0, 1, 0x84); // devDataIndex=0, fieldDefNum=1, uint16
+    strBytes('Power', 8);
+    u8(10, 5); // scale=10, offset=5 -> val = raw/10 - 5
+    strBytes('W', 4);
+
+    // Definition global 20 (record) + developer field flag 0x20
+    u8(0x41 | 0x20, 0, 0);
+    u16le(20);
+    u8(2, 253, 4, 0x86, 5, 4, 0x86); // standard fields: ts, dist
+    u8(1, 1, 2, 0); // 1 dev field: num=1, size=2, devDataIndex=0
+    u8(0x01);
+    u32le(T0);
+    u32le(0);
+    u16le(2550); // 2550 / 10 - 5 = 250 W
+
+    // Definition global 18 (session)
+    u8(0x42, 0, 0);
+    u16le(18);
+    u8(3, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86);
+    u8(0x02);
+    u32le(T0);
+    u32le(300_000);
+    u32le(100_000);
+
+    const decoded = decodeFit(wrapFit(b));
+    assert.equal(decoded.fieldDescriptions.length, 1);
+    assert.equal(decoded.fieldDescriptions[0].name, 'Power');
+    assert.equal(decoded.fieldDescriptions[0].units, 'W');
+
+    const rec = decoded.messages.find((m) => m.globalMsgNum === 20);
+    assert.ok(rec);
+    assert.equal(rec.developerFields.length, 1);
+    assert.equal(rec.developerFields[0].name, 'Power');
+    assert.equal(rec.developerFields[0].units, 'W');
+    assert.equal(rec.developerFields[0].value, 250);
+
+    const act = fitToActivity(wrapFit(b));
+    assert.equal(act.developerFields?.[0]?.value, 250);
+  });
+
+  it('menangani compressed timestamp saat melewati batas modulo 32 detik secara monoton', () => {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => b.push(...xs);
+    const u16le = (v: number) => b.push(v & 255, (v >>> 8) & 255);
+    const u32le = (v: number) => b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255);
+
+    const baseTs = 1_100_000_028; // % 32 == 28 (karena 1_100_000_000 % 32 == 0)
+    assert.equal(baseTs % 32, 28);
+
+    // Local 0: record (ts, dist)
+    u8(0x40, 0, 0);
+    u16le(20);
+    u8(2, 253, 4, 0x86, 5, 4, 0x86);
+
+    // Normal record awal pada baseTs (mod 28)
+    u8(0x00);
+    u32le(baseTs);
+    u32le(0);
+
+    // Compressed timestamp offsets melewati 32 dua kali: 29 (+1s), 31 (+3s), 0 (+4s), 3 (+7s), 31 (+35s), 1 (+37s)
+    const offsets = [29, 31, 0, 3, 31, 1];
+    const expectedDeltas = [1, 3, 4, 7, 35, 37];
+    offsets.forEach((off, idx) => {
+      u8(0x80 | off); // local 0 + compressed ts
+      u32le((idx + 1) * 1000);
+    });
+
+    const decoded = decodeFit(wrapFit(b));
+    const tsList = decoded.messages.map((m) => m.fields[253] as number);
+    assert.equal(tsList[0], baseTs);
+    for (let i = 0; i < expectedDeltas.length; i++) {
+      assert.equal(tsList[i + 1], baseTs + expectedDeltas[i]);
+      assert.ok(tsList[i + 1] > tsList[i], 'timestamp harus naik secara monoton');
+    }
+  });
+
+  it('aman terhadap ukuran field yang tidak cocok dengan base type maupun array numerik', () => {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => b.push(...xs);
+    const u16le = (v: number) => b.push(v & 255, (v >>> 8) & 255);
+    const u32le = (v: number) => b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255);
+
+    // Global 20 dengan field uint16 (0x84) ukuran 3 byte (tidak standar) + array uint16 ukuran 4 byte + field normal
+    u8(0x40, 0, 0);
+    u16le(20);
+    u8(4, 253, 4, 0x86, 99, 3, 0x84, 100, 4, 0x84, 5, 4, 0x86);
+    u8(0x00);
+    u32le(T0);
+    u8(1, 2, 3); // field 99 size 3
+    u16le(42);
+    u16le(43); // array 2x uint16
+    u32le(50_000);
+
+    const decoded = decodeFit(wrapFit(b));
+    assert.equal(decoded.messages.length, 1);
+    assert.equal(decoded.messages[0].fields[253], T0);
+    assert.equal(decoded.messages[0].fields[99], undefined);
+    assert.equal(decoded.messages[0].fields[100], 42);
+    assert.equal(decoded.messages[0].fields[5], 50_000);
+  });
+
+  it('memetakan produsen/produk Garmin, sport/sub_sport SDK, dan fitStartMs', () => {
+    assert.equal(formatFitDeviceName(1, 4432), 'Garmin Forerunner 165');
+    assert.equal(formatFitDeviceName(1, 9999), 'Garmin (produk 9999)');
+    assert.equal(formatFitDeviceName(294, 50), 'Coros (produk 50)');
+
+    assert.equal(sportKindOf(1, 1), 'running'); // running:treadmill
+    assert.equal(sportKindOf(11, 0), 'walking'); // walking
+    assert.equal(sportKindOf(17, 0), 'walking'); // hiking
+    assert.equal(sportKindOf(0, 15), 'walking'); // generic + sub_sport hiking (0x0F)
+    assert.equal(sportKindOf(2, 0), 'cycling');
+
+    assert.equal(fitStartMs({ 2: T0 }, { 253: T0 + 10 }), (T0 + 631_065_600) * 1000);
+    assert.equal(fitStartMs(undefined, { 253: T0 + 10 }), (T0 + 10 + 631_065_600) * 1000);
+    assert.equal(fitStartMs(undefined, undefined), null);
+
+    // parseFit menerima walking/hiking (sport 11 atau sub_sport 15), menolak cycling (sport 2)
+    const makeSportFit = (sport: number, subSport = 0) => {
+      const b: number[] = [];
+      const u8 = (...xs: number[]) => b.push(...xs);
+      const u16le = (v: number) => b.push(v & 255, (v >>> 8) & 255);
+      const u32le = (v: number) => b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255);
+      u8(0x40, 0, 0);
+      u16le(18);
+      u8(5, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00, 6, 1, 0x00);
+      u8(0x00);
+      u32le(T0);
+      u32le(600_000);
+      u32le(150_000);
+      u8(sport, subSport);
+      return wrapFit(b);
+    };
+
+    assert.equal(parseFit(makeSportFit(11, 0)).distanceKm, 1.5);
+    assert.equal(fitToActivity(makeSportFit(0, 15)).sportKind, 'walking');
+    assert.equal(fitToActivity(makeSportFit(1, 3)).sport, 'running:trail');
+    assert.throws(() => parseFit(makeSportFit(2, 0)), /bukan aktivitas lari/i);
+  });
+});
+
+describe('GPX parser XML murni, noise/spike filter, parameter ambang, dan lap interpolasi (Item 3, 4, 6, 7, 9)', () => {
+  it('membaca atribut lat/lon terbalik, kutip tunggal, komentar XML, CDATA, entitas, dan <trkseg>', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1">
+  <metadata cadenceUnit="spm"><name>Lari &amp; Santai</name></metadata>
+  <!-- <trkpt lat="-6.9" lon="107.0"><time>2026-11-20T06:00:00Z</time></trkpt> -->
+  <trk>
+    <type>Run &amp; Jog</type>
+    <trkseg>
+      <trkpt lon='106.8' lat='-6.2'><ele><![CDATA[10.5]]></ele><time>2026-11-20T06:00:00Z</time><extensions><ns3:TrackPointExtension><ns3:hr>140</ns3:hr><ns3:cad>168</ns3:cad></ns3:TrackPointExtension></extensions></trkpt>
+      <trkpt lon="106.8" lat="-6.195"><!-- komentar di dalam trkpt --><ele>14.5</ele><time>2026-11-20T06:03:20Z</time><extensions><ns3:hr>150</ns3:hr><ns3:cad>172</ns3:cad></extensions></trkpt>
+    </trkseg>
+  </trk>
+</gpx>`;
+
+    const parsed = parseGpxXmlPoints(xml);
+    assert.equal(parsed.cadenceUnitMeta, 'spm');
+    assert.equal(parsed.trkType, 'run & jog');
+    assert.equal(parsed.points.length, 2);
+    assert.equal(parsed.points[0].lat, -6.2);
+    assert.equal(parsed.points[0].lon, 106.8);
+    assert.equal(parsed.points[0].ele, 10.5);
+    assert.equal(parsed.points[0].cad, 168);
+
+    const act = gpxToActivity(xml);
+    assert.equal(act.cadenceUnit, 'spm');
+    assert.equal(act.avgCadenceSpm, 172);
+    assert.equal(act.elevationGainM, 4);
+  });
+
+  it('memfilter noise GPS saat berhenti (< 0.5 m/s && < 2 m) dan lonjakan GPS (> 9 m/s)', () => {
+    const t0 = Date.parse('2026-11-20T06:00:00Z');
+    const mPerDeg = 111_195;
+    const pts: GpxPointInput[] = [
+      { lat: -6.2, lon: 106.8, ele: 10, t: t0, hr: 140, cad: 85 },
+      // Lari normal 200 m dalam 80 dtk (2.5 m/s)
+      { lat: -6.2 + 200 / mPerDeg, lon: 106.8, ele: 10, t: t0 + 80_000, hr: 145, cad: 85 },
+    ];
+    // Berhenti dengan drift 0.4 m per 2 detik selama 10 titik (0.2 m/s < 0.5 & 0.4 m < 2 m -> diabaikan)
+    let lat = -6.2 + 200 / mPerDeg;
+    let t = t0 + 80_000;
+    for (let i = 0; i < 10; i++) {
+      lat += 0.4 / mPerDeg;
+      t += 2000;
+      pts.push({ lat, lon: 106.8, ele: 10, t, hr: 115, cad: 0 });
+    }
+    // Lonjakan GPS 150 m dalam 5 dtk (30 m/s > 9 m/s -> diabaikan & putus segmen)
+    lat += 150 / mPerDeg;
+    t += 5000;
+    pts.push({ lat, lon: 106.8, ele: 10, t, hr: 140, cad: 85 });
+
+    // Lari normal lagi 300 m dalam 120 dtk (2.5 m/s)
+    lat += 300 / mPerDeg;
+    t += 120_000;
+    pts.push({ lat, lon: 106.8, ele: 10, t, hr: 150, cad: 85 });
+
+    const act = gpxPointsToActivity(pts);
+    // Jarak valid hanya 200 + 300 = 500 m (bukan 500 + 4 + 150 = 654 m)
+    assert.ok(Math.abs(act.distanceM - 500) < 3, `distanceM=${act.distanceM}`);
+  });
+
+  it('mendukung parameter eleThresholdM dan opsi cadenceUnit eksplisit', () => {
+    const t0 = Date.parse('2026-11-20T06:00:00Z');
+    const mPerDeg = 111_195;
+    // Naik turun 2 m per siklus: tersaring pada ambang 3 m, terhitung pada ambang 1 m
+    const pts: GpxPointInput[] = [0, 2, 0, 2, 0, 2].map((ele, i) => ({
+      lat: -6.2 + (i * 25) / mPerDeg,
+      lon: 106.8,
+      ele,
+      t: t0 + i * 10_000,
+      hr: 145,
+      cad: 84,
+    }));
+
+    const thresh3 = gpxPointsToActivity(pts, { eleThresholdM: 3 });
+    const thresh1 = gpxPointsToActivity(pts, { eleThresholdM: 1, cadenceUnit: 'spm' });
+    assert.equal(thresh3.elevationGainM, 0);
+    assert.equal(thresh3.avgCadenceSpm, 168);
+    assert.equal(thresh1.elevationGainM, 6);
+    assert.equal(thresh1.avgCadenceSpm, 84);
+    assert.equal(thresh1.cadenceUnit, 'spm');
+  });
+
+  it('menghitung lap per kilometer dengan interpolasi waktu pada batas 1.000 m', () => {
+    const t0 = Date.parse('2026-11-20T06:00:00Z');
+    const mPerDeg = 111_195;
+    // 25 titik @ ~100 m setiap 30 dtk = ~2.500 m @ 300 dtk/km
+    const pts: GpxPointInput[] = Array.from({ length: 26 }, (_, i) => ({
+      lat: -6.2 + (i * 100.05) / mPerDeg,
+      lon: 106.8,
+      ele: 10,
+      t: t0 + i * 30_000,
+      hr: i <= 10 ? 145 : 158,
+      cad: 85,
+    }));
+
+    const act = gpxPointsToActivity(pts);
+    assert.equal(act.laps.length, 2);
+    assert.equal(act.laps[0].km, 1);
+    assert.equal(act.laps[1].km, 2);
+    assert.ok(Math.abs(act.laps[0].paceSec - 300) < 2, `lap1=${act.laps[0].paceSec}`);
+    assert.ok(Math.abs(act.laps[1].paceSec - 300) < 2, `lap2=${act.laps[1].paceSec}`);
+    assert.equal(act.laps[0].avgHr, 145);
+    assert.equal(act.laps[1].avgHr, 158);
+  });
+});
+
+describe('activityAnalysis & toDraft parity (Item 2)', () => {
+  it('menghasilkan runSec, walkSec, walkCount, runPaceSecPerKm, splitRatio, dan hrZonePct setara dengan analyzeGpxPointsLegacy', () => {
+    const pts: GpxPointInput[] = [];
+    let t = Date.parse('2026-11-20T06:00:00Z');
+    let lat = -6.2;
+    const mPerDeg = 111_195;
+    const pushStep = (dtSec: number, speedMs: number, hr: number, cad: number) => {
+      lat += (speedMs * dtSec) / mPerDeg;
+      t += dtSec * 1000;
+      pts.push({ lat, lon: 106.8, ele: 10, t, hr, cad });
+    };
+
+    pts.push({ lat, lon: 106.8, ele: 10, t, hr: 130, cad: 80 });
+    for (let i = 0; i < 20; i++) pushStep(10, 2.5, 145, 82);
+    pushStep(5, 1.0, 130, 55); // jalan singkat < 10s
+    pushStep(30, 0, 115, 0); // jeda berhenti
+    pushStep(10, 1.2, 125, 58);
+    pushStep(10, 1.2, 125, 58); // jalan >= 10s -> walkCount=1
+    for (let i = 0; i < 20; i++) pushStep(10, 3.2, 160, 86);
+
+    const legacy = analyzeGpxPointsLegacy(pts, 190);
+    const next = toDraft(gpxPointsToActivity(pts), 190);
+
+    assert.equal(next.durationSec, legacy.durationSec);
+    assert.equal(next.elapsedSec, legacy.elapsedSec);
+    assert.ok(Math.abs(next.distanceKm - legacy.distanceKm) < 0.001);
+    assert.equal(next.runSec, legacy.runSec);
+    assert.equal(next.walkSec, legacy.walkSec);
+    assert.equal(next.walkCount, legacy.walkCount);
+    assert.ok(Math.abs((next.runPaceSecPerKm ?? 0) - (legacy.runPaceSecPerKm ?? 0)) < 0.5);
+    assert.equal(next.splitRatio, legacy.splitRatio);
+    assert.deepEqual(next.hrZonePct, legacy.hrZonePct);
+  });
+
+  it('mengisi metrik analisis (runSec, walkSec, splitRatio, hrZonePct) juga pada aktivitas FIT yang punya titik record', () => {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => b.push(...xs);
+    const u16le = (v: number) => b.push(v & 255, (v >>> 8) & 255);
+    const u32le = (v: number) => b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255);
+
+    // Record (ts, dist cm, hr, cad)
+    u8(0x40, 0, 0);
+    u16le(20);
+    u8(4, 253, 4, 0x86, 5, 4, 0x86, 3, 1, 0x02, 4, 1, 0x02);
+    // 0s: 0m, 100s: 250m (2.5m/s lari), 120s: 274m (1.2m/s jalan 20s), 220s: 574m (3.0m/s lari)
+    const rows = [
+      [T0, 0, 140, 82],
+      [T0 + 100, 25_000, 145, 82],
+      [T0 + 120, 27_400, 120, 58],
+      [T0 + 220, 57_400, 160, 86],
+    ];
+    for (const [ts, dist, hr, cad] of rows) {
+      u8(0x00);
+      u32le(ts);
+      u32le(dist);
+      u8(hr, cad);
+    }
+
+    // Session
+    u8(0x41, 0, 0);
+    u16le(18);
+    u8(4, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+    u8(0x01);
+    u32le(T0);
+    u32le(220_000);
+    u32le(57_400);
+    u8(1);
+
+    const draft = toDraft(fitToActivity(wrapFit(b)), 190);
+    assert.equal(draft.runSec, 200);
+    assert.equal(draft.walkSec, 20);
+    assert.equal(draft.walkCount, 1);
+    assert.ok(draft.splitRatio != null && draft.splitRatio < 1);
+    assert.ok(draft.hrZonePct && draft.hrZonePct.reduce((s, x) => s + x, 0) === 100);
+  });
+});

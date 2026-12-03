@@ -284,7 +284,8 @@ test('generateAiTrainingPlan mengirim generationConfig JSON, memvalidasi ketat, 
   }) as typeof fetch;
 
   const result = await generateAiTrainingPlan(input, { apiKey: 'AIzaDemo', isOnline: true, fetchImpl: okFetch });
-  assert.deepEqual(capturedBody?.generationConfig, { responseMimeType: 'application/json', temperature: 0.4 });
+  const sentBody = capturedBody as Record<string, unknown> | null;
+  assert.deepEqual(sentBody?.generationConfig, { responseMimeType: 'application/json', temperature: 0.4 });
   assert.equal(result.summary, 'Beban optimal, fokus progresi aerobik bertahap.');
   assert.equal(result.sessions.length, 2);
   assert.equal(result.sessions[0].id, 'ai-2026-11-24-0');

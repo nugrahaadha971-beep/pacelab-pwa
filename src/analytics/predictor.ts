@@ -1,4 +1,5 @@
 import type { Workout, RaceDistance, StandardRaceDistance } from './types.ts';
+import { ACWR_MIN_HISTORY_DAYS, safeDivide } from './workload.ts';
 
 export const RACE_KM: Record<StandardRaceDistance, number> = {
   '5K': 5,
@@ -34,7 +35,8 @@ export function isStandardRaceDistance(dist: string): dist is StandardRaceDistan
 }
 
 export function formatRaceDistanceLabel(km: number): RaceDistance {
-  const rounded = Math.round(km * 100) / 100;
+  const safeKm = Number.isFinite(km) && km > 0 ? km : 10;
+  const rounded = Math.round(safeKm * 100) / 100;
   return `${rounded}K` as RaceDistance;
 }
 
@@ -103,9 +105,22 @@ export function defaultWeeklyKmFor(dist: RaceDistance | string, customDistanceKm
   return Math.min(100, Math.round(km * 1.55));
 }
 
-/** Riegel: T2 = T1 × (D2 / D1)^1,06 */
+/** Riegel: T2 = T1 × (D2 / D1)^1,06. Mengembalikan 0 bila input <= 0 atau non-finit. */
 export function riegelProject(t1Sec: number, d1Km: number, d2Km: number): number {
-  return t1Sec * Math.pow(d2Km / d1Km, RIEGEL_EXP);
+  if (
+    !Number.isFinite(t1Sec) ||
+    t1Sec <= 0 ||
+    !Number.isFinite(d1Km) ||
+    d1Km <= 0 ||
+    !Number.isFinite(d2Km) ||
+    d2Km <= 0
+  ) {
+    return 0;
+  }
+  const ratio = safeDivide(d2Km, d1Km, 0);
+  if (ratio <= 0) return 0;
+  const projected = t1Sec * Math.pow(ratio, RIEGEL_EXP);
+  return Number.isFinite(projected) && projected > 0 ? projected : 0;
 }
 
 function penaltyRuleFor(target: RaceDistance | string, customDistanceKm?: number): { weeklyKm: number; longRunKm: number } | null {
@@ -123,14 +138,24 @@ function penaltyRuleFor(target: RaceDistance | string, customDistanceKm?: number
 export function penaltyPct(target: RaceDistance | string, workouts: Workout[], now: number, customDistanceKm?: number): number {
   const rule = penaltyRuleFor(target, customDistanceKm);
   if (!rule) return 0;
-  const load = workouts.filter((w) => w.date > now - LOAD_WINDOW_DAYS * DAY_MS && w.date <= now);
-  const weeklyKm = load.reduce((s, w) => s + w.distanceKm, 0) / (LOAD_WINDOW_DAYS / 7);
+  const past = workouts.filter((w) => Number.isFinite(w.date) && w.date <= now && Number.isFinite(w.distanceKm) && w.distanceKm > 0);
+  const firstDate = past.reduce((m, w) => Math.min(m, w.date), Infinity);
+  // +1: hari pertama dihitung (28 hari = 4 minggu); minimal ACWR_MIN_HISTORY_DAYS (14 hari / 2 minggu) agar riwayat singkat tidak melebih-lebihkan volume mingguan.
+  const historyDays = Number.isFinite(firstDate) ? (now - firstDate) / DAY_MS + 1 : 0;
+  const weeks = Math.min(LOAD_WINDOW_DAYS / 7, Math.max(ACWR_MIN_HISTORY_DAYS, historyDays) / 7);
+  const load = past.filter((w) => w.date > now - LOAD_WINDOW_DAYS * DAY_MS);
+  const weeklyKm = safeDivide(
+    load.reduce((s, w) => s + w.distanceKm, 0),
+    weeks,
+    0,
+  );
   const longRunKm = load
     .filter((w) => w.workoutType === 'long_run')
     .reduce((m, w) => Math.max(m, w.distanceKm), 0);
-  const volShort = Math.max(0, 1 - weeklyKm / rule.weeklyKm);
-  const lrShort = Math.max(0, 1 - longRunKm / rule.longRunKm);
-  return VOLUME_PENALTY_MAX * volShort + LONGRUN_PENALTY_MAX * lrShort;
+  const volShort = Math.max(0, 1 - safeDivide(weeklyKm, rule.weeklyKm, 0));
+  const lrShort = Math.max(0, 1 - safeDivide(longRunKm, rule.longRunKm, 0));
+  const total = VOLUME_PENALTY_MAX * volShort + LONGRUN_PENALTY_MAX * lrShort;
+  return Number.isFinite(total) ? total : 0;
 }
 
 export interface Prediction {
@@ -147,14 +172,23 @@ export interface Prediction {
  */
 export function predictAll(workouts: Workout[], now: number): Record<StandardRaceDistance, Prediction | null> {
   const basis = workouts.filter(
-    (w) => w.date > now - BEST_WINDOW_DAYS * DAY_MS && w.date <= now && w.distanceKm >= MIN_BASE_KM && w.durationSec > 0,
+    (w) =>
+      Number.isFinite(w.date) &&
+      w.date > now - BEST_WINDOW_DAYS * DAY_MS &&
+      w.date <= now &&
+      Number.isFinite(w.distanceKm) &&
+      w.distanceKm >= MIN_BASE_KM &&
+      Number.isFinite(w.durationSec) &&
+      w.durationSec > 0,
   );
   const out = {} as Record<StandardRaceDistance, Prediction | null>;
   for (const d of Object.keys(RACE_KM) as StandardRaceDistance[]) {
     let best: { t: number; date: number } | null = null;
     for (const w of basis) {
       const t = riegelProject(w.durationSec, w.distanceKm, RACE_KM[d]);
-      if (best === null || t < best.t) best = { t, date: w.date };
+      if (t > 0 && Number.isFinite(t) && (best === null || t < best.t)) {
+        best = { t, date: w.date };
+      }
     }
     if (best === null) {
       out[d] = null;
@@ -177,13 +211,23 @@ export function predictForDistance(
     return predictAll(workouts, now)[target];
   }
   const basis = workouts.filter(
-    (w) => w.date > now - BEST_WINDOW_DAYS * DAY_MS && w.date <= now && w.distanceKm >= MIN_BASE_KM && w.durationSec > 0,
+    (w) =>
+      Number.isFinite(w.date) &&
+      w.date > now - BEST_WINDOW_DAYS * DAY_MS &&
+      w.date <= now &&
+      Number.isFinite(w.distanceKm) &&
+      w.distanceKm >= MIN_BASE_KM &&
+      Number.isFinite(w.durationSec) &&
+      w.durationSec > 0,
   );
   const targetKm = distanceToKm(target, customDistanceKm);
+  if (!Number.isFinite(targetKm) || targetKm <= 0) return null;
   let best: { t: number; date: number } | null = null;
   for (const w of basis) {
     const t = riegelProject(w.durationSec, w.distanceKm, targetKm);
-    if (best === null || t < best.t) best = { t, date: w.date };
+    if (t > 0 && Number.isFinite(t) && (best === null || t < best.t)) {
+      best = { t, date: w.date };
+    }
   }
   if (best === null) return null;
   const pen = penaltyPct(target, workouts, now, customDistanceKm);
@@ -196,23 +240,45 @@ export const ZONE_FRACTION = { easy: 0.665, marathon: 0.795, threshold: 0.855, i
 
 /** VDOT (Daniels): VO2 = −4,60 + 0,182258·v + 0,000104·v²; dibagi % VO2max menurut durasi t (menit). */
 export function vdot(distanceM: number, timeSec: number): number {
+  if (!Number.isFinite(distanceM) || distanceM <= 0 || !Number.isFinite(timeSec) || timeSec <= 0) {
+    return 0;
+  }
   const t = timeSec / 60;
-  const v = distanceM / t;
+  const v = safeDivide(distanceM, t, 0);
+  if (v <= 0) return 0;
   const vo2 = -4.6 + 0.182258 * v + 0.000104 * v * v;
   const pct = 0.8 + 0.1894393 * Math.exp(-0.012778 * t) + 0.2989558 * Math.exp(-0.1932605 * t);
-  return vo2 / pct;
+  const score = safeDivide(vo2, pct, 0);
+  return Number.isFinite(score) && score > 0 ? score : 0;
 }
 
 /** Kecepatan (m/menit) yang menghasilkan VO2 = fraction × VDOT (selesaikan persamaan kuadrat). */
 export function velocityFor(V: number, fraction: number): number {
-  const a = 0.000104, b = 0.182258;
-  return (-b + Math.sqrt(b * b + 4 * a * (4.6 + fraction * V))) / (2 * a);
+  if (!Number.isFinite(V) || V <= 0 || !Number.isFinite(fraction) || fraction <= 0) {
+    return 0;
+  }
+  const a = 0.000104;
+  const b = 0.182258;
+  const disc = b * b + 4 * a * (4.6 + fraction * V);
+  if (!Number.isFinite(disc) || disc <= 0) return 0;
+  const speed = safeDivide(-b + Math.sqrt(disc), 2 * a, 0);
+  return Number.isFinite(speed) && speed > 0 ? speed : 0;
 }
 
 /** VDOT terbaik dari sesi ≥ 3 km dalam 42 hari terakhir. */
 export function currentVdot(workouts: Workout[], now: number): number | null {
   const vals = workouts
-    .filter((w) => w.date > now - BEST_WINDOW_DAYS * DAY_MS && w.date <= now && w.distanceKm >= 3 && w.durationSec > 0)
-    .map((w) => vdot(w.distanceKm * 1000, w.durationSec));
+    .filter(
+      (w) =>
+        Number.isFinite(w.date) &&
+        w.date > now - BEST_WINDOW_DAYS * DAY_MS &&
+        w.date <= now &&
+        Number.isFinite(w.distanceKm) &&
+        w.distanceKm >= 3 &&
+        Number.isFinite(w.durationSec) &&
+        w.durationSec > 0,
+    )
+    .map((w) => vdot(w.distanceKm * 1000, w.durationSec))
+    .filter((v) => Number.isFinite(v) && v > 0);
   return vals.length ? Math.max(...vals) : null;
 }

@@ -1,7 +1,7 @@
 // Evaluasi analisis per sesi latihan (MAF, Progresif 5K, Nike 5K, maupun sesi mandiri).
 // Murni (tanpa UI/DOM) agar dapat diuji langsung dengan node:test.
 import type { UserProfile, Workout } from './types.ts';
-import { cardiacDrift, DAY_MS, efficiencyFactor, sessionTrimp } from './workload.ts';
+import { cardiacDrift, DAY_MS, efficiencyFactor, safeDivide, sessionTrimp } from './workload.ts';
 import { hrRange, resolveMaxHr } from '../plans/hrZones.ts';
 import type { Zone } from '../plans/hrZones.ts';
 import { mafHr } from '../plans/maf.ts';
@@ -180,7 +180,7 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
     const avg = Math.round(workout.avgHr);
     if (hrLaps.length > 0) {
       const inBand = hrLaps.filter((l) => l.avgHr >= lo - 2 && l.avgHr <= hi).length;
-      hrInZonePct = Math.round((inBand / hrLaps.length) * 100);
+      hrInZonePct = Math.round(safeDivide(inBand * 100, hrLaps.length, 0));
     }
 
     const isCeilingZone = zone === 'maf' || zone === 'easy';
@@ -303,8 +303,8 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
     const mid = Math.floor(validLaps.length / 2);
     const first = validLaps.slice(0, mid);
     const second = validLaps.slice(mid);
-    firstHalfPaceSec = first.reduce((s, l) => s + l.paceSec, 0) / first.length;
-    secondHalfPaceSec = second.reduce((s, l) => s + l.paceSec, 0) / second.length;
+    firstHalfPaceSec = safeDivide(first.reduce((s, l) => s + l.paceSec, 0), first.length, 0);
+    secondHalfPaceSec = safeDivide(second.reduce((s, l) => s + l.paceSec, 0), second.length, 0);
     splitDeltaSec = secondHalfPaceSec - firstHalfPaceSec;
 
     if (isAerobic) {
@@ -381,12 +381,12 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
   }
 
   // 4. Kesesuaian Jadwal Program & Efisiensi Aerobik (EF)
-  const actualMin = workout.durationSec / 60;
+  const actualMin = Number.isFinite(workout.durationSec) && workout.durationSec > 0 ? workout.durationSec / 60 : 0;
   const plannedMin = matchedPlan ? (matchedPlan.adjDurationMin ?? matchedPlan.durationMin ?? null) : null;
   let scheduleOverDuration = false;
 
-  if (matchedPlan && plannedMin != null && plannedMin > 0) {
-    const ratio = actualMin / plannedMin;
+  if (matchedPlan && plannedMin != null && Number.isFinite(plannedMin) && plannedMin > 0) {
+    const ratio = safeDivide(actualMin, plannedMin, 0);
     if (ratio >= 0.85 && ratio <= 1.2) {
       checks.push({
         key: 'schedule_ef',
@@ -412,10 +412,11 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
     }
   }
 
-  const ef = workout.efficiencyFactor ?? efficiencyFactor(workout);
+  const rawEf = workout.efficiencyFactor ?? efficiencyFactor(workout);
+  const ef = rawEf != null && Number.isFinite(rawEf) && rawEf > 0 ? rawEf : null;
   const efDiffPct =
-    ef != null && ctx.baselineEf != null && ctx.baselineEf > 0
-      ? ((ef - ctx.baselineEf) / ctx.baselineEf) * 100
+    ef != null && ctx.baselineEf != null && Number.isFinite(ctx.baselineEf) && ctx.baselineEf > 0
+      ? safeDivide((ef - ctx.baselineEf) * 100, ctx.baselineEf, 0)
       : null;
   if (ef != null && efDiffPct != null) {
     checks.push({
@@ -539,7 +540,9 @@ export function analyzeWorkoutPeriod(
     .filter((w) => (w.workoutType === 'easy' || w.workoutType === 'long_run') && w.date <= now && now - w.date <= 28 * DAY_MS)
     .map((w) => w.efficiencyFactor ?? efficiencyFactor(w))
     .filter((v): v is number => v != null && Number.isFinite(v));
-  const baselineEf = ctx.baselineEf ?? (efPool.length > 0 ? efPool.reduce((a, b) => a + b, 0) / efPool.length : null);
+  const baselineEf =
+    ctx.baselineEf ??
+    (efPool.length > 0 ? safeDivide(efPool.reduce((a, b) => a + b, 0), efPool.length, 0) : null);
 
   const inRange = workouts
     .filter((w) => w.date > cutoff && w.date <= now)
@@ -560,14 +563,16 @@ export function analyzeWorkoutPeriod(
     else if (it.status === 'off_target') offTarget++;
     else incomplete++;
 
-    if (it.targetZone === 'maf' && it.metrics.avgHr != null) mafHrs.push(it.metrics.avgHr);
+    if (it.targetZone === 'maf' && it.metrics.avgHr != null && Number.isFinite(it.metrics.avgHr)) {
+      mafHrs.push(it.metrics.avgHr);
+    }
     if (it.metrics.driftPct != null && Number.isFinite(it.metrics.driftPct)) drifts.push(it.metrics.driftPct);
   }
 
   const evaluated = items.length - incomplete;
-  const compliancePct = evaluated > 0 ? Math.round((optimal / evaluated) * 100) : null;
-  const avgMafHr = mafHrs.length > 0 ? mafHrs.reduce((a, b) => a + b, 0) / mafHrs.length : null;
-  const avgDriftPct = drifts.length > 0 ? drifts.reduce((a, b) => a + b, 0) / drifts.length : null;
+  const compliancePct = evaluated > 0 ? Math.round(safeDivide(optimal * 100, evaluated, 0)) : null;
+  const avgMafHr = mafHrs.length > 0 ? safeDivide(mafHrs.reduce((a, b) => a + b, 0), mafHrs.length, 0) : null;
+  const avgDriftPct = drifts.length > 0 ? safeDivide(drifts.reduce((a, b) => a + b, 0), drifts.length, 0) : null;
 
   return {
     items,

@@ -43,7 +43,7 @@ test('FIT: tolak berkas bukan FIT', () => {
   assert.throws(() => parseFit(new ArrayBuffer(20)), /Bukan berkas FIT/);
 });
 
-function buildFitWithSessionExtra({ sport, cadence }: { sport?: number; cadence?: number }): ArrayBuffer {
+function buildFitWithSessionExtra({ sport, cadence, timerSec }: { sport?: number; cadence?: number; timerSec?: number }): ArrayBuffer {
   const b: number[] = [];
   const u8 = (...xs: number[]) => { b.push(...xs); };
   const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
@@ -52,9 +52,10 @@ function buildFitWithSessionExtra({ sport, cadence }: { sport?: number; cadence?
   u8(0x41, 0, 0); u16(18);
   const fields: Array<[number, number, number, () => void]> = [
     [2, 4, 0x86, () => u32(T0)],
-    [8, 4, 0x86, () => u32(305000)],
-    [9, 4, 0x86, () => u32(200000)],
+    [8, 4, 0x86, () => u32(420_000)],
+    [9, 4, 0x86, () => u32(200_000)],
   ];
+  if (timerSec !== undefined) fields.push([7, 4, 0x86, () => u32(timerSec * 1000)]);
   if (sport !== undefined) fields.push([5, 1, 0x00, () => u8(sport)]);
   if (cadence !== undefined) fields.push([18, 1, 0x02, () => u8(cadence)]);
   u8(fields.length);
@@ -75,4 +76,14 @@ test('FIT: menolak sport non-lari (mis. sepeda=2) dan menerima running (1)', () 
 test('FIT: cadence >= 120 dianggap sudah spm dan tidak dikali 2 lagi', () => {
   assert.equal(parseFit(buildFitWithSessionExtra({ sport: 1, cadence: 174 })).avgCadence, 174);
   assert.equal(parseFit(buildFitWithSessionExtra({ sport: 1, cadence: 86 })).avgCadence, 172);
+});
+
+test('FIT: memakai total_timer_time (field 7) bila ada, fallback ke total_elapsed_time (field 8)', () => {
+  const withPause = parseFit(buildFitWithSessionExtra({ sport: 1, timerSec: 300 }));
+  assert.equal(withPause.durationSec, 300);
+  assert.equal(withPause.avgPaceSecPerKm, 150);
+
+  const withoutTimer = parseFit(buildFitWithSessionExtra({ sport: 1 }));
+  assert.equal(withoutTimer.durationSec, 420);
+  assert.equal(withoutTimer.avgPaceSecPerKm, 210);
 });

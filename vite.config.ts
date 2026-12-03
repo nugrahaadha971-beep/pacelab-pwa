@@ -15,7 +15,10 @@ export default defineConfig({
     VitePWA({
       registerType: 'prompt',
       manifest: false, // memakai public/manifest.json
-      workbox: { globPatterns: ['**/*.{js,css,html,png,svg,json,woff2}'] },
+      workbox: {
+        globPatterns: ['**/*.{js,css,html,png,svg,json,woff2}'],
+        cleanupOutdatedCaches: true,
+      },
     }),
   ],
 });

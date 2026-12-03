@@ -63,8 +63,9 @@ export default function AcwrGauge({
   status: AcwrStatus;
   historyDays?: number;
 }) {
-  const visual = resolveZoneVisual(ratio, status);
-  const clampedRatio = ratio != null ? Math.min(MAX, Math.max(0, ratio)) : null;
+  const safeRatio = ratio != null && Number.isFinite(ratio) ? ratio : null;
+  const visual = resolveZoneVisual(safeRatio, status);
+  const clampedRatio = safeRatio != null ? Math.min(MAX, Math.max(0, safeRatio)) : null;
 
   const angle = clampedRatio != null ? Math.PI * (1 - clampedRatio / MAX) : null;
   const tip = clampedRatio != null ? point(clampedRatio, R - 16) : null;
@@ -79,7 +80,7 @@ export default function AcwrGauge({
         viewBox="0 0 260 150"
         className="mx-auto w-full max-w-[270px]"
         role="img"
-        aria-label={`ACWR ${ratio == null ? 'belum tersedia' : ratio.toFixed(2)}, ${visual.label}`}
+        aria-label={`ACWR ${safeRatio == null ? 'belum tersedia' : safeRatio.toFixed(2)}, ${visual.label}`}
       >
         <path d={arc(0, MAX)} stroke="#27272E" strokeWidth={15} fill="none" strokeLinecap="round" />
 
@@ -137,7 +138,7 @@ export default function AcwrGauge({
 
       <div className="-mt-2 text-center">
         <div className="font-mono text-3xl font-extrabold tracking-tight tabular-nums sm:text-4xl" style={{ color: visual.color }}>
-          {ratio == null ? '–' : ratio.toFixed(2)}
+          {safeRatio == null ? '–' : safeRatio.toFixed(2)}
         </div>
         <div className={`mt-1 text-xs font-bold ${visual.badgeText}`}>{visual.label}</div>
         {status === 'unknown' && historyDays != null && (

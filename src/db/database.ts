@@ -1,9 +1,11 @@
 import Dexie, { type Table } from 'dexie';
-import type { UserProfile, Workout } from '../analytics/types';
-import { mergeWorkouts, parseBackup, PREF_KEYS } from './validate';
-import { migrateLegacyLocalStorage, wipeLocalKeys } from './localKeys';
+import type { UserProfile, Workout } from '../analytics/types.ts';
+import { mergeWorkouts, parseBackup, PREF_KEYS } from './validate.ts';
+import { migrateLegacyLocalStorage, wipeLocalKeys } from './localKeys.ts';
 import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore.ts';
 
+export const APP_SCHEMA_VERSION = 3;
+export const DB_SCHEMA_VERSION_KEY = 'laju_schema_version';
 const DB_MIGRATED_KEY = 'laju_db_migrated_v1';
 const LEGACY_DB_NAME = 'pacelab';
 
@@ -24,15 +26,33 @@ export const db = new LajuDB();
 
 let migrationPromise: Promise<void> | null = null;
 
-/** Memigrasikan IndexedDB lama (`pacelab`) ke `laju` 1 kali tanpa menghapus data pengguna. */
+function markSchemaVersion(): void {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(DB_SCHEMA_VERSION_KEY, String(APP_SCHEMA_VERSION));
+    }
+  } catch {
+    /* abaikan bila penyimpanan lokal tidak tersedia */
+  }
+}
+
+/** Memigrasikan IndexedDB lama (`pacelab`) ke `laju` dan menyinkronkan versi skema sebelum UI dirender. */
 export async function migrateLegacyDatabase(): Promise<void> {
-  if (typeof indexedDB === 'undefined') return;
+  if (typeof indexedDB === 'undefined') {
+    migrateLegacyLocalStorage();
+    markSchemaVersion();
+    return;
+  }
   if (migrationPromise) return migrationPromise;
 
   migrationPromise = (async () => {
     try {
       migrateLegacyLocalStorage();
-      if (localStorage.getItem(DB_MIGRATED_KEY) === '1') return;
+      await db.open();
+      if (localStorage.getItem(DB_MIGRATED_KEY) === '1') {
+        markSchemaVersion();
+        return;
+      }
 
       const [existingWorkouts, existingProfiles] = await Promise.all([
         db.workouts.count(),
@@ -40,12 +60,14 @@ export async function migrateLegacyDatabase(): Promise<void> {
       ]);
       if (existingWorkouts > 0 || existingProfiles > 0) {
         localStorage.setItem(DB_MIGRATED_KEY, '1');
+        markSchemaVersion();
         return;
       }
 
       const legacyExists = await Dexie.exists(LEGACY_DB_NAME);
       if (!legacyExists) {
         localStorage.setItem(DB_MIGRATED_KEY, '1');
+        markSchemaVersion();
         return;
       }
 
@@ -77,6 +99,7 @@ export async function migrateLegacyDatabase(): Promise<void> {
       }
 
       localStorage.setItem(DB_MIGRATED_KEY, '1');
+      markSchemaVersion();
     } catch {
       /* migrasi gagal atau IndexedDB diblokir: biarkan aplikasi tetap berjalan */
     }

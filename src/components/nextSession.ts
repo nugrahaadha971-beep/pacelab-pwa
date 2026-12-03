@@ -1,6 +1,6 @@
 import type { UserProfile, Workout } from '../analytics/types.ts';
 import { currentVdot, defaultWeeklyKmFor, distanceToKm, predictAll, predictForDistance, velocityFor, ZONE_FRACTION } from '../analytics/predictor.ts';
-import { DAY_MS } from '../analytics/workload.ts';
+import { DAY_MS, safeDivide } from '../analytics/workload.ts';
 import { applyAdaptation, evaluateAdaptation, gatherAdaptiveInput, weekPace } from '../plans/adaptiveEngine.ts';
 import { hrRange, resolveMaxHr } from '../plans/hrZones.ts';
 import { fmtKm, fmtPace, fmtRangeKm, nearestRow, paceSecPerKm } from '../plans/pace.ts';
@@ -31,7 +31,7 @@ export interface NextSession {
  * Mengembalikan null bila belum ada jadwal aktif atau semua sesi sudah selesai.
  */
 export function nextSession(profile: UserProfile, workouts: Workout[], now: number): NextSession | null {
-  const todayIso = todayStr();
+  const todayIso = todayStr(now);
   const raceIso = profile.targetRaceDate ? isoFromRaceTs(profile.targetRaceDate) : null;
   const st = loadScheduleState();
 
@@ -51,7 +51,8 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
   const last28 = workouts.filter((w) => w.date <= now && now - w.date <= 28 * DAY_MS);
   const startWeeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
   const vd = currentVdot(workouts, now);
-  const easyVdot = vd != null ? 60000 / velocityFor(vd, ZONE_FRACTION.easy) : 360;
+  const easyVel = vd != null ? velocityFor(vd, ZONE_FRACTION.easy) : 0;
+  const easyVdot = easyVel > 0 ? safeDivide(60000, easyVel, 360) : 360;
 
   const saved = loadK5();
   const k5 = parseDuration(saved ?? (preds['5K'] ? fmtHms(preds['5K'].finalSec) : ''));
@@ -96,8 +97,8 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
 
   if (!s) return null;
 
-  const targetPace = profile.targetTimeSec / targetKm;
-  const currentPace = pred ? pred.finalSec / targetKm : null;
+  const targetPace = safeDivide(profile.targetTimeSec, targetKm, 360);
+  const currentPace = pred ? safeDivide(pred.finalSec, targetKm, 360) : null;
   const easy = s.kind === 'recovery' || s.kind === 'long';
   let paceText: string | null = null;
   if (s.pace) {

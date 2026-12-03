@@ -3,6 +3,7 @@ import {
   acwr,
   DAY_MS,
   efTrend,
+  safeDivide,
   steadyDrift,
   type AcwrStatus,
 } from './workload.ts';
@@ -139,8 +140,10 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
   const pred = predictForDistance(input.workouts, now, distance, input.profile.customDistanceKm);
   const vd = currentVdot(input.workouts, now);
 
-  const last28 = input.workouts.filter((w) => w.date <= now && now - w.date <= 28 * DAY_MS);
-  const weeklyKm28 = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
+  const last28 = input.workouts.filter(
+    (w) => Number.isFinite(w.date) && w.date <= now && now - w.date <= 28 * DAY_MS && Number.isFinite(w.distanceKm) && w.distanceKm > 0,
+  );
+  const weeklyKm28 = safeDivide(last28.reduce((s, w) => s + w.distanceKm, 0), 4, 0);
   const longestRunKm28 = last28.reduce((m, w) => Math.max(m, w.distanceKm), 0);
 
   const driftVals = last28
@@ -148,7 +151,7 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
     .map((w) => steadyDrift(w))
     .filter((d): d is number => d != null && Number.isFinite(d));
   const avgDriftPct =
-    driftVals.length > 0 ? driftVals.reduce((s, d) => s + d, 0) / driftVals.length : null;
+    driftVals.length > 0 ? safeDivide(driftVals.reduce((s, d) => s + d, 0), driftVals.length, 0) : null;
 
   const maxHr = resolveMaxHr(input.profile, input.workouts);
   const raceHrBounds = hrRange('race', maxHr);
@@ -162,7 +165,7 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
   const latestMafPace = mafPts.length > 0 ? mafPts[mafPts.length - 1].paceSecPerKm : null;
 
   const profileTargetTime =
-    input.profile.targetTimeSec > 0
+    Number.isFinite(input.profile.targetTimeSec) && input.profile.targetTimeSec > 0
       ? distance === input.profile.targetDistance
         ? input.profile.targetTimeSec
         : riegelProject(
@@ -172,8 +175,10 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
           )
       : targetKm * 360;
 
-  const estimatedFinishSec = pred ? Math.round(pred.finalSec) : Math.round(profileTargetTime);
-  const targetPaceSecPerKm = estimatedFinishSec / targetKm;
+  const safeTargetTime = Number.isFinite(profileTargetTime) && profileTargetTime > 0 ? profileTargetTime : targetKm * 360;
+  const rawEstimated = pred && Number.isFinite(pred.finalSec) && pred.finalSec > 0 ? pred.finalSec : safeTargetTime;
+  const estimatedFinishSec = Math.max(1, Math.round(rawEstimated));
+  const targetPaceSecPerKm = safeDivide(estimatedFinishSec, targetKm, 360);
 
   const shoeEntries = calcAllShoesMileage(input.workouts, safeLoadShoes(input.shoes));
   const primaryShoe = shoeEntries.find((e) => e.shoe.isDefault) ?? shoeEntries[0] ?? null;

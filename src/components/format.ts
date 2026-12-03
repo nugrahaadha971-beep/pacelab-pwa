@@ -1,12 +1,16 @@
 export const fmtHms = (sec: number) => {
-  const x = Math.round(sec);
-  const h = Math.floor(x / 3600), m = Math.floor((x % 3600) / 60), s = x % 60;
+  const x = Number.isFinite(sec) ? Math.max(0, Math.round(sec)) : 0;
+  const h = Math.floor(x / 3600);
+  const m = Math.floor((x % 3600) / 60);
+  const s = x % 60;
   return `${h ? h + ':' : ''}${String(m).padStart(h ? 2 : 1, '0')}:${String(s).padStart(2, '0')}`;
 };
+
 export const fmtDate = (ts: number) =>
   new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
-/** Tanggal lokal hari ini, format YYYY-MM-DD (untuk input type="date"). */
-export const todayStr = () => {
-  const d = new Date();
+
+/** Tanggal kalender lokal format YYYY-MM-DD berbasis getFullYear/getMonth/getDate (aman di UTC+7 s.d. UTC+9). */
+export const todayStr = (now: number = Date.now()) => {
+  const d = new Date(now);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };

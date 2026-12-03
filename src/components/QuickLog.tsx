@@ -2,11 +2,12 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'r
 import { db } from '../db/database';
 import { isDuplicate } from '../db/validate';
 import { finalizeWorkout } from '../analytics/workload';
+import type { ActivityInsights } from '../analytics/activityInsights';
 import type { UserProfile, WorkoutType } from '../analytics/types';
-import { parseFit } from '../parsers/fitParser';
-import { parseGpx } from '../parsers/gpxParser';
+import { analyzeFitImport, analyzeGpxImport } from '../parsers/analyzeImport';
 import { parseDuration } from '../parsers/manual';
 import { getDefaultShoeId, loadShoes } from '../plans/shoeStore';
+import ActivityInsightsCard from './ActivityInsightsCard';
 import { todayStr } from './format';
 import { Field, PrimaryButton, SegmentedTabs, SelectField } from './ui';
 
@@ -147,6 +148,8 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
   const [impType, setImpType] = useState<WorkoutType>('easy');
   const [impRpe, setImpRpe] = useState<number | null>(null);
   const [impWarn, setImpWarn] = useState(false);
+  const [impInsights, setImpInsights] = useState<ActivityInsights | null>(null);
+  const [impFileName, setImpFileName] = useState<string>('');
 
   const [date, setDate] = useState(todayStr());
   const [duration, setDuration] = useState('');
@@ -158,38 +161,51 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
   const fail = (text: string) => setMsg({ text, ok: false });
 
   useEffect(() => {
-    if (!msg?.ok) return;
+    if (!msg?.ok || impInsights != null) return;
     const id = setTimeout(() => doneRef.current?.(), CLOSE_DELAY_MS);
     return () => clearTimeout(id);
-  }, [msg]);
+  }, [msg, impInsights]);
 
-  const switchTab = (next: Tab) => { setTab(next); setMsg(null); setErrs({}); setImpWarn(false); };
+  const switchTab = (next: Tab) => {
+    setTab(next);
+    setMsg(null);
+    setErrs({});
+    setImpWarn(false);
+    setImpInsights(null);
+    setImpFileName('');
+  };
 
   const onImport = async (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
     const file = input.files?.[0];
     if (!file) return;
     try {
-      const parsed = /\.fit$/i.test(file.name)
-        ? parseFit(await file.arrayBuffer())
-        : parseGpx(await file.text(), profile.maxHr);
-      if (parsed.avgHr == null && impRpe == null) {
+      const { draft, insights } = /\.fit$/i.test(file.name)
+        ? analyzeFitImport(await file.arrayBuffer(), profile.maxHr)
+        : analyzeGpxImport(await file.text(), profile.maxHr);
+      if (draft.avgHr == null && impRpe == null) {
         setImpWarn(true);
+        setImpInsights(null);
+        setImpFileName('');
         return fail('File tidak memiliki data HR. Pilih RPE di atas lalu pilih file lagi.');
       }
-      if (isDuplicate(await db.workouts.toArray(), parsed)) {
+      if (isDuplicate(await db.workouts.toArray(), draft)) {
         return fail('Sesi ini sudah tercatat.');
       }
       await db.workouts.add(finalizeWorkout({
-        ...parsed,
+        ...draft,
         workoutType: impType,
         rpe: impRpe,
         ...(shoeId ? { shoeId } : {}),
       }, profile));
       setImpWarn(false);
-      setMsg({ text: `Sesi ${parsed.source.toUpperCase()} tersimpan (${parsed.distanceKm.toFixed(2)} km).`, ok: true });
+      setImpInsights(insights);
+      setImpFileName(file.name);
+      setMsg({ text: `Sesi ${draft.source.toUpperCase()} tersimpan (${draft.distanceKm.toFixed(2)} km).`, ok: true });
       onSaved();
     } catch (err) {
+      setImpInsights(null);
+      setImpFileName('');
       fail(err instanceof Error ? err.message : 'Gagal membaca berkas.');
     } finally {
       input.value = '';
@@ -297,6 +313,16 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
             <input type="file" accept=".fit,.gpx" onChange={onImport} className="sr-only" />
           </label>
           {msg && <Notice msg={msg} />}
+          {impInsights && (
+            <div className="space-y-3">
+              <ActivityInsightsCard insights={impInsights} fileName={impFileName} />
+              {onDone && (
+                <PrimaryButton type="button" onClick={onDone}>
+                  Selesai
+                </PrimaryButton>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

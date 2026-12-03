@@ -13,15 +13,25 @@ import '@fontsource/plus-jakarta-sans/800.css';
 import './index.css';
 import App from './App';
 import { migrateLegacyLocalStorage } from './db/localKeys';
-import { notifySwUpdate } from './swUpdate';
+import { notifySwUpdate, watchServiceWorkerRegistration } from './swUpdate';
 
 migrateLegacyLocalStorage();
 void navigator.storage?.persist?.().catch(() => undefined);
+
+let stopSwWatch: (() => void) | null = null;
 
 const updateSW = registerSW({
   onNeedRefresh() {
     notifySwUpdate(() => {
       void updateSW(true);
+    });
+  },
+  onRegisteredSW(_swUrl, registration) {
+    stopSwWatch?.();
+    stopSwWatch = watchServiceWorkerRegistration(registration, () => {
+      notifySwUpdate(() => {
+        void updateSW(true);
+      });
     });
   },
 });

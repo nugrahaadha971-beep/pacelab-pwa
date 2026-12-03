@@ -67,6 +67,7 @@ export function wipeLocalKeys(storage: Pick<Storage, 'removeItem'>): number {
     ...ALL_LOCAL_KEYS,
     ...LEGACY_LOCAL_KEY_MAP.map(([legacyKey]) => legacyKey),
     'laju_db_migrated_v1',
+    'laju_schema_version',
   ]);
   for (const k of keysToRemove) {
     try {

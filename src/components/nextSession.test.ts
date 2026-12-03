@@ -103,3 +103,33 @@ test('sesi kustom tetap terbaca meski targetRaceDate belum diatur', () => {
   assert.deepEqual(n.hr, [128, 142]);
   assert.equal(n.durationMin, 25);
 });
+
+test('nextSession: konsisten saat pergantian hari Asia/Jakarta (UTC+7 pukul 01:30 WIB)', () => {
+  const prevTz = process.env.TZ;
+  process.env.TZ = 'Asia/Jakarta';
+  try {
+    // 2026-12-01T18:30:00Z = 2026-12-02 01:30 WIB
+    const wibNow = Date.UTC(2026, 11, 1, 18, 30, 0);
+    const wibToday = isoFromLocal(wibNow);
+    assert.equal(wibToday, '2026-12-02');
+
+    const st = addCustomSession(DEFAULT_SCHEDULE_STATE, {
+      date: '2026-12-02',
+      kind: 'recovery',
+      name: 'Lari Pagi WIB',
+      durationMin: 30,
+      hr: [130, 145],
+    });
+    saveScheduleState(st);
+
+    const n = nextSession(profile(32, 0), [], wibNow);
+    assert.ok(n);
+    assert.equal(n.session.date, '2026-12-02');
+    assert.equal(n.isToday, true);
+    assert.equal(n.dayLabel, 'Hari ini');
+    assert.equal(n.session.name, 'Lari Pagi WIB');
+  } finally {
+    if (prevTz === undefined) delete process.env.TZ;
+    else process.env.TZ = prevTz;
+  }
+});

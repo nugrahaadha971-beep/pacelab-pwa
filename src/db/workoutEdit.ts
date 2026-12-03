@@ -1,6 +1,6 @@
-import { db } from './database';
-import { finalizeWorkout } from '../analytics/workload';
-import type { UserProfile, Workout, WorkoutType } from '../analytics/types';
+import { db } from './database.ts';
+import { finalizeWorkout } from '../analytics/workload.ts';
+import type { UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
 
 export interface WorkoutEdit {
   date: number;
