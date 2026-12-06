@@ -5,6 +5,7 @@ import {
   MAF_ADJ_KEY,
   PLAN_MODE_KEY,
   SCHEDULE_KEY,
+  acceptAdaptationSuggestionState,
   addCustomSessionState,
   applyPresetTemplateState,
   clearAllSessionsState,
@@ -12,6 +13,7 @@ import {
   loadMafAdj,
   loadPlanMode,
   loadScheduleState,
+  rejectAdaptationSuggestionState,
   resetScheduleState,
   saveMafAdj,
   savePlanMode,
@@ -81,7 +83,18 @@ test('saveScheduleState, sleepScore, sesi kustom, preset, dan reset tersimpan ko
   let state = loadScheduleState();
   state = setSleepScoreState(state, '2026-11-20', 92);
   assert.equal(getSleepScoreForDate(state, '2026-11-20'), 92);
-  assert.equal(getSleepScoreForDate(state, '2026-11-21'), DEFAULT_SLEEP_SCORE);
+  assert.equal(DEFAULT_SLEEP_SCORE, null);
+  assert.equal(getSleepScoreForDate(state, '2026-11-21'), null);
+
+  state = setSleepScoreState(state, '2026-11-20', null);
+  assert.equal(getSleepScoreForDate(state, '2026-11-20'), null);
+
+  state = acceptAdaptationSuggestionState(state, 'speed1:high_load');
+  assert.equal(loadScheduleState().adaptationDecisions?.['speed1:high_load'], 'accepted');
+  state = rejectAdaptationSuggestionState(state, 'speed1:high_load');
+  assert.equal(loadScheduleState().adaptationDecisions?.['speed1:high_load'], 'rejected');
+
+  state = setSleepScoreState(state, '2026-11-20', 92);
 
   state = addCustomSessionState(state, {
     date: '2026-11-21',

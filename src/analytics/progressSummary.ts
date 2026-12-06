@@ -1,5 +1,16 @@
 import type { Workout } from './types.ts';
 import { vdot } from './predictor.ts';
+import {
+  ACWR_SWEET_SPOT_MAX,
+  COMPLIANCE_PASS_PCT,
+  DELOAD_VOLUME_CUT_PCT,
+  EASY_RATIO_RANGE,
+  EF_DECLINE_PCT,
+  EF_IMPROVEMENT_PCT,
+  EF_MAX_GRADE_ELEV_M_PER_KM,
+  LEVEL_UP_PACE_SEC_RANGE,
+  LEVEL_UP_VOLUME_PCT_RANGE,
+} from './thresholds.ts';
 import { cardiacDrift, DAY_MS, efficiencyFactor } from './workload.ts';
 
 export interface PeriodStats {
@@ -10,6 +21,8 @@ export interface PeriodStats {
   easyAvgPaceSec: number | null;
   easyAvgHr: number | null;
   avgEf: number | null;
+  efComparableSessions: number;
+  efExcludedOutliers: number;
   avgCadence: number | null;
   avgDriftPct: number | null;
   easySharePct: number | null;
@@ -35,6 +48,10 @@ export interface ProgressComparison {
   previous: PeriodStats;
   kmDeltaPct: number | null;
   efDeltaPct: number | null;
+  efComparableCurrent: number;
+  efComparablePrevious: number;
+  efComparableTotal: number;
+  efExcludedOutliers: number;
   easyPaceDeltaSec: number | null; // negatif = lebih cepat (membaik)
   hrDeltaBpm: number | null;       // negatif = detak jantung lebih hemat
   cadenceDeltaSpm: number | null;  // positif = langkah lebih efisien
@@ -44,11 +61,207 @@ export interface ProgressComparison {
   series: ProgressSeriesPoint[];
 }
 
+export type CycleDecisionStatus = 'deload' | 'consolidate' | 'level_up';
+export type LevelUpVariable = 'volume' | 'pace';
+
+export interface CycleEvaluationInput {
+  compliancePct: number | null;
+  acwrRatio: number | null;
+  efDeltaPct: number | null;
+  efComparableCount: number;
+  preferredLevelUpVariable?: LevelUpVariable;
+}
+
+export interface CycleProgressionEvaluation {
+  status: CycleDecisionStatus;
+  label: string;
+  compliancePct: number | null;
+  compliancePassThreshold: number;
+  acwrRatio: number | null;
+  acwrLimit: number;
+  efDeltaPct: number | null;
+  efComparableCount: number;
+  deloadVolumeCutPct: number | null;
+  levelUpVariable: LevelUpVariable | null;
+  volumeChangePct: number | null;
+  paceDeltaSecPerKm: number | null;
+  reasons: string[];
+  recommendation: string;
+}
+
 /** Tipe sesi berintensitas rendah (aerobik santai). `WorkoutType` belum punya 'recovery'. */
 const LOW_INTENSITY_TYPES = new Set<Workout['workoutType']>(['easy', 'long_run']);
 
 const avg = (nums: number[]): number | null =>
   nums.length > 0 ? nums.reduce((sum, n) => sum + n, 0) / nums.length : null;
+
+function elevDensityMPerKm(w: Workout): number | null {
+  if (w.elevationGain == null || !Number.isFinite(w.elevationGain) || w.distanceKm <= 0) {
+    return null;
+  }
+  return Math.max(0, w.elevationGain / w.distanceKm);
+}
+
+function medianLower(vals: number[]): number | null {
+  if (vals.length === 0) return null;
+  const sorted = [...vals].sort((a, b) => a - b);
+  return sorted[Math.floor((sorted.length - 1) / 2)];
+}
+
+/**
+ * Saring sesi easy/long_run dengan EF valid agar memiliki profil elevasi/GAP yang setara
+ * (mengabaikan outlier menanjak tajam > EF_MAX_GRADE_ELEV_M_PER_KM di atas median baseline).
+ */
+function selectComparableEfSessions(
+  easyRuns: Workout[],
+  refElevPerKm?: number | null,
+): { vals: number[]; comparableCount: number; excludedCount: number } {
+  const withEf = easyRuns
+    .map((w) => ({
+      ef: w.efficiencyFactor ?? efficiencyFactor(w),
+      elevPerKm: elevDensityMPerKm(w),
+    }))
+    .filter((item): item is { ef: number; elevPerKm: number | null } =>
+      item.ef != null && Number.isFinite(item.ef));
+
+  if (withEf.length === 0) {
+    return { vals: [], comparableCount: 0, excludedCount: 0 };
+  }
+
+  const elevSamples = withEf
+    .map((item) => item.elevPerKm)
+    .filter((v): v is number => v != null);
+  const baseline = refElevPerKm ?? medianLower(elevSamples);
+
+  if (baseline == null) {
+    return {
+      vals: withEf.map((item) => item.ef),
+      comparableCount: withEf.length,
+      excludedCount: 0,
+    };
+  }
+
+  const comparable = withEf.filter(
+    (item) => item.elevPerKm == null || Math.abs(item.elevPerKm - baseline) <= EF_MAX_GRADE_ELEV_M_PER_KM,
+  );
+  const excludedCount = withEf.length - comparable.length;
+
+  return {
+    vals: comparable.map((item) => item.ef),
+    comparableCount: comparable.length,
+    excludedCount,
+  };
+}
+
+/** Hitung persentase kepatuhan jadwal dari sesi yang sudah melewati/selesai evaluasi. */
+export function computeProgramCompliancePct(
+  plannedSessions: ReadonlyArray<{ status: 'done' | 'missed' | 'upcoming' }>,
+): number | null {
+  const evaluated = plannedSessions.filter((s) => s.status === 'done' || s.status === 'missed');
+  if (evaluated.length === 0) return null;
+  const doneCount = evaluated.filter((s) => s.status === 'done').length;
+  return Math.round((doneCount / evaluated.length) * 100);
+}
+
+/**
+ * Keputusan progresi akhir siklus terukur (deterministik):
+ * 1. ACWR > 1.30 → Deload (−15% volume).
+ * 2. Compliance < 75% atau EF menurun (efDeltaPct < -2%) → Konsolidasi (ulang level).
+ * 3. Compliance >= 75%, ACWR <= 1.30, dan EF stabil/naik → Naik Level (+8–10% volume ATAU −5–10 dtk/km pace, 1 variabel saja).
+ */
+export function evaluateCycleProgression(input: CycleEvaluationInput): CycleProgressionEvaluation {
+  const preferred: LevelUpVariable = input.preferredLevelUpVariable ?? 'volume';
+  const acwrStr = input.acwrRatio != null && Number.isFinite(input.acwrRatio) ? input.acwrRatio.toFixed(2) : null;
+  const compStr = input.compliancePct != null && Number.isFinite(input.compliancePct) ? `${Math.round(input.compliancePct)}%` : 'belum tersedia';
+  const efStr = input.efDeltaPct != null && Number.isFinite(input.efDeltaPct)
+    ? `${input.efDeltaPct >= 0 ? '+' : ''}${input.efDeltaPct.toFixed(1)}% (${input.efComparableCount} sesi setara)`
+    : 'belum cukup pembanding setara';
+
+  const reasons: string[] = [];
+
+  if (input.acwrRatio != null && Number.isFinite(input.acwrRatio) && input.acwrRatio > ACWR_SWEET_SPOT_MAX) {
+    reasons.push(`ACWR ${acwrStr} melebihi batas aman ${ACWR_SWEET_SPOT_MAX.toFixed(2)}.`);
+    if (input.compliancePct != null) reasons.push(`Kepatuhan jadwal: ${compStr}.`);
+    reasons.push(`Tren EF GAP-setara: ${efStr}.`);
+    return {
+      status: 'deload',
+      label: `Deload (−${DELOAD_VOLUME_CUT_PCT}% Volume)`,
+      compliancePct: input.compliancePct,
+      compliancePassThreshold: COMPLIANCE_PASS_PCT,
+      acwrRatio: input.acwrRatio,
+      acwrLimit: ACWR_SWEET_SPOT_MAX,
+      efDeltaPct: input.efDeltaPct,
+      efComparableCount: input.efComparableCount,
+      deloadVolumeCutPct: DELOAD_VOLUME_CUT_PCT,
+      levelUpVariable: null,
+      volumeChangePct: -DELOAD_VOLUME_CUT_PCT,
+      paceDeltaSecPerKm: null,
+      reasons,
+      recommendation: `Turunkan volume mingguan sebesar ${DELOAD_VOLUME_CUT_PCT}% selama 1 minggu pemulihan dan tahan intensitas berat hingga ACWR kembali ke ≤ ${ACWR_SWEET_SPOT_MAX.toFixed(2)}.`,
+    };
+  }
+
+  const lowCompliance = input.compliancePct == null || !Number.isFinite(input.compliancePct) || input.compliancePct < COMPLIANCE_PASS_PCT;
+  const efDeclined = input.efDeltaPct != null && Number.isFinite(input.efDeltaPct) && input.efDeltaPct < EF_DECLINE_PCT;
+
+  if (lowCompliance || efDeclined) {
+    if (lowCompliance) {
+      reasons.push(`Kepatuhan jadwal ${compStr} berada di bawah syarat minimal ${COMPLIANCE_PASS_PCT}%.`);
+    } else {
+      reasons.push(`Kepatuhan jadwal memadai (${compStr} ≥ ${COMPLIANCE_PASS_PCT}%).`);
+    }
+    if (efDeclined) {
+      reasons.push(`Tren EF menurun ${input.efDeltaPct!.toFixed(1)}% (di bawah batas ${EF_DECLINE_PCT}%).`);
+    } else {
+      reasons.push(`Tren EF GAP-setara: ${efStr}.`);
+    }
+    if (acwrStr != null) reasons.push(`ACWR terjaga di ${acwrStr} (≤ ${ACWR_SWEET_SPOT_MAX.toFixed(2)}).`);
+
+    return {
+      status: 'consolidate',
+      label: 'Konsolidasi (Ulang Level)',
+      compliancePct: input.compliancePct,
+      compliancePassThreshold: COMPLIANCE_PASS_PCT,
+      acwrRatio: input.acwrRatio,
+      acwrLimit: ACWR_SWEET_SPOT_MAX,
+      efDeltaPct: input.efDeltaPct,
+      efComparableCount: input.efComparableCount,
+      deloadVolumeCutPct: null,
+      levelUpVariable: null,
+      volumeChangePct: 0,
+      paceDeltaSecPerKm: null,
+      reasons,
+      recommendation: 'Ulangi level siklus ini tanpa menaikkan volume ataupun target pace sampai konsistensi ≥ 75% dan efisiensi aerobik stabil kembali.',
+    };
+  }
+
+  const volBoost = Math.round((LEVEL_UP_VOLUME_PCT_RANGE[0] + LEVEL_UP_VOLUME_PCT_RANGE[1]) / 2); // +9%
+  const paceStep = -Math.round((LEVEL_UP_PACE_SEC_RANGE[0] + LEVEL_UP_PACE_SEC_RANGE[1]) / 2); // -8 dtk/km
+
+  reasons.push(`Kepatuhan jadwal ${compStr} memenuhi syarat ≥ ${COMPLIANCE_PASS_PCT}%.`);
+  reasons.push(acwrStr != null ? `ACWR ${acwrStr} aman (≤ ${ACWR_SWEET_SPOT_MAX.toFixed(2)}).` : 'Beban ACWR tidak menunjukkan kelelahan berlebih.');
+  reasons.push(`Tren EF GAP-setara stabil/meningkat: ${efStr}.`);
+
+  return {
+    status: 'level_up',
+    label: 'Naik Level',
+    compliancePct: input.compliancePct,
+    compliancePassThreshold: COMPLIANCE_PASS_PCT,
+    acwrRatio: input.acwrRatio,
+    acwrLimit: ACWR_SWEET_SPOT_MAX,
+    efDeltaPct: input.efDeltaPct,
+    efComparableCount: input.efComparableCount,
+    deloadVolumeCutPct: null,
+    levelUpVariable: preferred,
+    volumeChangePct: preferred === 'volume' ? volBoost : null,
+    paceDeltaSecPerKm: preferred === 'pace' ? paceStep : null,
+    reasons,
+    recommendation:
+      preferred === 'volume'
+        ? `Naikkan volume mingguan +${LEVEL_UP_VOLUME_PCT_RANGE[0]}–${LEVEL_UP_VOLUME_PCT_RANGE[1]}% (rekomendasi +${volBoost}%), dan pertahankan target pace tetap sama (hanya 1 variabel per siklus).`
+        : `Percepat target pace −${LEVEL_UP_PACE_SEC_RANGE[0]}–${LEVEL_UP_PACE_SEC_RANGE[1]} dtk/km (rekomendasi ${paceStep} dtk/km), dan pertahankan volume mingguan tetap sama (hanya 1 variabel per siklus).`,
+  };
+}
 
 /** Ringkas sesi pada jendela waktu (startMs, endMs]. */
 export function summarizeWindow(
@@ -56,6 +269,7 @@ export function summarizeWindow(
   startMs: number,
   endMs: number,
   windowDays: number,
+  refElevPerKm?: number | null,
 ): PeriodStats {
   const list = workouts.filter((w) => w.date > startMs && w.date <= endMs);
   const easyRuns = list.filter((w) => LOW_INTENSITY_TYPES.has(w.workoutType));
@@ -64,9 +278,7 @@ export function summarizeWindow(
   const totalMin = list.reduce((s, w) => s + w.durationSec / 60, 0);
   const easyMin = easyRuns.reduce((s, w) => s + w.durationSec / 60, 0);
 
-  const efVals = easyRuns
-    .map((w) => w.efficiencyFactor ?? efficiencyFactor(w))
-    .filter((v): v is number => v != null && Number.isFinite(v));
+  const efSelected = selectComparableEfSessions(easyRuns, refElevPerKm);
 
   const driftVals = easyRuns
     .map((w) => cardiacDrift(w.laps))
@@ -99,7 +311,9 @@ export function summarizeWindow(
     sessionsPerWeek: list.length / weeks,
     easyAvgPaceSec: avg(easyRuns.map((w) => w.avgPaceSecPerKm)),
     easyAvgHr: avg(hrVals),
-    avgEf: avg(efVals),
+    avgEf: avg(efSelected.vals),
+    efComparableSessions: efSelected.comparableCount,
+    efExcludedOutliers: efSelected.excludedCount,
     avgCadence: avg(cadVals),
     avgDriftPct: avg(driftVals),
     easySharePct,
@@ -119,8 +333,14 @@ export function compareProgress(
   const curStart = now - days * DAY_MS;
   const prevStart = curStart - days * DAY_MS;
 
-  const current = summarizeWindow(workouts, curStart, now, days);
-  const previous = summarizeWindow(workouts, prevStart, curStart, days);
+  const bothEasyElev = workouts
+    .filter((w) => w.date > prevStart && w.date <= now && LOW_INTENSITY_TYPES.has(w.workoutType))
+    .map(elevDensityMPerKm)
+    .filter((v): v is number => v != null);
+  const refElevPerKm = medianLower(bothEasyElev);
+
+  const current = summarizeWindow(workouts, curStart, now, days, refElevPerKm);
+  const previous = summarizeWindow(workouts, prevStart, curStart, days, refElevPerKm);
 
   const kmDeltaPct =
     previous.totalKm > 0
@@ -153,7 +373,7 @@ export function compareProgress(
       ? `Belum ada sesi tercatat dalam ${days} hari terakhir.`
       : `Tercatat ${current.sessions} sesi (${current.totalKm.toFixed(1)} km) dalam ${days} hari terakhir.`;
 
-  if (efDeltaPct != null && efDeltaPct >= 2) {
+  if (efDeltaPct != null && efDeltaPct >= EF_IMPROVEMENT_PCT) {
     const paceExtra =
       easyPaceDeltaSec != null && easyPaceDeltaSec <= -3
         ? ` — pace santai lebih cepat ${Math.abs(Math.round(easyPaceDeltaSec))} dtk/km`
@@ -163,19 +383,20 @@ export function compareProgress(
     headline = `Pace lari santai lebih cepat ${Math.abs(Math.round(easyPaceDeltaSec))} dtk/km dibanding periode sebelumnya.`;
   } else if (kmDeltaPct != null && kmDeltaPct >= 10) {
     headline = `Volume jarak meningkat +${kmDeltaPct.toFixed(0)}% dengan konsistensi ${current.sessions} sesi.`;
-  } else if (efDeltaPct != null && efDeltaPct <= -3) {
+  } else if (efDeltaPct != null && efDeltaPct < EF_DECLINE_PCT) {
     headline = `Efisiensi aerobik turun ${Math.abs(efDeltaPct).toFixed(1)}% — perhatikan pemulihan dan cuaca lari.`;
   }
 
-  // Evaluasi keseimbangan intensitas 80/20
+  // Evaluasi keseimbangan intensitas 80/20 menggunakan EASY_RATIO_RANGE terpusat
   let intensityStatus: ProgressComparison['intensityStatus'] = 'insufficient';
   let intensityNote = 'Catat minimal 2 sesi untuk melihat proporsi lari santai vs. cepat.';
+  const [easyMinPct, easyMaxPct] = EASY_RATIO_RANGE;
 
   if (current.sessions >= 2 && current.easySharePct != null) {
-    if (current.easySharePct >= 75 && current.easySharePct <= 92) {
+    if (current.easySharePct >= easyMinPct && current.easySharePct <= easyMaxPct) {
       intensityStatus = 'balanced';
       intensityNote = 'Ideal — mayoritas waktu di zona aerobik santai sehingga pemulihan tetap terjaga.';
-    } else if (current.easySharePct < 75) {
+    } else if (current.easySharePct < easyMinPct) {
       intensityStatus = 'too_hard';
       intensityNote = 'Porsi lari cepat cukup tinggi — tambahkan Easy Run agar tidak kelelahan menumpuk.';
     } else {
@@ -190,12 +411,15 @@ export function compareProgress(
     .sort((a, b) => a.date - b.date)
     .map((w) => {
       const isLow = LOW_INTENSITY_TYPES.has(w.workoutType);
+      const elevPerKm = elevDensityMPerKm(w);
+      const isEfComparable =
+        isLow && (refElevPerKm == null || elevPerKm == null || Math.abs(elevPerKm - refElevPerKm) <= EF_MAX_GRADE_ELEV_M_PER_KM);
       return {
         date: w.date,
         workoutType: w.workoutType,
         distanceKm: w.distanceKm,
         easyPaceSec: isLow ? w.avgPaceSecPerKm : null,
-        ef: isLow ? (w.efficiencyFactor ?? efficiencyFactor(w)) : null,
+        ef: isEfComparable ? (w.efficiencyFactor ?? efficiencyFactor(w)) : null,
         vdotScore: w.distanceKm >= 3 && w.durationSec > 0 ? vdot(w.distanceKm * 1000, w.durationSec) : null,
         driftPct: isLow ? cardiacDrift(w.laps) : null,
       };
@@ -207,6 +431,10 @@ export function compareProgress(
     previous,
     kmDeltaPct,
     efDeltaPct,
+    efComparableCurrent: current.efComparableSessions,
+    efComparablePrevious: previous.efComparableSessions,
+    efComparableTotal: current.efComparableSessions + previous.efComparableSessions,
+    efExcludedOutliers: current.efExcludedOutliers + previous.efExcludedOutliers,
     easyPaceDeltaSec,
     hrDeltaBpm,
     cadenceDeltaSpm,
@@ -216,3 +444,4 @@ export function compareProgress(
     series,
   };
 }
+

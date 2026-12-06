@@ -1,10 +1,11 @@
 import Dexie, { type Table } from 'dexie';
 import type { UserProfile, Workout } from '../analytics/types.ts';
+import type { CustomProgram } from '../plans/customProgramStore.ts';
 import { mergeWorkouts, parseBackup, PREF_KEYS } from './validate.ts';
 import { migrateLegacyLocalStorage, wipeLocalKeys } from './localKeys.ts';
 import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore.ts';
 
-export const APP_SCHEMA_VERSION = 3;
+export const APP_SCHEMA_VERSION = 4;
 export const DB_SCHEMA_VERSION_KEY = 'laju_schema_version';
 const DB_MIGRATED_KEY = 'laju_db_migrated_v1';
 const LEGACY_DB_NAME = 'pacelab';
@@ -12,12 +13,18 @@ const LEGACY_DB_NAME = 'pacelab';
 class LajuDB extends Dexie {
   workouts!: Table<Workout, number>;
   userProfile!: Table<UserProfile, string>;
+  customPrograms!: Table<CustomProgram, string>;
 
   constructor() {
     super('laju');
     this.version(1).stores({
       workouts: '++id, date, source, workoutType',
       userProfile: 'id',
+    });
+    this.version(2).stores({
+      workouts: '++id, date, source, workoutType',
+      userProfile: 'id',
+      customPrograms: 'id, status, level, startDate',
     });
   }
 }
@@ -203,6 +210,13 @@ export async function clearAll(): Promise<void> {
     await db.workouts.clear();
     await db.userProfile.clear();
   });
+  try {
+    if (db.customPrograms && typeof db.customPrograms.clear === 'function') {
+      await db.customPrograms.clear();
+    }
+  } catch {
+    /* abaikan bila tabel belum diinisialisasi */
+  }
   try {
     if (typeof indexedDB !== 'undefined') {
       await Dexie.delete(LEGACY_DB_NAME).catch(() => undefined);

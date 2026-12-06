@@ -1,8 +1,17 @@
 import type { Activity, ActivityPoint, CadenceUnit } from '../parsers/core/activityModel.ts';
 import { safeDivide } from './workload.ts';
+import {
+  BIMODAL_SPEED_RATIO,
+  DRIFT_GOOD_MAX_PCT,
+  DRIFT_MIN_WORK_SEC,
+  DRIFT_MODERATE_MAX_PCT,
+  PACING_NEGATIVE_PCT,
+  PACING_SLOW_PCT,
+  WALK_PAUSE_SPEED_RATIO,
+} from './thresholds.ts';
 
 export const PAUSE_GAP_SEC = 30;
-export const MIN_WORK_HR_SEC = 600; // minimal 10 menit data kerja dengan HR untuk menilai drift
+export const MIN_WORK_HR_SEC = DRIFT_MIN_WORK_SEC; // minimal 20 menit (1200 dtk) data kerja dengan HR untuk menilai drift
 export const MIN_INTERVAL_REPS = 3;
 export const MIN_WORK_BOUT_SEC = 20;
 export const MIN_REST_BOUT_SEC = 15;
@@ -10,6 +19,7 @@ const FLAT_ENERGY_COST = 3.6; // J/kg/m (Minetti et al., 2002)
 
 export type PacingLabel = 'negative' | 'even' | 'positive' | 'uncertain' | 'insufficient';
 export type HrDriftStatus = 'good' | 'moderate' | 'high' | 'uncertain' | 'insufficient';
+export type HrDriftReason = 'short_duration' | 'high_intensity_interval' | 'mixed_run_walk';
 export type AnalysisBasis = 'work_only' | 'all_moving';
 
 export interface ActivitySplitInsight {
@@ -38,6 +48,7 @@ export interface HrDriftInsight {
   secondHalfEf: number | null;
   workHrSec: number;
   basis: AnalysisBasis;
+  reason?: HrDriftReason;
 }
 
 export interface IntervalBout {
@@ -621,12 +632,12 @@ function detectMixedRunWalk(segments: RawSegment[]): boolean {
   const sorted = [...speeds].sort((a, b) => a - b);
   const p25 = sorted[Math.floor(sorted.length * 0.25)];
   const p75 = sorted[Math.floor(sorted.length * 0.75)];
-  if (p25 > 0 && safeDivide(p75, p25, 1) >= 1.25) {
+  if (p25 > 0 && safeDivide(p75, p25, 1) >= BIMODAL_SPEED_RATIO) {
     return true;
   }
   const med = median(sorted);
   if (med != null && med > 0) {
-    const walkCutoff = med * 0.6;
+    const walkCutoff = med * WALK_PAUSE_SPEED_RATIO;
     const walkSec = pool.reduce((sum, s) => {
       const v = s.smoothedSpeedMs > 0 ? s.smoothedSpeedMs : s.speedMs;
       return v < walkCutoff ? sum + s.dt : sum;
@@ -634,6 +645,38 @@ function detectMixedRunWalk(segments: RawSegment[]): boolean {
     if (walkSec >= 15) return true;
   }
   return false;
+}
+
+function isControlledRunWalk(segments: RawSegment[], intervals: IntervalPatternInsight): boolean {
+  const workSegs = segments.filter((s) => s.isWork && s.dt > 0);
+  const restSegs = segments.filter((s) => !s.isWork && s.dt > 0);
+  const workDist = workSegs.reduce((sum, s) => sum + s.d, 0);
+  const workDt = workSegs.reduce((sum, s) => sum + s.dt, 0);
+  const restDist = restSegs.reduce((sum, s) => sum + s.d, 0);
+  const restDt = restSegs.reduce((sum, s) => sum + s.dt, 0);
+
+  const workSpeed = safeDivide(workDist, workDt, 0);
+  const restSpeed = safeDivide(restDist, restDt, 0);
+
+  const workHrDt = workSegs.reduce((sum, s) => (s.hr != null && s.hr > 0 ? sum + s.dt : sum), 0);
+  const workHrSum = workSegs.reduce((sum, s) => (s.hr != null && s.hr > 0 ? sum + s.hr * s.dt : sum), 0);
+  const restHrDt = restSegs.reduce((sum, s) => (s.hr != null && s.hr > 0 ? sum + s.dt : sum), 0);
+  const restHrSum = restSegs.reduce((sum, s) => (s.hr != null && s.hr > 0 ? sum + s.hr * s.dt : sum), 0);
+
+  const avgWorkHr = workHrDt > 0 ? safeDivide(workHrSum, workHrDt, 0) : null;
+  const avgRestHr = restHrDt > 0 ? safeDivide(restHrSum, restHrDt, 0) : null;
+
+  // Interval berintensitas tinggi: kecepatan kerja cepat terstruktur, rasio kerja/istirahat tajam, atau lonjakan HR > 25 bpm
+  if (workSpeed >= 3.0 && (intervals.medianWorkSec == null || intervals.medianWorkSec <= 300)) {
+    return false;
+  }
+  if (restSpeed > 0 && workSpeed / restSpeed >= 2.3) {
+    return false;
+  }
+  if (avgWorkHr != null && avgRestHr != null && avgWorkHr - avgRestHr > 25) {
+    return false;
+  }
+  return true;
 }
 
 function analyzePacing(segments: RawSegment[], basis: AnalysisBasis, mixedRunWalk = false): PacingInsight {
@@ -684,7 +727,7 @@ function analyzePacing(segments: RawSegment[], basis: AnalysisBasis, mixedRunWal
   }
 
   const diffPct = Math.round(safeDivide((secondGap - firstGap) * 100, firstGap, 0) * 10) / 10;
-  const label: PacingLabel = diffPct <= -2 ? 'negative' : diffPct >= 3 ? 'positive' : 'even';
+  const label: PacingLabel = diffPct <= PACING_NEGATIVE_PCT ? 'negative' : diffPct >= PACING_SLOW_PCT ? 'positive' : 'even';
   return {
     label,
     firstHalfGapSecPerKm: Math.round(firstGap),
@@ -694,12 +737,17 @@ function analyzePacing(segments: RawSegment[], basis: AnalysisBasis, mixedRunWal
   };
 }
 
-function analyzeHrDrift(segments: RawSegment[], basis: AnalysisBasis, mixedRunWalk = false): HrDriftInsight {
+function analyzeHrDrift(
+  segments: RawSegment[],
+  basis: AnalysisBasis,
+  mixedRunWalk = false,
+  controlledRunWalk = true,
+): HrDriftInsight {
   const pool = segments.filter(
     (s) => (basis === 'work_only' ? s.isWork : s.moving) && s.dt > 0 && s.d > 0 && s.hr != null && s.hr > 0,
   );
   const workHrSec = pool.reduce((s, x) => s + x.dt, 0);
-  if (pool.length < 4 || workHrSec < MIN_WORK_HR_SEC) {
+  if (pool.length < 4) {
     return {
       status: 'insufficient',
       driftPct: null,
@@ -707,6 +755,7 @@ function analyzeHrDrift(segments: RawSegment[], basis: AnalysisBasis, mixedRunWa
       secondHalfEf: null,
       workHrSec: Math.round(workHrSec),
       basis,
+      reason: 'short_duration',
     };
   }
   if (basis === 'all_moving' && mixedRunWalk) {
@@ -717,6 +766,29 @@ function analyzeHrDrift(segments: RawSegment[], basis: AnalysisBasis, mixedRunWa
       secondHalfEf: null,
       workHrSec: Math.round(workHrSec),
       basis,
+      reason: 'mixed_run_walk',
+    };
+  }
+  if (basis === 'work_only' && !controlledRunWalk) {
+    return {
+      status: 'insufficient',
+      driftPct: null,
+      firstHalfEf: null,
+      secondHalfEf: null,
+      workHrSec: Math.round(workHrSec),
+      basis,
+      reason: 'high_intensity_interval',
+    };
+  }
+  if (workHrSec < MIN_WORK_HR_SEC) {
+    return {
+      status: 'insufficient',
+      driftPct: null,
+      firstHalfEf: null,
+      secondHalfEf: null,
+      workHrSec: Math.round(workHrSec),
+      basis,
+      reason: 'short_duration',
     };
   }
 
@@ -759,11 +831,13 @@ function analyzeHrDrift(segments: RawSegment[], basis: AnalysisBasis, mixedRunWa
       secondHalfEf: null,
       workHrSec: Math.round(workHrSec),
       basis,
+      reason: 'short_duration',
     };
   }
 
   const driftPct = Math.round(safeDivide((ef1 - ef2) * 100, ef1, 0) * 10) / 10;
-  const status: HrDriftStatus = driftPct < 5 ? 'good' : driftPct <= 10 ? 'moderate' : 'high';
+  const status: HrDriftStatus =
+    driftPct < DRIFT_GOOD_MAX_PCT ? 'good' : driftPct <= DRIFT_MODERATE_MAX_PCT ? 'moderate' : 'high';
   return {
     status,
     driftPct,
@@ -932,7 +1006,7 @@ function buildBadgesAndSummary(
     if (d < 0) {
       parts.push(`Drift HR baik (efisiensi justru membaik ${Math.abs(d).toFixed(1).replace('.', ',')}% di paruh kedua).`);
     } else {
-      parts.push(`Drift HR baik (${d.toFixed(1).replace('.', ',')}% < 5%).`);
+      parts.push(`Drift HR baik (${d.toFixed(1).replace('.', ',')}% < ${DRIFT_GOOD_MAX_PCT}%).`);
     }
   } else if (hrDrift.status === 'moderate') {
     const dStr = (hrDrift.driftPct ?? 0).toFixed(1).replace('.', ',');
@@ -941,13 +1015,17 @@ function buildBadgesAndSummary(
   } else if (hrDrift.status === 'high') {
     const dStr = (hrDrift.driftPct ?? 0).toFixed(1).replace('.', ',');
     badges.push({ key: 'drift', label: `Drift HR Tinggi (${dStr}%)${workInfo}`, tone: 'bad' });
-    parts.push(`Drift HR tinggi (${dStr}%). Bisa karena kelelahan, panas, atau hidrasi. Perhatikan konteks sesi.`);
+    parts.push(`Drift HR tinggi (${dStr}%): bisa dipengaruhi kelelahan, suhu, atau hidrasi. Perhatikan konteks sesi.`);
   } else if (hrDrift.status === 'uncertain') {
     badges.push({ key: 'drift', label: `Drift HR Tidak Pasti${workInfo}`, tone: 'neutral' });
     parts.push('Data mencampur lari dan jalan; drift tidak dapat dinilai andal.');
+  } else if (hrDrift.reason === 'high_intensity_interval') {
+    badges.push({ key: 'drift', label: `Drift HR: Sesi Interval${workInfo}`, tone: 'neutral' });
+    parts.push('Drift HR hanya dihitung untuk sesi steady/easy atau lari-jalan terkontrol, bukan interval intensitas tinggi.');
   } else {
-    badges.push({ key: 'drift', label: `Drift HR <10 mnt${workInfo}`, tone: 'neutral' });
-    parts.push('Drift HR belum dinilai karena durasi data kerja dengan HR kurang dari 10 menit.');
+    const minReqMin = Math.round(MIN_WORK_HR_SEC / 60);
+    badges.push({ key: 'drift', label: `Drift HR <${minReqMin} mnt${workInfo}`, tone: 'neutral' });
+    parts.push(`Drift HR belum dinilai karena durasi data kerja dengan HR kurang dari ${minReqMin} menit.`);
   }
 
   if (cadence.avgSpm != null) {
@@ -977,6 +1055,7 @@ export function buildActivityInsights(activity: Activity): ActivityInsights {
   const intervals = detectIntervals(segments);
   const analysisBasis: AnalysisBasis = intervals.detected ? 'work_only' : 'all_moving';
   const mixedRunWalk = analysisBasis === 'all_moving' ? detectMixedRunWalk(segments) : false;
+  const controlledRunWalk = analysisBasis === 'work_only' ? isControlledRunWalk(segments, intervals) : true;
 
   const workDistM = intervals.detected ? segments.reduce((s, x) => (x.isWork ? s + x.d : s), 0) : 0;
   const workDurSec = intervals.detected ? segments.reduce((s, x) => (x.isWork ? s + x.dt : s), 0) : 0;
@@ -985,7 +1064,7 @@ export function buildActivityInsights(activity: Activity): ActivityInsights {
 
   const splits = buildSplits(activity, segments);
   const pacing = analyzePacing(segments, analysisBasis, mixedRunWalk);
-  const hrDrift = analyzeHrDrift(segments, analysisBasis, mixedRunWalk);
+  const hrDrift = analyzeHrDrift(segments, analysisBasis, mixedRunWalk, controlledRunWalk);
   const cadence = analyzeCadence(activity, segments, analysisBasis);
   const chartSeries = buildChartSeries(segments, splits);
 

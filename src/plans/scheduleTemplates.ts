@@ -6,14 +6,37 @@ import type { TestKind } from './progressive5k.ts';
 import { MAF_5K, MAF_RACE_STEPS } from './maf.ts';
 import type { Zone } from './hrZones.ts';
 import { normalizeStructuredSteps } from './workoutTypes.ts';
-import type { WorkoutBlock } from './workoutTypes.ts';
+import type { RepeatBlock, SingleStep, WorkoutBlock } from './workoutTypes.ts';
 import type { IsoDate } from './scheduleDates.ts';
+import {
+  adaptBeginnerSessionBySleepScore,
+  BEGINNER_80_20_TEMPLATE,
+  type DaySessionTemplate,
+  type IntensityBucket,
+  type ProgramTemplate8020,
+  type WeekPlanTemplate,
+  type WorkoutIntervalStep,
+} from './beginner8020Template.ts';
 
-export type CurriculumId = 'nike5k' | 'progressive5k' | 'maf' | 'custom';
+export {
+  BEGINNER_80_20_TEMPLATE,
+  adaptBeginnerSessionBySleepScore,
+  type DaySessionTemplate,
+  type IntensityBucket,
+  type ProgramTemplate8020,
+  type WeekPlanTemplate,
+  type WorkoutIntervalStep,
+};
+
+export const PROGRAM_TEMPLATES = {
+  beginner8020: BEGINNER_80_20_TEMPLATE,
+} as const;
+
+export type CurriculumId = 'nike5k' | 'progressive5k' | 'maf' | 'beginner8020' | 'custom';
 export type Phase = 'base' | 'build' | 'taper' | 'race';
 
 export interface Adjustment {
-  code: 'high_load' | 'ef_up' | 'drift' | 'add_volume';
+  code: 'high_load' | 'ef_up' | 'drift' | 'add_volume' | 'sleep_low' | 'sleep_moderate';
   badge: string;
   reason: string;
 }
@@ -92,11 +115,13 @@ export interface Draft {
 
 export interface CustomSessionInput {
   id?: string;
+  weekNo?: number;
   date: IsoDate;
   kind: SessionKind;
   name: string;
   distanceKm?: number | null;
   durationMin?: number | null;
+  zone?: Zone;
   hr?: [number, number] | null;
   pace?: [number, number] | null;
   steps?: string[];
@@ -104,7 +129,7 @@ export interface CustomSessionInput {
   note?: string;
 }
 
-export type PresetTemplateId = 'base5k' | 'base10k' | 'empty';
+export type PresetTemplateId = 'base5k' | 'base10k' | 'beginner8020' | 'empty';
 
 export interface PresetTemplateOptions {
   todayIso: IsoDate;
@@ -185,7 +210,10 @@ export function buildCustomSessionRecord(input: CustomSessionInput, fallbackId: 
 
   return {
     id: input.id?.trim() || fallbackId,
-    weekNo: 1,
+    weekNo:
+      typeof input.weekNo === 'number' && Number.isInteger(input.weekNo) && input.weekNo >= 1
+        ? input.weekNo
+        : 1,
     phase: input.kind === 'race' ? 'race' : 'build',
     kind: input.kind,
     name,
@@ -195,11 +223,102 @@ export function buildCustomSessionRecord(input: CustomSessionInput, fallbackId: 
     baseDate: input.date,
     distanceKm,
     durationMin,
-    zone: zoneForKind(input.kind),
+    zone: input.zone ?? zoneForKind(input.kind),
     hr,
     ...(pace ? { pace } : {}),
     ...(note ? { note } : {}),
   };
+}
+
+export function beginnerDayToKind(day: DaySessionTemplate): SessionKind {
+  if (day.bucket === 'high_20') return 'speed';
+  if (day.dayOfWeek === 6) return 'long';
+  return 'recovery';
+}
+
+export function beginnerDayPrimaryTargets(day: DaySessionTemplate): {
+  hr: [number, number] | null;
+  pace: [number, number] | null;
+} {
+  const work = day.steps.find((s) => s.phase === 'work') ?? day.steps[0];
+  if (!work) return { hr: null, pace: null };
+  return {
+    hr: [work.targetHrMin, work.targetHrMax],
+    pace: [work.targetPaceMinSecPerKm, work.targetPaceMaxSecPerKm],
+  };
+}
+
+const fmtStepSec = (sec: number) =>
+  sec >= 60 && sec % 60 === 0 ? `${sec / 60} menit` : `${sec} detik`;
+
+export function beginnerDayToStepStrings(day: DaySessionTemplate): string[] {
+  const warmup = day.steps.filter((s) => s.phase === 'warmup');
+  const cooldown = day.steps.filter((s) => s.phase === 'cooldown');
+  const main = day.steps.filter((s) => s.phase === 'work' || s.phase === 'recover');
+  const fmtLine = (s: WorkoutIntervalStep) =>
+    `${fmtStepSec(s.durationSec)} (${s.targetHrMin}–${s.targetHrMax} bpm) — ${s.instruction}`;
+
+  const out: string[] = [];
+  for (const s of warmup) out.push(`Pemanasan ${fmtLine(s)}`);
+  if (day.repeatCount && day.repeatCount > 1 && main.length > 0) {
+    out.push(`${day.repeatCount}× [${main.map(fmtLine).join(' + ')}]`);
+  } else {
+    for (const s of main) out.push(fmtLine(s));
+  }
+  for (const s of cooldown) out.push(`Pendinginan ${fmtLine(s)}`);
+  return out;
+}
+
+export function beginnerStepsToWorkoutBlocks(
+  day: DaySessionTemplate,
+  idPrefix = 'b8020',
+): WorkoutBlock[] {
+  const toSingle = (s: WorkoutIntervalStep, idx: number): SingleStep => ({
+    id: `${idPrefix}-s-${idx}`,
+    type: 'step',
+    kind:
+      s.phase === 'warmup'
+        ? 'warmup'
+        : s.phase === 'cooldown'
+          ? 'cooldown'
+          : s.phase === 'recover'
+            ? 'recover'
+            : 'run',
+    durationType: 'time',
+    durationValue: s.durationSec,
+    targetType: 'custom_hr',
+    hrRange: [s.targetHrMin, s.targetHrMax],
+    note: s.instruction,
+  });
+
+  const blocks: WorkoutBlock[] = [];
+  const warmup = day.steps.filter((s) => s.phase === 'warmup');
+  const main = day.steps.filter((s) => s.phase === 'work' || s.phase === 'recover');
+  const cooldown = day.steps.filter((s) => s.phase === 'cooldown');
+
+  let idx = 0;
+  for (const w of warmup) {
+    blocks.push(toSingle(w, idx++));
+  }
+  if (day.repeatCount && day.repeatCount > 1 && main.length > 0) {
+    const repeatBlock: RepeatBlock = {
+      id: `${idPrefix}-rep-${idx++}`,
+      type: 'repeat',
+      count: day.repeatCount,
+      steps: main.map((m, subIdx) => toSingle(m, idx + subIdx)),
+    };
+    idx += main.length;
+    blocks.push(repeatBlock);
+  } else {
+    for (const m of main) {
+      blocks.push(toSingle(m, idx++));
+    }
+  }
+  for (const c of cooldown) {
+    blocks.push(toSingle(c, idx++));
+  }
+
+  return normalizeStructuredSteps(blocks) ?? [];
 }
 
 export function estimateSpeedMinutes(steps: string[]): number {
@@ -237,9 +356,13 @@ export interface TplSession {
   kind: SessionKind;
   name: string;
   steps: string[];
+  structuredSteps?: WorkoutBlock[];
   zone: Zone;
   durationMin: number | null;
   distanceKm: number | null;
+  hr?: [number, number] | null;
+  pace?: [number, number] | null;
+  note?: string;
   test?: TestKind;
   repKm?: number;
   fixedWeekday?: number;
@@ -256,6 +379,39 @@ export interface CurriculumTemplate {
 
 export function buildCurriculumTemplate(c: CurriculumId, easyPace: number): CurriculumTemplate {
   const safeEasyPace = Number.isFinite(easyPace) && easyPace > 0 ? easyPace : 360;
+  if (c === 'beginner8020') {
+    return {
+      idPrefix: 'b80-',
+      capRecovery: false,
+      taperCut: false,
+      keepPreRaceDay: true,
+      raceSteps: [],
+      weeks: BEGINNER_80_20_TEMPLATE.weeks.map((w) => ({
+        title: w.theme,
+        deload: w.isDeload,
+        sessions: w.days
+          .filter((d) => !d.isRestDay)
+          .map((d, key): TplSession => {
+            const kind = beginnerDayToKind(d);
+            const targets = beginnerDayPrimaryTargets(d);
+            return {
+              key,
+              kind,
+              name: d.title,
+              steps: beginnerDayToStepStrings(d),
+              structuredSteps: beginnerStepsToWorkoutBlocks(d, `b80-w${w.weekNumber}-d${d.dayOfWeek}`),
+              zone: kind === 'speed' ? 'interval' : 'easy',
+              durationMin: d.totalDurationMin,
+              distanceKm: d.estimatedDistanceKm,
+              hr: targets.hr,
+              pace: targets.pace,
+              note: d.notes,
+              fixedWeekday: d.dayOfWeek,
+            };
+          }),
+      })),
+    };
+  }
   if (c === 'maf') {
     return {
       idPrefix: 'm',

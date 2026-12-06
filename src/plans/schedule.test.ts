@@ -829,7 +829,7 @@ test('Sleep Score & upsertAiSessionForDate: simpan skor per tanggal dan perbarui
     // Persisted via scheduleStore
     const persisted = setSleepScoreState(loadScheduleState(), '2026-11-25', 52);
     assert.equal(getSleepScoreForDate(persisted, '2026-11-25'), 52);
-    assert.equal(getSleepScoreForDate(persisted, '2026-11-26'), 78);
+    assert.equal(getSleepScoreForDate(persisted, '2026-11-26'), null);
     assert.equal(getSleepScoreForDate(loadScheduleState(), '2026-11-25'), 52);
 
     // Upsert AI session per tanggal: hari lain tetap utuh, tanggal target diganti

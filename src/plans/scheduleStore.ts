@@ -1,4 +1,5 @@
 import {
+  acceptAdaptationSuggestion,
   addCustomSession,
   applyPresetTemplate,
   clampSleepScore,
@@ -10,6 +11,7 @@ import {
   deleteSession,
   deleteSessionsOnDate,
   normalizeScheduleState,
+  rejectAdaptationSuggestion,
   resetSchedule,
   setProgramTitle,
   setSleepScore,
@@ -85,7 +87,7 @@ export function clearAiScheduleState(current: ScheduleState): ScheduleState {
   return next;
 }
 
-export function getSleepScoreForDate(state: ScheduleState, dateIso: IsoDate): number {
+export function getSleepScoreForDate(state: ScheduleState, dateIso: IsoDate): number | null {
   const raw = state.sleepScores?.[dateIso];
   return typeof raw === 'number' && Number.isFinite(raw) ? clampSleepScore(raw) : DEFAULT_SLEEP_SCORE;
 }
@@ -93,13 +95,29 @@ export function getSleepScoreForDate(state: ScheduleState, dateIso: IsoDate): nu
 export function setSleepScoreState(
   current: ScheduleState,
   dateIso: IsoDate,
-  score: number,
+  score: number | null,
 ): ScheduleState {
   const next = setSleepScore(current, dateIso, score);
   saveScheduleState(next);
   try {
-    localStorage.setItem(SLEEP_SCORE_KEY, JSON.stringify({ date: dateIso, score: clampSleepScore(score) }));
+    if (score == null || !Number.isFinite(score)) {
+      localStorage.removeItem(SLEEP_SCORE_KEY);
+    } else {
+      localStorage.setItem(SLEEP_SCORE_KEY, JSON.stringify({ date: dateIso, score: clampSleepScore(score) }));
+    }
   } catch { /* penyimpanan tidak tersedia: abaikan */ }
+  return next;
+}
+
+export function acceptAdaptationSuggestionState(current: ScheduleState, suggestionId: string): ScheduleState {
+  const next = acceptAdaptationSuggestion(current, suggestionId);
+  saveScheduleState(next);
+  return next;
+}
+
+export function rejectAdaptationSuggestionState(current: ScheduleState, suggestionId: string): ScheduleState {
+  const next = rejectAdaptationSuggestion(current, suggestionId);
+  saveScheduleState(next);
   return next;
 }
 

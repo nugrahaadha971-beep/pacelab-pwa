@@ -7,7 +7,7 @@ import { currentVdot, defaultWeeklyKmFor, predictAll, RACE_KM, velocityFor, ZONE
 import { analyzeWorkoutSession } from '../analytics/sessionAnalysis';
 import { DAY_MS } from '../analytics/workload';
 import { parseDuration } from '../parsers/manual';
-import { applyAdaptation, evaluateAdaptation, gatherAdaptiveInput } from '../plans/adaptiveEngine';
+import { applyAcceptedSuggestions, buildAdaptiveSuggestions, evaluateAdaptation, gatherAdaptiveInput } from '../plans/adaptiveEngine';
 import { resolveMaxHr } from '../plans/hrZones';
 import { loadK5 } from '../plans/k5Store';
 import { fmtPace, nearestRow, paceSecPerKm } from '../plans/pace';
@@ -82,7 +82,16 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
     const flat = flattenPlan(applyScheduleState(base, st, raceIso));
     const done = completedIds(flat, new Set(workouts.map((w) => isoFromLocal(w.date))), st, todayIso);
     const decision = evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);
-    plannedSessions = applyAdaptation(flat, decision, todayIso, done, maxHr).sessions;
+    const suggestions = buildAdaptiveSuggestions({
+      sessions: flat,
+      decision,
+      todayIso,
+      done,
+      sleepScores: st.sleepScores,
+      hrProfile: { maxHr, restingHr: profile.restingHr, hrMethod: profile.hrMethod },
+      decisions: st.adaptationDecisions,
+    });
+    plannedSessions = applyAcceptedSuggestions(flat, suggestions);
   }
 
   return {

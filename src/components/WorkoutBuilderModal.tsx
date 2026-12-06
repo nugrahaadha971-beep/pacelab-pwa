@@ -14,8 +14,12 @@ import { useDialog } from './useDialog';
 import {
   DEFAULT_TITLES,
   DEFAULT_TITLE_BY_CATEGORY,
+  finalizeWorkoutBlocks,
   hasComplexBlocks,
   inferClosestZone,
+  normalizeCompactKm,
+  normalizeTimeDurationSec,
+  type StepNumericDrafts,
   type WorkoutBuilderInitialData,
   type WorkoutBuilderSavePayload,
 } from './workoutBuilderUtils';
@@ -61,6 +65,9 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
   const [compactDurMode, setCompactDurMode] = useState<'time' | 'distance'>('time');
   const [compactSec, setCompactSec] = useState(1800);
   const [compactKm, setCompactKm] = useState(5);
+  const [compactMinStr, setCompactMinStr] = useState('30');
+  const [compactSecStr, setCompactSecStr] = useState('0');
+  const [compactKmStr, setCompactKmStr] = useState('5');
   const [compactZone, setCompactZone] = useState<1 | 2 | 3 | 4 | 5>(2);
 
   // Garmin Builder states
@@ -70,6 +77,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
   const [editingStepId, setEditingStepId] = useState<string | null>(null);
   const [paceMinDraft, setPaceMinDraft] = useState<Record<string, string>>({});
   const [paceMaxDraft, setPaceMaxDraft] = useState<Record<string, string>>({});
+  const [stepDrafts, setStepDrafts] = useState<Record<string, StepNumericDrafts>>({});
 
   useEffect(() => {
     if (!isOpen) return;
@@ -86,28 +94,35 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     setTitle(nextTitle);
     setBuilderOpen(shouldExpand);
 
+    let initMode: 'time' | 'distance' = 'time';
+    let initSec = 1800;
+    let initKm = 5;
+
     const single = structured?.length === 1 && structured[0].type === 'step' ? structured[0] : null;
     if (single && single.durationType === 'distance') {
-      setCompactDurMode('distance');
-      setCompactKm(Math.max(0.5, Number(((single.durationValue ?? 5000) / 1000).toFixed(1))));
-      setCompactSec(1800);
+      initMode = 'distance';
+      initKm = Math.max(0.5, Number(((single.durationValue ?? 5000) / 1000).toFixed(1)));
+      initSec = 1800;
     } else if (single && single.durationType === 'time') {
-      setCompactDurMode('time');
-      setCompactSec(Math.max(5, single.durationValue ?? 1800));
-      setCompactKm(initialData?.distanceKm ?? 5);
+      initMode = 'time';
+      initSec = Math.max(5, single.durationValue ?? 1800);
+      initKm = initialData?.distanceKm ?? 5;
     } else if (initialData?.durationMin && initialData.durationMin > 0) {
-      setCompactDurMode('time');
-      setCompactSec(Math.max(60, Math.round(initialData.durationMin * 60)));
-      setCompactKm(initialData.distanceKm ?? 5);
+      initMode = 'time';
+      initSec = Math.max(60, Math.round(initialData.durationMin * 60));
+      initKm = initialData.distanceKm ?? 5;
     } else if (initialData?.distanceKm && initialData.distanceKm > 0) {
-      setCompactDurMode('distance');
-      setCompactKm(initialData.distanceKm);
-      setCompactSec(Math.max(300, Math.round(initialData.distanceKm * 390)));
-    } else {
-      setCompactDurMode('time');
-      setCompactSec(1800);
-      setCompactKm(5);
+      initMode = 'distance';
+      initKm = initialData.distanceKm;
+      initSec = Math.max(300, Math.round(initialData.distanceKm * 390));
     }
+
+    setCompactDurMode(initMode);
+    setCompactSec(initSec);
+    setCompactKm(initKm);
+    setCompactMinStr(String(Math.floor(initSec / 60)));
+    setCompactSecStr(String(initSec % 60));
+    setCompactKmStr(String(initKm));
 
     const fallbackZone: 1 | 2 | 3 | 4 | 5 = nextCat === 'speed' || nextCat === 'race' ? 4 : 2;
     const initZone = single?.hrZone ?? inferClosestZone(initialData?.hr, maxHr, restingHr, fallbackZone);
@@ -123,6 +138,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     setEditingStepId(null);
     setPaceMinDraft({});
     setPaceMaxDraft({});
+    setStepDrafts({});
   }, [isOpen, initialData, initialDate, maxHr, restingHr]);
 
   const compactSingleBlock = useMemo<SingleStep>(
@@ -181,9 +197,52 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     setBlocks(structuredClone(p.blocks));
     setBuilderOpen(true);
     setEditingStepId(null);
+    setPaceMinDraft({});
+    setPaceMaxDraft({});
+    setStepDrafts({});
+  };
+
+  const handleStepDraftChange = (
+    stepId: string,
+    field: keyof StepNumericDrafts,
+    value: string | undefined,
+  ) => {
+    setStepDrafts((prev) => {
+      const cur = { ...(prev[stepId] ?? {}) };
+      if (value === undefined) delete cur[field];
+      else cur[field] = value;
+      return { ...prev, [stepId]: cur };
+    });
   };
 
   const updateStep = (stepId: string, patch: Partial<SingleStep>) => {
+    if (patch.durationType !== undefined) {
+      setStepDrafts((prev) => {
+        const cur = { ...(prev[stepId] ?? {}) };
+        delete cur.min;
+        delete cur.sec;
+        delete cur.dist;
+        return { ...prev, [stepId]: cur };
+      });
+    }
+    if (patch.targetType !== undefined) {
+      setStepDrafts((prev) => {
+        const cur = { ...(prev[stepId] ?? {}) };
+        delete cur.hrMin;
+        delete cur.hrMax;
+        return { ...prev, [stepId]: cur };
+      });
+      setPaceMinDraft((d) => {
+        const next = { ...d };
+        delete next[stepId];
+        return next;
+      });
+      setPaceMaxDraft((d) => {
+        const next = { ...d };
+        delete next[stepId];
+        return next;
+      });
+    }
     setBlocks((prev) =>
       prev.map((b) => {
         if (b.type === 'step') return b.id === stepId ? { ...b, ...patch } : b;
@@ -195,12 +254,28 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     );
   };
 
-  const handlePaceDraftChange = (stepId: string, bound: 'min' | 'max', value: string) => {
-    if (bound === 'min') {
-      setPaceMinDraft((d) => ({ ...d, [stepId]: value }));
-    } else {
-      setPaceMaxDraft((d) => ({ ...d, [stepId]: value }));
-    }
+  const handlePaceDraftChange = (stepId: string, bound: 'min' | 'max', value: string | undefined) => {
+    const updater = (d: Record<string, string>) => {
+      const next = { ...d };
+      if (value === undefined) delete next[stepId];
+      else next[stepId] = value;
+      return next;
+    };
+    if (bound === 'min') setPaceMinDraft(updater);
+    else setPaceMaxDraft(updater);
+  };
+
+  const commitCompactTime = () => {
+    const nextSec = normalizeTimeDurationSec(compactMinStr, compactSecStr, compactSec);
+    setCompactSec(nextSec);
+    setCompactMinStr(String(Math.floor(nextSec / 60)));
+    setCompactSecStr(String(nextSec % 60));
+  };
+
+  const commitCompactKm = () => {
+    const nextKm = normalizeCompactKm(compactKmStr, compactKm);
+    setCompactKm(nextKm);
+    setCompactKmStr(String(nextKm));
   };
 
   const addSingleStep = () => {
@@ -381,14 +456,11 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                       <span className="text-zinc-400">Menit</span>
                       <input
                         type="number"
+                        inputMode="numeric"
                         min={0}
-                        value={Math.floor(compactSec / 60)}
-                        onChange={(e) => {
-                          const raw = Number(e.target.value);
-                          const mins = Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
-                          const secs = compactSec % 60;
-                          setCompactSec(Math.max(5, mins * 60 + secs));
-                        }}
+                        value={compactMinStr}
+                        onChange={(e) => setCompactMinStr(e.target.value)}
+                        onBlur={commitCompactTime}
                         className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-sm tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
                       />
                     </label>
@@ -396,17 +468,12 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                       <span className="text-zinc-400">Detik</span>
                       <input
                         type="number"
+                        inputMode="numeric"
                         min={0}
                         max={59}
-                        value={compactSec % 60}
-                        onChange={(e) => {
-                          const raw = Number(e.target.value);
-                          const secs = Number.isFinite(raw)
-                            ? Math.max(0, Math.min(59, Math.floor(raw)))
-                            : 0;
-                          const mins = Math.floor(compactSec / 60);
-                          setCompactSec(Math.max(5, mins * 60 + secs));
-                        }}
+                        value={compactSecStr}
+                        onChange={(e) => setCompactSecStr(e.target.value)}
+                        onBlur={commitCompactTime}
                         className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-sm tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
                       />
                     </label>
@@ -416,13 +483,12 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                     <span className="text-zinc-400">Jarak (km)</span>
                     <input
                       type="number"
+                      inputMode="decimal"
                       min={0.1}
                       step="0.1"
-                      value={compactKm}
-                      onChange={(e) => {
-                        const val = Number(e.target.value);
-                        setCompactKm(Number.isFinite(val) && val > 0 ? val : 0.1);
-                      }}
+                      value={compactKmStr}
+                      onChange={(e) => setCompactKmStr(e.target.value)}
+                      onBlur={commitCompactKm}
                       className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-sm tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
                     />
                   </label>
@@ -519,6 +585,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                       onUpdateStep={updateStep}
                       onRemoveBlock={removeBlock}
                       onPaceDraftChange={handlePaceDraftChange}
+                      onStepDraftChange={handleStepDraftChange}
                     />
                   ) : (
                     <div
@@ -586,6 +653,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                             onUpdateStep={updateStep}
                             onRemoveBlock={removeBlock}
                             onPaceDraftChange={handlePaceDraftChange}
+                            onStepDraftChange={handleStepDraftChange}
                           />
                         ))}
                       </div>
@@ -629,16 +697,40 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
           <button
             type="button"
             onClick={() => {
+              let finalBlocks: WorkoutBlock[];
+              if (builderOpen) {
+                const mergedDrafts: Record<string, StepNumericDrafts> = { ...stepDrafts };
+                for (const [id, v] of Object.entries(paceMinDraft)) {
+                  mergedDrafts[id] = { ...(mergedDrafts[id] ?? {}), paceMin: v };
+                }
+                for (const [id, v] of Object.entries(paceMaxDraft)) {
+                  mergedDrafts[id] = { ...(mergedDrafts[id] ?? {}), paceMax: v };
+                }
+                finalBlocks = finalizeWorkoutBlocks(blocks, mergedDrafts);
+              } else {
+                const finalSec = normalizeTimeDurationSec(compactMinStr, compactSecStr, compactSec);
+                const finalKm = normalizeCompactKm(compactKmStr, compactKm);
+                finalBlocks = [
+                  {
+                    ...compactSingleBlock,
+                    durationValue:
+                      compactDurMode === 'time'
+                        ? finalSec
+                        : Math.max(100, Math.round(finalKm * 1000)),
+                  },
+                ];
+              }
+              const finalSummary = summarizeWorkout(finalBlocks, maxHr, restingHr);
               onSave({
                 date,
                 category,
                 title: title.trim() || DEFAULT_TITLE_BY_CATEGORY[category],
-                durationMin: summary.durationMin,
-                distanceKm: summary.distanceKm,
-                hrRange: summary.hrRange,
-                paceRange: summary.paceRange,
-                steps: summary.steps,
-                structuredSteps: activeBlocks,
+                durationMin: finalSummary.durationMin,
+                distanceKm: finalSummary.distanceKm,
+                hrRange: finalSummary.hrRange,
+                paceRange: finalSummary.paceRange,
+                steps: finalSummary.steps,
+                structuredSteps: finalBlocks,
               });
               onClose();
             }}

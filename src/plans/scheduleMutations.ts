@@ -3,9 +3,17 @@ import type { SessionKind } from './nike5k.ts';
 import { hrRange } from './hrZones.ts';
 import type { Zone } from './hrZones.ts';
 import { normalizeStructuredSteps } from './workoutTypes.ts';
-import { dayNum, fromDayNum, isValidIso, weekdayOf } from './scheduleDates.ts';
+import { addDays, dayNum, fromDayNum, getMondayIso, isValidIso, weekdayOf } from './scheduleDates.ts';
 import type { IsoDate } from './scheduleDates.ts';
-import { buildCustomSessionRecord, PRESET_BLUEPRINTS } from './scheduleTemplates.ts';
+import {
+  BEGINNER_80_20_TEMPLATE,
+  beginnerDayPrimaryTargets,
+  beginnerDayToKind,
+  beginnerDayToStepStrings,
+  beginnerStepsToWorkoutBlocks,
+  buildCustomSessionRecord,
+  PRESET_BLUEPRINTS,
+} from './scheduleTemplates.ts';
 import type {
   CustomSessionInput,
   Phase,
@@ -41,12 +49,16 @@ export interface ScheduleState {
   aiSummary?: string;
   /** Riwayat Sleep Score (1–100) per tanggal lokal YYYY-MM-DD. */
   sleepScores?: Record<IsoDate, number>;
+  /** Keputusan pengguna (diterima/ditolak) atas saran adaptasi mesin per id saran. */
+  adaptationDecisions?: Record<string, 'accepted' | 'rejected'>;
 }
+
+export type AdaptationDecisionStatus = 'pending' | 'accepted' | 'rejected';
 
 export const DEFAULT_SCHEDULE_STATE: ScheduleState = { days: [2, 4, 6, 0], shift: 0, overrides: {}, done: {} };
 export const SHIFT_LIMIT = 60;
 export const MIN_TRAINING_DAYS = 3;
-export const DEFAULT_SLEEP_SCORE = 78;
+export const DEFAULT_SLEEP_SCORE: number | null = null;
 
 const AI_KINDS: readonly SessionKind[] = ['recovery', 'long', 'speed'];
 const CUSTOM_KINDS: readonly SessionKind[] = ['recovery', 'long', 'speed', 'race'];
@@ -174,6 +186,15 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
     }
   }
 
+  const adaptationDecisions: Record<string, 'accepted' | 'rejected'> = {};
+  if (typeof r.adaptationDecisions === 'object' && r.adaptationDecisions !== null) {
+    for (const [k, v] of Object.entries(r.adaptationDecisions)) {
+      if (k.trim() && (v === 'accepted' || v === 'rejected')) {
+        adaptationDecisions[k.trim()] = v;
+      }
+    }
+  }
+
   const out: ScheduleState = { days: days.length ? days : [...DEFAULT_SCHEDULE_STATE.days], shift, overrides, done };
   if (customSessions.length > 0) out.customSessions = customSessions;
   if (programTitle) out.programTitle = programTitle;
@@ -184,6 +205,7 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
   if (aiSessions.length > 0) out.aiSessions = aiSessions;
   if (aiSummary) out.aiSummary = aiSummary;
   if (Object.keys(sleepScores).length > 0) out.sleepScores = sleepScores;
+  if (Object.keys(adaptationDecisions).length > 0) out.adaptationDecisions = adaptationDecisions;
   return out;
 }
 
@@ -204,6 +226,7 @@ export function resetSchedule(state: ScheduleState): ScheduleState {
     clearedByUser: _clearedByUser,
     customOnly: _customOnly,
     deletedIds: _deletedIds,
+    adaptationDecisions: _adaptationDecisions,
     ...rest
   } = state;
   return { ...rest, shift: 0, overrides: {} };
@@ -229,18 +252,55 @@ export function toggleDone(state: ScheduleState, id: string): ScheduleState {
 }
 
 export function clampSleepScore(score: number): number {
-  if (!Number.isFinite(score)) return DEFAULT_SLEEP_SCORE;
+  if (!Number.isFinite(score)) return 1;
   return Math.max(1, Math.min(100, Math.round(score)));
 }
 
-export function setSleepScore(state: ScheduleState, dateIso: IsoDate, score: number): ScheduleState {
+export function setSleepScore(state: ScheduleState, dateIso: IsoDate, score: number | null): ScheduleState {
   if (!isValidIso(dateIso)) return state;
+  if (score == null || !Number.isFinite(score)) {
+    if (!state.sleepScores || !(dateIso in state.sleepScores)) return state;
+    const nextScores = { ...state.sleepScores };
+    delete nextScores[dateIso];
+    const { sleepScores: _old, ...rest } = state;
+    return {
+      ...rest,
+      initialized: true,
+      ...(Object.keys(nextScores).length > 0 ? { sleepScores: nextScores } : {}),
+    };
+  }
   return {
     ...state,
     initialized: true,
     sleepScores: {
       ...(state.sleepScores ?? {}),
       [dateIso]: clampSleepScore(score),
+    },
+  };
+}
+
+export function acceptAdaptationSuggestion(state: ScheduleState, suggestionId: string): ScheduleState {
+  const key = suggestionId.trim();
+  if (!key) return state;
+  return {
+    ...state,
+    initialized: true,
+    adaptationDecisions: {
+      ...(state.adaptationDecisions ?? {}),
+      [key]: 'accepted',
+    },
+  };
+}
+
+export function rejectAdaptationSuggestion(state: ScheduleState, suggestionId: string): ScheduleState {
+  const key = suggestionId.trim();
+  if (!key) return state;
+  return {
+    ...state,
+    initialized: true,
+    adaptationDecisions: {
+      ...(state.adaptationDecisions ?? {}),
+      [key]: 'rejected',
     },
   };
 }
@@ -544,7 +604,14 @@ export function applyPresetTemplate(
   templateId: PresetTemplateId,
   opts: PresetTemplateOptions,
 ): ScheduleState {
-  const { customSessions: _cs, aiSessions: _ai, aiSummary: _as, ...rest } = state;
+  const {
+    customSessions: _cs,
+    aiSessions: _ai,
+    aiSummary: _as,
+    clearedByUser: _cleared,
+    deletedIds: _deleted,
+    ...rest
+  } = state;
   const overrides: Record<string, IsoDate> = {};
   for (const [k, v] of Object.entries(rest.overrides)) {
     if (!k.startsWith('custom-') && !k.startsWith('tpl-') && !k.startsWith('ai-')) overrides[k] = v;
@@ -559,9 +626,68 @@ export function applyPresetTemplate(
     };
   }
 
-  const days = (opts.trainingDays && opts.trainingDays.length > 0 ? opts.trainingDays : state.days).slice().sort((a, b) => a - b);
   const raceLimit = opts.raceIso && isValidIso(opts.raceIso) ? dayNum(opts.raceIso) : null;
   const startDay = dayNum(opts.todayIso);
+
+  if (templateId === 'beginner8020') {
+    const activeDays = [0, 1, 2, 3, 4, 5, 6]
+      .filter((d) => !BEGINNER_80_20_TEMPLATE.restDays.includes(d))
+      .sort((a, b) => a - b);
+    const week0Monday = getMondayIso(opts.todayIso);
+    const customSessions: PlanSession[] = [];
+
+    for (const week of BEGINNER_80_20_TEMPLATE.weeks) {
+      const weekMonday = addDays(week0Monday, (week.weekNumber - 1) * 7);
+      for (const day of week.days) {
+        if (day.isRestDay) continue;
+        const offsetFromMonday = (day.dayOfWeek + 6) % 7;
+        const date = addDays(weekMonday, offsetFromMonday);
+        const dateDn = dayNum(date);
+        if (dateDn < startDay) continue;
+        if (raceLimit != null && dateDn >= raceLimit) continue;
+
+        const kind = beginnerDayToKind(day);
+        const targets = beginnerDayPrimaryTargets(day);
+        const id = `tpl-beginner8020-w${week.weekNumber}-d${day.dayOfWeek}-${date}`;
+        customSessions.push(
+          buildCustomSessionRecord(
+            {
+              id,
+              weekNo: week.weekNumber,
+              date,
+              kind,
+              name: day.title,
+              distanceKm: day.estimatedDistanceKm,
+              durationMin: day.totalDurationMin,
+              zone: kind === 'speed' ? 'interval' : 'easy',
+              hr: targets.hr,
+              pace: targets.pace,
+              steps: beginnerDayToStepStrings(day),
+              structuredSteps: beginnerStepsToWorkoutBlocks(
+                day,
+                `b80-w${week.weekNumber}-d${day.dayOfWeek}`,
+              ),
+              note: day.notes,
+            },
+            id,
+          ),
+        );
+      }
+    }
+
+    customSessions.sort((a, b) => dayNum(a.date) - dayNum(b.date));
+    return {
+      ...rest,
+      days: activeDays,
+      overrides,
+      initialized: true,
+      programTitle: BEGINNER_80_20_TEMPLATE.name,
+      customOnly: true,
+      customSessions,
+    };
+  }
+
+  const days = (opts.trainingDays && opts.trainingDays.length > 0 ? opts.trainingDays : state.days).slice().sort((a, b) => a - b);
 
   const slots: IsoDate[] = [];
   for (let offset = 0; offset < 14 && slots.length < 8; offset++) {

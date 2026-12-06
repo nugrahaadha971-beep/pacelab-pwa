@@ -21,6 +21,8 @@ export const ALL_LOCAL_KEYS: readonly string[] = [
   GEMINI_API_KEY_STORAGE_KEY,
   GEMINI_MODEL_STORAGE_KEY,
   AI_COACH_CACHE_STORAGE_KEY,
+  'laju_custom_programs_v1',
+  'laju_active_custom_program_v1',
 ];
 
 /** Pemetaan kunci lama PACELAB ke kunci baru LAJU untuk migrasi otomatis tanpa kehilangan data. */

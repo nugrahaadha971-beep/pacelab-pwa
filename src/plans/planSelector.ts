@@ -1,11 +1,30 @@
 // Mesin pemilih kurikulum terbaik. Murni (tanpa UI) agar bisa diuji dengan node:test.
 import { cardiacDrift, DAY_MS } from '../analytics/workload.ts';
 import type { UserProfile, Workout } from '../analytics/types.ts';
-import type { CurriculumId } from './schedule.ts';
+import { BEGINNER_80_20_TEMPLATE, type CurriculumId } from './scheduleTemplates.ts';
+import {
+  ADVANCED_80_20,
+  BEGINNER_80_20,
+  INTERMEDIATE_80_20,
+  PRESET_8020_TIERS,
+} from './preset8020Templates.ts';
 
 export type PlanMode = 'auto' | CurriculumId;
-export const PLAN_MODES: readonly PlanMode[] = ['auto', 'progressive5k', 'nike5k', 'maf'];
-export const PLAN_LABEL: Record<CurriculumId, string> = { progressive5k: 'Progresif 5K (Lari-Jalan + HR-First)', nike5k: 'Nike 5K (Kontinu Berbasis Pace)', maf: 'MAF (Maffetone): Fondasi Aerobik', custom: 'Program Latihan Kustom' };
+export const PLAN_MODES: readonly PlanMode[] = ['auto', 'progressive5k', 'nike5k', 'maf', 'beginner8020'];
+export const PLAN_LABEL: Record<CurriculumId, string> = {
+  progressive5k: 'Progresif 5K (Lari-Jalan + HR-First)',
+  nike5k: 'Nike 5K (Kontinu Berbasis Pace)',
+  maf: 'MAF (Maffetone): Fondasi Aerobik',
+  beginner8020: BEGINNER_80_20_TEMPLATE.name,
+  custom: 'Program Latihan Kustom',
+};
+export const AVAILABLE_PROGRAM_TEMPLATES = {
+  beginner8020: BEGINNER_80_20_TEMPLATE,
+  beginner_80_20: BEGINNER_80_20,
+  intermediate_80_20: INTERMEDIATE_80_20,
+  advanced_80_20: ADVANCED_80_20,
+} as const;
+export { PRESET_8020_TIERS };
 
 export const SLOW_5K_SEC = 2400; // ≥ 40:00 → Progresif
 export const MIN_WEEKLY_FREQ = 3; // < 3 sesi/minggu → Progresif
@@ -89,3 +108,15 @@ export function selectBestPlan(
 
 /** Mode "auto" mengikuti rekomendasi; mode manual menang. */
 export const resolvePlan = (mode: PlanMode, sel: PlanSelection): CurriculumId => (mode === 'auto' ? sel.plan : mode);
+
+/** Rekomendasikan tier preset 80:20 berdasarkan volume 28 hari terakhir & proyeksi 5K. */
+export function recommend8020PresetId(
+  workouts: Workout[],
+  now = Date.now(),
+): 'beginner_80_20' | 'intermediate_80_20' | 'advanced_80_20' {
+  const recent = workouts.filter((w) => w.date <= now && now - w.date <= FREQ_WINDOW_DAYS * DAY_MS);
+  const weeklyKm = recent.reduce((s, w) => s + w.distanceKm, 0) / 4;
+  if (weeklyKm >= 34 && recent.length >= 14) return 'advanced_80_20';
+  if (weeklyKm >= 20 && recent.length >= 10) return 'intermediate_80_20';
+  return 'beginner_80_20';
+}

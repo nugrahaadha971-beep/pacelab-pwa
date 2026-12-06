@@ -1,11 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  applyAdaptation, BADGE, evaluateAdaptation, gatherAdaptiveInput, pbOutlook, weekPace,
+  ACWR_HIGH,
+  ACWR_LOW,
+  DRIFT_LIMIT_PCT,
+  applyAcceptedSuggestions,
+  applyAdaptation,
+  BADGE,
+  buildAdaptiveSuggestions,
+  calibrateFrom3k,
+  evaluateAdaptation,
+  evaluateReadiness,
+  gatherAdaptiveInput,
+  intervalPaceRange,
+  pbOutlook,
+  resolveZone2Bounds,
+  TEST3K_FACTOR,
+  weekPace,
 } from './adaptiveEngine.ts';
 import type { AdaptiveDecision, AdaptiveInput } from './adaptiveEngine.ts';
+import {
+  ACWR_SWEET_SPOT_MAX,
+  ACWR_SWEET_SPOT_MIN,
+  DRIFT_GOOD_MAX_PCT,
+} from '../analytics/thresholds.ts';
 import { buildPlan, flattenPlan } from './schedule.ts';
-import { calibrateFrom3k, intervalPaceRange, TEST3K_FACTOR } from './adaptiveEngine.ts';
 import type { PlanSession } from './schedule.ts';
 import { targetForAdjusted, targetFor } from './pace.ts';
 import { DAY_MS } from '../analytics/workload.ts';
@@ -235,4 +254,76 @@ test('pace interval = pace 3K − 10–20 dtk/km (400 m lebih dekat 20)', () => 
   assert.deepEqual(intervalPaceRange(510, 0.6), [495, 500]);
   assert.deepEqual(intervalPaceRange(510, 0.8), [495, 500]);
   assert.deepEqual(intervalPaceRange(510, undefined), [495, 500]);
+});
+
+test('paritas ambang terpusat, batas HR Z2 relatif pengguna, dan aturan kesiapan terpadu', () => {
+  assert.equal(ACWR_HIGH, ACWR_SWEET_SPOT_MAX);
+  assert.equal(ACWR_LOW, ACWR_SWEET_SPOT_MIN);
+  assert.equal(DRIFT_LIMIT_PCT, DRIFT_GOOD_MAX_PCT);
+
+  // Profil HR max 180, rest 55 (Karvonen) -> Z2 upper bukan angka statis 135 bpm
+  const bounds = resolveZone2Bounds({ maxHr: 180, restingHr: 55, hrMethod: 'hrr' });
+  assert.ok(bounds && bounds.z2UpperLimit > 135);
+
+  // Sleep Score null tidak boleh dianggap prima
+  const unknownReady = evaluateReadiness({
+    acwrRatio: 1.0,
+    sleepScore: null,
+    lastDriftPct: 2.0,
+    hrProfile: { maxHr: 180, restingHr: 55, hrMethod: 'hrr' },
+  });
+  assert.equal(unknownReady.sleepStatus, 'unknown');
+  assert.notEqual(unknownReady.level, 'prima');
+  assert.equal(unknownReady.zone2MaxBpm, bounds!.z2UpperLimit);
+
+  // Jika HR sesi mudah melebihi batas Z2 relatif pengguna -> waspada
+  const hrHigh = evaluateReadiness({
+    acwrRatio: 1.0,
+    sleepScore: 85,
+    lastDriftPct: 2.0,
+    lastEasyAvgHr: bounds!.z2UpperLimit + 4,
+    hrProfile: { maxHr: 180, restingHr: 55, hrMethod: 'hrr' },
+  });
+  assert.equal(hrHigh.easyHrExceeded, true);
+  assert.equal(hrHigh.level, 'waspada');
+});
+
+test('buildAdaptiveSuggestions & applyAcceptedSuggestions: tidak memangkas sesi sebelum disetujui pengguna', () => {
+  const baseSessions = list();
+  const pendingSuggestions = buildAdaptiveSuggestions({
+    sessions: baseSessions,
+    decision: { ...none, highLoad: true },
+    todayIso: TODAY,
+    done: new Set(),
+    hrProfile: { maxHr: 185, restingHr: 55, hrMethod: 'hrr' },
+  });
+  assert.equal(pendingSuggestions.length, 1);
+  assert.equal(pendingSuggestions[0].status, 'pending');
+
+  // Sebelum disetujui, speed1 tetap utuh
+  const beforeAccept = applyAcceptedSuggestions(baseSessions, pendingSuggestions);
+  assert.equal(beforeAccept.find((s) => s.id === 'speed1')?.kind, 'speed');
+
+  // Jika ditolak, speed1 tetap utuh
+  const rejectedSuggestions = buildAdaptiveSuggestions({
+    sessions: baseSessions,
+    decision: { ...none, highLoad: true },
+    todayIso: TODAY,
+    done: new Set(),
+    decisions: { [pendingSuggestions[0].id]: 'rejected' },
+  });
+  assert.equal(rejectedSuggestions[0].status, 'rejected');
+  assert.equal(applyAcceptedSuggestions(baseSessions, rejectedSuggestions).find((s) => s.id === 'speed1')?.kind, 'speed');
+
+  // Setelah disetujui, barulah sesi diterapkan
+  const acceptedSuggestions = buildAdaptiveSuggestions({
+    sessions: baseSessions,
+    decision: { ...none, highLoad: true },
+    todayIso: TODAY,
+    done: new Set(),
+    decisions: { [pendingSuggestions[0].id]: 'accepted' },
+  });
+  assert.equal(acceptedSuggestions[0].status, 'accepted');
+  const afterAccept = applyAcceptedSuggestions(baseSessions, acceptedSuggestions);
+  assert.equal(afterAccept.find((s) => s.id === 'speed1')?.kind, 'recovery');
 });

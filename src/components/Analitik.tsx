@@ -14,7 +14,13 @@ import {
   YAxis,
 } from 'recharts';
 import type { UserProfile, Workout } from '../analytics/types';
-import { acwr, acwrHistoryDays, DAY_MS, efficiencyFactor, tanakaMaxHr, type AcwrStatus } from '../analytics/workload';
+import {
+  ACWR_SWEET_SPOT_MAX,
+  ACWR_SWEET_SPOT_MIN,
+  EF_DECLINE_PCT,
+  EF_IMPROVEMENT_PCT,
+} from '../analytics/thresholds';
+import { acwr, acwrHistoryDays, DAY_MS, tanakaMaxHr, type AcwrStatus } from '../analytics/workload';
 import { compareProgress } from '../analytics/progressSummary';
 import { resolveMaxHr } from '../plans/hrZones';
 import { fmtPace } from '../plans/pace';
@@ -36,7 +42,11 @@ const dec = (x: number, digits = 1) => x.toFixed(digits).replace('.', ',');
 const ACWR_PILL: Record<AcwrStatus, { tone: Exclude<Tone, 'neutral'>; label: string; note: string }> = {
   unknown: { tone: 'info', label: 'Belum Ada', note: 'Catat beberapa sesi lari untuk melihat rasio beban.' },
   undertraining: { tone: 'info', label: 'Ringan', note: 'Beban ringan; tambah durasi lari santai bertahap.' },
-  sweet_spot: { tone: 'good', label: 'Optimal', note: 'Beban seimbang (0,8–1,3), adaptasi berjalan aman.' },
+  sweet_spot: {
+    tone: 'good',
+    label: 'Optimal',
+    note: `Beban seimbang (${dec(ACWR_SWEET_SPOT_MIN)}–${dec(ACWR_SWEET_SPOT_MAX)}), adaptasi berjalan aman.`,
+  },
   high_fatigue: { tone: 'bad', label: 'Tinggi', note: 'Risiko kelelahan meningkat; kurangi intensitas.' },
 };
 
@@ -92,11 +102,9 @@ export default function Analitik({
   const acwrMeta = ACWR_PILL[gauge.status];
 
   const inRange = workouts.filter((w) => w.date <= now && now - w.date <= days * DAY_MS);
-  const efData = inRange
-    .filter((w) => w.workoutType === 'easy' || w.workoutType === 'long_run')
-    .sort((a, b) => a.date - b.date)
-    .map((w) => ({ d: short(w.date), ef: w.efficiencyFactor ?? efficiencyFactor(w) }))
-    .filter((d) => d.ef != null);
+  const efData = progress.series
+    .filter((p) => p.ef != null)
+    .map((p) => ({ d: short(p.date), ef: p.ef }));
 
   const paceData = progress.series
     .filter((p) => p.easyPaceSec != null)
@@ -109,15 +117,19 @@ export default function Analitik({
 
   const efDelta = progress.efDeltaPct;
   const paceDelta = progress.easyPaceDeltaSec;
+  const efSampleNote =
+    progress.efComparableTotal > 0
+      ? ` (${progress.efComparableTotal} sesi GAP-setara)`
+      : '';
   const trendNote =
     trendKind === 'ef'
       ? efData.length === 0
         ? 'Perlu sesi santai dengan data HR.'
-        : efDelta != null && efDelta >= 2
-          ? `EF meningkat +${dec(efDelta)}% dibanding ${days} hari lalu.`
-          : efDelta != null && efDelta <= -3
-            ? `EF turun ${dec(Math.abs(efDelta))}%; perhatikan pemulihan.`
-            : 'Efisiensi aerobik stabil.'
+        : efDelta != null && efDelta >= EF_IMPROVEMENT_PCT
+          ? `EF meningkat +${dec(efDelta)}% dibanding ${days} hari lalu${efSampleNote}.`
+          : efDelta != null && efDelta < EF_DECLINE_PCT
+            ? `EF turun ${dec(Math.abs(efDelta))}%; perhatikan pemulihan${efSampleNote}.`
+            : `Efisiensi aerobik stabil${efSampleNote}.`
       : paceData.length === 0
         ? 'Perlu sesi Easy / Long Run untuk melihat tren pace.'
         : paceDelta != null && paceDelta <= -3

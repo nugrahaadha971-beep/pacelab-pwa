@@ -472,7 +472,7 @@ test('buildProgramEvaluationPrompt, parseProgramEvaluationResponse, dan evaluate
     fetchImpl: okFetch,
   });
   assert.deepEqual(capturedConfig, { responseMimeType: 'application/json', temperature: 0.3 });
-  assert.equal(evalRes.complianceScore, 84);
+  assert.equal(evalRes.complianceScore, 50); // 1 selesai dari 2 sesi terhitung, tidak ditimpa angka 84 dari AI
   assert.equal(evalRes.nextAdjustments.length, 1);
 
   assert.throws(
@@ -581,6 +581,10 @@ test('getSleepReadiness mengklasifikasikan Prima (80-100), Cukup (60-79), dan Pe
   assert.equal(getSleepReadiness(78).label, 'Cukup');
   assert.equal(getSleepReadiness(54).status, 'pemulihan');
   assert.equal(getSleepReadiness(54).label, 'Pemulihan');
+  assert.equal(getSleepReadiness(null).status, 'unknown');
+  assert.equal(getSleepReadiness(null).label, 'Belum diisi');
+  assert.equal(getSleepReadiness(null).score, null);
+  assert.equal(getSleepReadiness(undefined).status, 'unknown');
 });
 
 test('generateDailyAiWorkout: fallback offline/tanpa API key patuh Sleep Score & Karvonen HRR', async () => {
@@ -631,6 +635,14 @@ test('generateDailyAiWorkout: fallback offline/tanpa API key patuh Sleep Score &
     { apiKey: '', isOnline: false },
   );
   assert.equal(highSleepWeekend.session.kind, 'long');
+
+  // Sleep Score null ("Belum diisi") tidak boleh dianggap Prima -> memilih Easy Run aman
+  const nullSleep = await generateDailyAiWorkout(
+    { ...common, dateIso: '2026-11-24', sleepScore: null },
+    { apiKey: '', isOnline: false },
+  );
+  assert.equal(nullSleep.source, 'fallback');
+  assert.equal(nullSleep.session.kind, 'recovery');
 });
 
 test('generateDailyAiWorkout & generateWeeklyAiSchedule: memakai Gemini saat online + guardrail Sleep Score < 60', async () => {

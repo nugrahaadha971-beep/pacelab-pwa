@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { Workout } from './types.ts';
-import { compareProgress, summarizeWindow } from './progressSummary.ts';
+import {
+  compareProgress,
+  computeProgramCompliancePct,
+  evaluateCycleProgression,
+  summarizeWindow,
+} from './progressSummary.ts';
 import { DAY_MS } from './workload.ts';
 
 const NOW = Date.UTC(2026, 10, 17, 12, 0, 0);
@@ -156,4 +161,88 @@ test('summarizeWindow: pace tercepat mengabaikan pace tidak valid (0); frekuensi
   assert.equal(p.sessions, 4);
   assert.equal(p.sessionsPerWeek, 2);
   assert.equal(p.longestKm, 5);
+});
+
+test('EF hanya membandingkan sesi easy/long_run dengan profil elevasi setara (mengecualikan outlier gunung > 15 m/km)', () => {
+  const ws: Workout[] = [
+    makeWorkout({ date: NOW - 4 * DAY_MS, distanceKm: 5, durationSec: 3000, avgHr: 140, elevationGain: 10 }), // 2 m/km
+    makeWorkout({ date: NOW - 3 * DAY_MS, distanceKm: 5, durationSec: 3000, avgHr: 140, elevationGain: 15 }), // 3 m/km
+    makeWorkout({ date: NOW - 2 * DAY_MS, distanceKm: 5, durationSec: 4500, avgHr: 165, elevationGain: 250 }), // 50 m/km outlier menanjak tajam
+  ];
+  const res = compareProgress(ws, NOW, 7);
+  assert.equal(res.efComparableCurrent, 2);
+  assert.equal(res.efExcludedOutliers, 1);
+  // avgEf harus mencerminkan 2 sesi datar (EF = (5000/50)/140 ≈ 0.714), tidak tertarik turun oleh sesi menanjak tajam
+  assert.ok(res.current.avgEf != null && Math.abs(res.current.avgEf - 100 / 140) < 0.01);
+});
+
+test('evaluateCycleProgression: Deload (-15%), Konsolidasi, dan Naik Level (tepat 1 variabel)', () => {
+  assert.equal(
+    computeProgramCompliancePct([
+      { status: 'done' },
+      { status: 'done' },
+      { status: 'done' },
+      { status: 'missed' },
+      { status: 'upcoming' },
+    ]),
+    75,
+  );
+  assert.equal(computeProgramCompliancePct([{ status: 'upcoming' }]), null);
+
+  // 1. ACWR > 1.30 memicu Deload -15% meskipun compliance 100% dan EF naik
+  const deload = evaluateCycleProgression({
+    compliancePct: 100,
+    acwrRatio: 1.35,
+    efDeltaPct: 4.5,
+    efComparableCount: 4,
+  });
+  assert.equal(deload.status, 'deload');
+  assert.equal(deload.deloadVolumeCutPct, 15);
+  assert.equal(deload.volumeChangePct, -15);
+  assert.equal(deload.paceDeltaSecPerKm, null);
+
+  // 2a. Compliance < 75% memicu Konsolidasi
+  const lowComp = evaluateCycleProgression({
+    compliancePct: 70,
+    acwrRatio: 1.05,
+    efDeltaPct: 2.0,
+    efComparableCount: 4,
+  });
+  assert.equal(lowComp.status, 'consolidate');
+  assert.equal(lowComp.volumeChangePct, 0);
+
+  // 2b. EF menurun < -2% memicu Konsolidasi meski compliance >= 75%
+  const efDrop = evaluateCycleProgression({
+    compliancePct: 90,
+    acwrRatio: 1.05,
+    efDeltaPct: -2.5,
+    efComparableCount: 4,
+  });
+  assert.equal(efDrop.status, 'consolidate');
+
+  // 3a. Naik Level via Volume (+9%, pace tetap null)
+  const lvlVol = evaluateCycleProgression({
+    compliancePct: 80,
+    acwrRatio: 1.1,
+    efDeltaPct: 2.1,
+    efComparableCount: 4,
+    preferredLevelUpVariable: 'volume',
+  });
+  assert.equal(lvlVol.status, 'level_up');
+  assert.equal(lvlVol.levelUpVariable, 'volume');
+  assert.equal(lvlVol.volumeChangePct, 9);
+  assert.equal(lvlVol.paceDeltaSecPerKm, null);
+
+  // 3b. Naik Level via Pace (-8 dtk/km, volume tetap null)
+  const lvlPace = evaluateCycleProgression({
+    compliancePct: 80,
+    acwrRatio: 1.1,
+    efDeltaPct: 0.5,
+    efComparableCount: 4,
+    preferredLevelUpVariable: 'pace',
+  });
+  assert.equal(lvlPace.status, 'level_up');
+  assert.equal(lvlPace.levelUpVariable, 'pace');
+  assert.equal(lvlPace.volumeChangePct, null);
+  assert.equal(lvlPace.paceDeltaSecPerKm, -8);
 });

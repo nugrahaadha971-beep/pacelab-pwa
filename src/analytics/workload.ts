@@ -1,7 +1,12 @@
 import type { Workout, UserProfile, WorkoutDraft, LapSplit, Sex } from './types.ts';
+import {
+  ACWR_SWEET_SPOT_MAX,
+  ACWR_SWEET_SPOT_MIN,
+  EF_IMPROVEMENT_PCT as THRESHOLD_EF_IMPROVEMENT_PCT,
+} from './thresholds.ts';
 
 export const DAY_MS = 86_400_000;
-export const EF_IMPROVEMENT_PCT = 2;
+export const EF_IMPROVEMENT_PCT = THRESHOLD_EF_IMPROVEMENT_PCT;
 const AEROBIC: readonly string[] = ['easy', 'long_run'];
 const TRIMP_COEF = {
   male: { a: 0.64, b: 1.92 },
@@ -123,7 +128,8 @@ export function acwr(workouts: Workout[], p: HrProfile, now: number): Acwr {
   if (!Number.isFinite(ratio)) {
     return { acute, chronicWeekly, ratio: null, status: 'unknown' };
   }
-  const status: AcwrStatus = ratio < 0.8 ? 'undertraining' : ratio <= 1.3 ? 'sweet_spot' : 'high_fatigue';
+  const status: AcwrStatus =
+    ratio < ACWR_SWEET_SPOT_MIN ? 'undertraining' : ratio <= ACWR_SWEET_SPOT_MAX ? 'sweet_spot' : 'high_fatigue';
   return { acute, chronicWeekly, ratio, status };
 }
 

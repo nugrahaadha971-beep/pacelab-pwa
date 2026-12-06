@@ -1,3 +1,4 @@
+import { SLEEP_LOW_THRESHOLD } from './thresholds.ts';
 import type { UserProfile, Workout } from './types.ts';
 import type { IsoDate, PlanSession } from '../plans/schedule.ts';
 import type { SessionKind } from '../plans/nike5k.ts';
@@ -218,7 +219,7 @@ export function parseDailyAiWorkoutPayload(
   raw: string,
   input: {
     dateIso: IsoDate;
-    sleepScore: number;
+    sleepScore: number | null;
     profile: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'targetDistance' | 'targetRaceDate' | 'targetTimeSec'> & {
       hrMethod?: UserProfile['hrMethod'];
     };
@@ -256,8 +257,13 @@ export function parseDailyAiWorkoutPayload(
     id: `ai-${input.dateIso}-daily`,
   };
 
-  // Guardrail keras: Sleep Score < 60 tidak boleh menghasilkan sesi intensitas tinggi
-  if (input.sleepScore < 60 && session.kind === 'speed') {
+  // Guardrail keras: Sleep Score < SLEEP_LOW_THRESHOLD tidak boleh menghasilkan sesi intensitas tinggi
+  if (
+    input.sleepScore != null &&
+    Number.isFinite(input.sleepScore) &&
+    input.sleepScore < SLEEP_LOW_THRESHOLD &&
+    session.kind === 'speed'
+  ) {
     return fallbackBuilder();
   }
 
@@ -268,7 +274,10 @@ export function parseDailyAiWorkoutPayload(
   };
 }
 
-export function parseProgramEvaluationResponse(raw: string): ProgramEvaluationResult {
+export function parseProgramEvaluationResponse(
+  raw: string,
+  deterministicComplianceScore?: number | null,
+): ProgramEvaluationResult {
   let parsed: unknown;
   try {
     parsed = JSON.parse(stripJsonCodeFence(raw));
@@ -284,10 +293,15 @@ export function parseProgramEvaluationResponse(raw: string): ProgramEvaluationRe
   }
 
   const obj = parsed as Record<string, unknown>;
-  if (typeof obj.complianceScore !== 'number' || !Number.isFinite(obj.complianceScore)) {
-    throw new AiCoachError('invalid_json', 'Skor kepatuhan evaluasi program AI tidak valid.');
+  let complianceScore: number;
+  if (deterministicComplianceScore != null && Number.isFinite(deterministicComplianceScore)) {
+    complianceScore = Math.max(0, Math.min(100, Math.round(deterministicComplianceScore)));
+  } else {
+    if (typeof obj.complianceScore !== 'number' || !Number.isFinite(obj.complianceScore)) {
+      throw new AiCoachError('invalid_json', 'Skor kepatuhan evaluasi program AI tidak valid.');
+    }
+    complianceScore = Math.max(0, Math.min(100, Math.round(obj.complianceScore)));
   }
-  const complianceScore = Math.max(0, Math.min(100, Math.round(obj.complianceScore)));
 
   const summary = typeof obj.summary === 'string' ? cleanPointText(obj.summary) : '';
   if (!summary) {

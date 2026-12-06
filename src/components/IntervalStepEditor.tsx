@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   formatDuration,
@@ -11,7 +11,17 @@ import {
   type WorkoutBlock,
 } from '../plans/workoutTypes';
 import { PaceTargetInput } from './PaceTargetInput';
-import { KIND_STYLE, stepHeightRatio, stepWeight } from './workoutBuilderUtils';
+import {
+  CUSTOM_HR_MAX_BPM,
+  CUSTOM_HR_MIN_BPM,
+  KIND_STYLE,
+  normalizeCustomHrRange,
+  normalizeDistanceMeters,
+  normalizeTimeDurationSec,
+  stepHeightRatio,
+  stepWeight,
+  type StepNumericDrafts,
+} from './workoutBuilderUtils';
 
 export function WorkoutProfileBar({ blocks }: { blocks: WorkoutBlock[] }) {
   const flatBars = blocks.flatMap((b) =>
@@ -141,7 +151,8 @@ interface IntervalStepCardProps {
   onToggleEdit: (stepId: string) => void;
   onUpdateStep: (stepId: string, patch: Partial<SingleStep>) => void;
   onRemoveBlock: (stepId: string) => void;
-  onPaceDraftChange: (stepId: string, bound: 'min' | 'max', value: string) => void;
+  onPaceDraftChange: (stepId: string, bound: 'min' | 'max', value: string | undefined) => void;
+  onStepDraftChange?: (stepId: string, field: keyof StepNumericDrafts, value: string | undefined) => void;
 }
 
 export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
@@ -156,8 +167,54 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
   onUpdateStep,
   onRemoveBlock,
   onPaceDraftChange,
+  onStepDraftChange,
 }) => {
   const style = KIND_STYLE[step.kind];
+
+  const [hrMinStr, setHrMinStr] = useState(() => String(step.hrRange?.[0] ?? 165));
+  const [hrMaxStr, setHrMaxStr] = useState(() => String(step.hrRange?.[1] ?? 185));
+  const [minStr, setMinStr] = useState(() => String(Math.floor((step.durationValue ?? 300) / 60)));
+  const [secStr, setSecStr] = useState(() => String((step.durationValue ?? 300) % 60));
+  const [distStr, setDistStr] = useState(() => String(step.durationValue ?? 1000));
+
+  useEffect(() => {
+    setHrMinStr(String(step.hrRange?.[0] ?? 165));
+    setHrMaxStr(String(step.hrRange?.[1] ?? 185));
+    const secVal = step.durationValue ?? 300;
+    setMinStr(String(Math.floor(secVal / 60)));
+    setSecStr(String(secVal % 60));
+    setDistStr(String(step.durationValue ?? 1000));
+  }, [isEditing, step.id, step.targetType, step.durationType]);
+
+  const commitHr = (edited: 'min' | 'max') => {
+    const [lo, hi] = normalizeCustomHrRange(
+      hrMinStr,
+      hrMaxStr,
+      step.hrRange ?? [165, 185],
+      edited,
+    );
+    setHrMinStr(String(lo));
+    setHrMaxStr(String(hi));
+    onStepDraftChange?.(step.id, 'hrMin', undefined);
+    onStepDraftChange?.(step.id, 'hrMax', undefined);
+    onUpdateStep(step.id, { hrRange: [lo, hi] });
+  };
+
+  const commitTime = () => {
+    const nextSec = normalizeTimeDurationSec(minStr, secStr, step.durationValue ?? 300);
+    setMinStr(String(Math.floor(nextSec / 60)));
+    setSecStr(String(nextSec % 60));
+    onStepDraftChange?.(step.id, 'min', undefined);
+    onStepDraftChange?.(step.id, 'sec', undefined);
+    onUpdateStep(step.id, { durationValue: nextSec });
+  };
+
+  const commitDist = () => {
+    const nextM = normalizeDistanceMeters(distStr, step.durationValue ?? 1000);
+    setDistStr(String(nextM));
+    onStepDraftChange?.(step.id, 'dist', undefined);
+    onUpdateStep(step.id, { durationValue: nextM });
+  };
 
   return (
     <div className="space-y-2 rounded-xl border border-white/10 bg-[#18181D] p-3">
@@ -238,16 +295,15 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                 <span className="text-zinc-400">Menit</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={0}
-                  value={Math.floor((step.durationValue ?? 0) / 60)}
+                  value={minStr}
                   onChange={(e) => {
-                    const raw = Number(e.target.value);
-                    const mins = Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : 0;
-                    const secs = (step.durationValue ?? 0) % 60;
-                    onUpdateStep(step.id, {
-                      durationValue: Math.max(5, mins * 60 + secs),
-                    });
+                    const raw = e.target.value;
+                    setMinStr(raw);
+                    onStepDraftChange?.(step.id, 'min', raw);
                   }}
+                  onBlur={commitTime}
                   className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
                 />
               </label>
@@ -255,19 +311,16 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                 <span className="text-zinc-400">Detik</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={0}
                   max={59}
-                  value={(step.durationValue ?? 0) % 60}
+                  value={secStr}
                   onChange={(e) => {
-                    const raw = Number(e.target.value);
-                    const secs = Number.isFinite(raw)
-                      ? Math.max(0, Math.min(59, Math.floor(raw)))
-                      : 0;
-                    const mins = Math.floor((step.durationValue ?? 0) / 60);
-                    onUpdateStep(step.id, {
-                      durationValue: Math.max(5, mins * 60 + secs),
-                    });
+                    const raw = e.target.value;
+                    setSecStr(raw);
+                    onStepDraftChange?.(step.id, 'sec', raw);
                   }}
+                  onBlur={commitTime}
                   className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
                 />
               </label>
@@ -279,12 +332,15 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
               <span className="text-zinc-400">Meter</span>
               <input
                 type="number"
+                inputMode="numeric"
                 min={1}
-                value={step.durationValue ?? 1000}
+                value={distStr}
                 onChange={(e) => {
-                  const val = Math.max(1, Number(e.target.value) || 1);
-                  onUpdateStep(step.id, { durationValue: val });
+                  const raw = e.target.value;
+                  setDistStr(raw);
+                  onStepDraftChange?.(step.id, 'dist', raw);
                 }}
+                onBlur={commitDist}
                 className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
               />
             </label>
@@ -345,14 +401,16 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                 <span className="text-[11px] text-zinc-400">HR Min (bpm)</span>
                 <input
                   type="number"
-                  min={60}
-                  max={230}
-                  value={step.hrRange?.[0] ?? 165}
+                  inputMode="numeric"
+                  min={CUSTOM_HR_MIN_BPM}
+                  max={CUSTOM_HR_MAX_BPM}
+                  value={hrMinStr}
                   onChange={(e) => {
-                    const lo = Math.max(60, Number(e.target.value) || 60);
-                    const hi = Math.max(lo, step.hrRange?.[1] ?? 185);
-                    onUpdateStep(step.id, { hrRange: [lo, hi] });
+                    const raw = e.target.value;
+                    setHrMinStr(raw);
+                    onStepDraftChange?.(step.id, 'hrMin', raw);
                   }}
+                  onBlur={() => commitHr('min')}
                   className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
                 />
               </label>
@@ -360,14 +418,16 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                 <span className="text-[11px] text-zinc-400">HR Maks (bpm)</span>
                 <input
                   type="number"
-                  min={60}
-                  max={230}
-                  value={step.hrRange?.[1] ?? 185}
+                  inputMode="numeric"
+                  min={CUSTOM_HR_MIN_BPM}
+                  max={CUSTOM_HR_MAX_BPM}
+                  value={hrMaxStr}
                   onChange={(e) => {
-                    const hi = Math.max(60, Number(e.target.value) || 185);
-                    const lo = Math.min(hi, step.hrRange?.[0] ?? 165);
-                    onUpdateStep(step.id, { hrRange: [lo, hi] });
+                    const raw = e.target.value;
+                    setHrMaxStr(raw);
+                    onStepDraftChange?.(step.id, 'hrMax', raw);
                   }}
+                  onBlur={() => commitHr('max')}
                   className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
                 />
               </label>

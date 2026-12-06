@@ -34,6 +34,7 @@ const PROGRAM_BADGE_LABEL: Record<CurriculumId, string> = {
   progressive5k: 'Progresif 5K',
   nike5k: 'Nike 5K',
   maf: 'MAF',
+  beginner8020: 'Pemula 80:20',
   custom: 'Program Saya',
 };
 import { fmtPace } from '../plans/pace';

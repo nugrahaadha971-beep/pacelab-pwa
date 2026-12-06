@@ -6,6 +6,8 @@ import {
   type DailyAiWorkoutResult,
   type ProgramEvaluationResult,
 } from './aiResponseParser.ts';
+import { SLEEP_LOW_THRESHOLD } from './thresholds.ts';
+import { computeProgramCompliancePct } from './progressSummary.ts';
 import {
   buildAiCoachPrompt,
   buildAiTrainingPlanPrompt,
@@ -594,10 +596,15 @@ export async function generateWeeklyAiSchedule(
 
   try {
     const res = await generateAiTrainingPlan(input, { ...opts, apiKey, isOnline: online });
-    if ((input.sleepScore ?? 78) < 60 && res.sessions[0]?.kind === 'speed') {
+    if (
+      input.sleepScore != null &&
+      Number.isFinite(input.sleepScore) &&
+      input.sleepScore < SLEEP_LOW_THRESHOLD &&
+      res.sessions[0]?.kind === 'speed'
+    ) {
       const dailyFallback = buildRuleBasedDailyWorkout({
         dateIso: res.sessions[0].date,
-        sleepScore: input.sleepScore ?? 55,
+        sleepScore: input.sleepScore,
         profile: input.profile,
         acwr: input.acwr,
         efTrend: input.efTrend,
@@ -622,10 +629,15 @@ export async function evaluateProgramResultsWithAi(
   ctx: ProgramEvaluationInput,
   opts: RequestAiCoachOptions = {},
 ): Promise<ProgramEvaluationResult> {
-  const prompt = buildProgramEvaluationPrompt(ctx);
+  const deterministicCompliance =
+    ctx.deterministicComplianceScore ?? computeProgramCompliancePct(ctx.plannedSessions);
+  const prompt = buildProgramEvaluationPrompt({
+    ...ctx,
+    deterministicComplianceScore: deterministicCompliance,
+  });
   const raw = await callGeminiText(prompt, opts, {
     responseMimeType: 'application/json',
     temperature: 0.3,
   });
-  return parseProgramEvaluationResponse(raw);
+  return parseProgramEvaluationResponse(raw, deterministicCompliance);
 }

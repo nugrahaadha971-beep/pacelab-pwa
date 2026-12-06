@@ -1,7 +1,13 @@
 import type { UserProfile, Workout } from '../analytics/types.ts';
 import { currentVdot, defaultWeeklyKmFor, distanceToKm, predictAll, predictForDistance, velocityFor, ZONE_FRACTION } from '../analytics/predictor.ts';
 import { DAY_MS, safeDivide } from '../analytics/workload.ts';
-import { applyAdaptation, evaluateAdaptation, gatherAdaptiveInput, weekPace } from '../plans/adaptiveEngine.ts';
+import {
+  applyAcceptedSuggestions,
+  buildAdaptiveSuggestions,
+  evaluateAdaptation,
+  gatherAdaptiveInput,
+  weekPace,
+} from '../plans/adaptiveEngine.ts';
 import { hrRange, resolveMaxHr } from '../plans/hrZones.ts';
 import { fmtKm, fmtPace, fmtRangeKm, nearestRow, paceSecPerKm } from '../plans/pace.ts';
 import {
@@ -60,8 +66,10 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
   const easyPace = paceSecPerKm('rec', row) ?? easyVdot;
 
   const maxHr = resolveMaxHr(profile, workouts);
+  const hrProfile = { maxHr, restingHr: profile.restingHr, hrMethod: profile.hrMethod };
   const maxWeeklyKm = profile.weeklyTargetKm ?? defaultWeeklyKmFor(target, profile.customDistanceKm);
   const workoutDays = new Set(workouts.map((w) => isoFromLocal(w.date)));
+  const decision = evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);
 
   let s: PlanSession | undefined;
   let totalWeeks = 1;
@@ -82,8 +90,16 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
     totalWeeks = Math.max(1, plan.totalWeeks);
     const flat = flattenPlan(plan);
     const done = completedIds(flat, workoutDays, st, todayIso);
-    const decision = evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);
-    const sessions = applyAdaptation(flat, decision, todayIso, done, maxHr).sessions;
+    const suggestions = buildAdaptiveSuggestions({
+      sessions: flat,
+      decision,
+      todayIso,
+      done,
+      sleepScores: st.sleepScores,
+      hrProfile,
+      decisions: st.adaptationDecisions,
+    });
+    const sessions = applyAcceptedSuggestions(flat, suggestions);
     s = sessions
       .filter((x) => !done.has(x.id) && dayNum(x.date) >= dayNum(todayIso))
       .sort((a, b) => dayNum(a.date) - dayNum(b.date))[0];
@@ -92,7 +108,17 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
       .map((item) => ({ ...item, date: st.overrides[item.id] ?? item.date }))
       .sort((a, b) => dayNum(a.date) - dayNum(b.date));
     const done = completedIds(standalone, workoutDays, st, todayIso);
-    s = standalone.find((x) => !done.has(x.id) && dayNum(x.date) >= dayNum(todayIso));
+    const suggestions = buildAdaptiveSuggestions({
+      sessions: standalone,
+      decision,
+      todayIso,
+      done,
+      sleepScores: st.sleepScores,
+      hrProfile,
+      decisions: st.adaptationDecisions,
+    });
+    const sessions = applyAcceptedSuggestions(standalone, suggestions);
+    s = sessions.find((x) => !done.has(x.id) && dayNum(x.date) >= dayNum(todayIso));
   }
 
   if (!s) return null;

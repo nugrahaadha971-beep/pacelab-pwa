@@ -260,42 +260,43 @@ describe('activityInsights & Tahap 2', () => {
     assert.ok(ins.pacing.diffPct != null && ins.pacing.diffPct >= 3);
   });
 
-  it('10. Drift HR: insufficient bila data HR kerja kurang dari 10 menit', () => {
-    const act = buildLinearRun([{ count: 40, dtSec: 5, speedMs: 3.0, hr: 150 }]); // 200 dtk
+  it('10. Drift HR: insufficient bila data HR kerja kurang dari 20 menit', () => {
+    const act = buildLinearRun([{ count: 180, dtSec: 5, speedMs: 3.0, hr: 150 }]); // 900 dtk (15 menit)
     const ins = buildActivityInsights(act);
     assert.equal(ins.hrDrift.status, 'insufficient');
+    assert.equal(ins.hrDrift.reason, 'short_duration');
     assert.equal(ins.hrDrift.driftPct, null);
   });
 
-  it('11. Drift HR: good bila decoupling < 5% (termasuk EF membaik)', () => {
+  it('11. Drift HR: good bila decoupling < 5% (termasuk EF membaik) pada ≥ 20 menit kerja', () => {
     const act = buildLinearRun([
-      { count: 80, dtSec: 5, speedMs: 3.0, hr: 152 }, // 400s
-      { count: 80, dtSec: 5, speedMs: 3.05, hr: 149 }, // 400s
+      { count: 130, dtSec: 5, speedMs: 3.0, hr: 152 }, // 650s
+      { count: 130, dtSec: 5, speedMs: 3.05, hr: 149 }, // 650s (total 1300s)
     ]);
     const ins = buildActivityInsights(act);
     assert.equal(ins.hrDrift.status, 'good');
     assert.ok(ins.hrDrift.driftPct != null && ins.hrDrift.driftPct < 5);
   });
 
-  it('12. Drift HR: moderate bila decoupling antara 5%–10%', () => {
+  it('12. Drift HR: moderate bila decoupling antara 5%–10% pada ≥ 20 menit kerja', () => {
     const act = buildLinearRun([
-      { count: 80, dtSec: 5, speedMs: 3.0, hr: 145 },
-      { count: 80, dtSec: 5, speedMs: 3.0, hr: 157 }, // EF turun ~7.6%
+      { count: 130, dtSec: 5, speedMs: 3.0, hr: 145 },
+      { count: 130, dtSec: 5, speedMs: 3.0, hr: 157 }, // EF turun ~7.6%
     ]);
     const ins = buildActivityInsights(act);
     assert.equal(ins.hrDrift.status, 'moderate');
     assert.ok(ins.hrDrift.driftPct != null && ins.hrDrift.driftPct >= 5 && ins.hrDrift.driftPct <= 10);
   });
 
-  it('13. Drift HR: high bila decoupling > 10%', () => {
+  it('13. Drift HR: high bila decoupling > 10% dengan kalimat penyebab netral', () => {
     const act = buildLinearRun([
-      { count: 80, dtSec: 5, speedMs: 3.0, hr: 140 },
-      { count: 80, dtSec: 5, speedMs: 3.0, hr: 165 }, // EF turun ~15%
+      { count: 130, dtSec: 5, speedMs: 3.0, hr: 140 },
+      { count: 130, dtSec: 5, speedMs: 3.0, hr: 165 }, // EF turun ~15%
     ]);
     const ins = buildActivityInsights(act);
     assert.equal(ins.hrDrift.status, 'high');
     assert.ok(ins.hrDrift.driftPct != null && ins.hrDrift.driftPct > 10);
-    assert.match(ins.summary, /Bisa karena kelelahan, panas, atau hidrasi\. Perhatikan konteks sesi\./i);
+    assert.match(ins.summary, /bisa dipengaruhi kelelahan, suhu, atau hidrasi/i);
     const driftBadge = ins.badges.find((b) => b.key === 'drift');
     assert.ok(driftBadge && /data kerja \d+ mnt/i.test(driftBadge.label));
   });
@@ -415,7 +416,8 @@ describe('activityInsights & Tahap 2', () => {
     assert.ok(draft.distanceKm > 3.5);
     assert.equal(insights.intervals.detected, true);
     assert.equal(insights.pacing.label, 'negative');
-    assert.equal(insights.hrDrift.status, 'good');
+    assert.equal(insights.hrDrift.status, 'insufficient');
+    assert.equal(insights.hrDrift.reason, 'high_intensity_interval');
   });
 
   it('23. Aktivitas minimal (2 titik) tetap menghasilkan insights bebas NaN/Infinity', () => {
@@ -471,5 +473,50 @@ describe('activityInsights & Tahap 2', () => {
     assert.notEqual(ins.hrDrift.status, 'high');
     assert.equal(ins.pacing.label, 'uncertain');
     assert.match(ins.summary, /Data mencampur lari dan jalan; drift tidak dapat dinilai andal\./i);
+  });
+
+  it('28. Run-walk terkontrol ≥ 20 menit kerja tetap menghitung Cardiac Drift', () => {
+    // 16× (80 dtk lari santai @ 2.1 m/s + 20 dtk jalan @ 1.2 m/s) = 1280 dtk kerja (> 20 mnt)
+    const specs: Parameters<typeof buildLinearRun>[0] = [];
+    for (let i = 0; i < 16; i++) {
+      specs.push({ count: 16, dtSec: 5, speedMs: 2.1, hr: i < 8 ? 138 : 140, cadSpm: 166 });
+      if (i < 15) specs.push({ count: 4, dtSec: 5, speedMs: 1.2, hr: 124, cadSpm: 112 });
+    }
+    const ins = buildActivityInsights(buildLinearRun(specs));
+    assert.equal(ins.intervals.detected, true);
+    assert.equal(ins.analysisBasis, 'work_only');
+    assert.equal(ins.hrDrift.status, 'good');
+    assert.ok(ins.hrDrift.workHrSec >= 1200);
+  });
+
+  it('29. Interval intensitas tinggi ≥ 20 menit kerja tetap melewati penilaian Cardiac Drift', () => {
+    // 22× (60 dtk kerja @ 3.8 m/s + 30 dtk istirahat @ 1.2 m/s) = 1320 dtk kerja (> 20 mnt)
+    const specs: Parameters<typeof buildLinearRun>[0] = [];
+    for (let i = 0; i < 22; i++) {
+      specs.push({ count: 12, dtSec: 5, speedMs: 3.8, hr: 170, cadSpm: 184 });
+      if (i < 21) specs.push({ count: 6, dtSec: 5, speedMs: 1.2, hr: 132, cadSpm: 114 });
+    }
+    const ins = buildActivityInsights(buildLinearRun(specs));
+    assert.equal(ins.intervals.detected, true);
+    assert.equal(ins.hrDrift.status, 'insufficient');
+    assert.equal(ins.hrDrift.reason, 'high_intensity_interval');
+  });
+
+  it('30. GPX kontinu ≥ 20 menit menghasilkan status drift good bila decoupling < 5%', () => {
+    const t0 = Date.UTC(2026, 10, 22, 6, 0, 0);
+    let t = t0;
+    let lat = -0.02;
+    const ptsXml: string[] = [];
+    for (let s = 0; s < 260; s++) {
+      t += 5000;
+      const speed = s < 130 ? 3.0 : 3.05;
+      lat += (speed * 5) / 111_000;
+      const hr = s < 130 ? 148 : 149;
+      ptsXml.push(`<trkpt lat="${lat.toFixed(6)}" lon="109.330000"><ele>10</ele><time>${new Date(t).toISOString()}</time><extensions><gpxtpx:TrackPointExtension><gpxtpx:hr>${hr}</gpxtpx:hr><gpxtpx:cad>86</gpxtpx:cad></gpxtpx:TrackPointExtension></extensions></trkpt>`);
+    }
+    const xml = `<gpx version="1.1"><trk><type>running</type><trkseg>${ptsXml.join('')}</trkseg></trk></gpx>`;
+    const { insights } = analyzeGpxImport(xml, 190);
+    assert.equal(insights.analysisBasis, 'all_moving');
+    assert.equal(insights.hrDrift.status, 'good');
   });
 });

@@ -7,6 +7,7 @@ import { addDays, dayNum, fromDayNum, remaining, weekdayOf } from './scheduleDat
 import type { IsoDate } from './scheduleDates.ts';
 import { buildCurriculumTemplate } from './scheduleTemplates.ts';
 import type { Draft, Phase, Plan, PlanOptions, PlanSession, PlanWeek } from './scheduleTemplates.ts';
+import type { WorkoutBlock } from './workoutTypes.ts';
 import type { ScheduleState } from './scheduleMutations.ts';
 
 export type { RepeatBlock, SingleStep, WorkoutBlock } from './workoutTypes.ts';
@@ -29,12 +30,24 @@ export {
   type Remaining,
 } from './scheduleDates.ts';
 export {
+  BEGINNER_80_20_TEMPLATE,
+  PROGRAM_TEMPLATES,
+  adaptBeginnerSessionBySleepScore,
+  beginnerDayToKind,
+  beginnerDayPrimaryTargets,
+  beginnerDayToStepStrings,
+  beginnerStepsToWorkoutBlocks,
   PRESET_BLUEPRINTS,
   zoneForKind,
   buildCustomSessionRecord,
   estimateSpeedMinutes,
   sessionLoad,
   buildCurriculumTemplate,
+  type IntensityBucket,
+  type WorkoutIntervalStep,
+  type DaySessionTemplate,
+  type WeekPlanTemplate,
+  type ProgramTemplate8020,
   type CurriculumId,
   type Phase,
   type Adjustment,
@@ -62,6 +75,8 @@ export {
   toggleDone,
   clampSleepScore,
   setSleepScore,
+  acceptAdaptationSuggestion,
+  rejectAdaptationSuggestion,
   upsertAiSessionForDate,
   swapSessions,
   addCustomSession,
@@ -73,6 +88,7 @@ export {
   clearAllSessions,
   setProgramTitle,
   applyPresetTemplate,
+  type AdaptationDecisionStatus,
   type ScheduleState,
 } from './scheduleMutations.ts';
 
@@ -143,7 +159,8 @@ export function assignWeek(drafts: Draft[], slotsAll: IsoDate[], ctx: AssignCtx)
     const ok = free.filter((d) => !adjacent(d, ctx.prevSpeed));
     const pool = ok.length ? ok : free;
     const weekend = pool.filter(isWeekend);
-    longDate = (weekend.length ? weekend : pool)[(weekend.length ? weekend : pool).length - 1];
+    const preferred = longDraft.fixedWeekday != null ? pool.find((d) => weekdayOf(d) === longDraft.fixedWeekday) : undefined;
+    longDate = preferred ?? (weekend.length ? weekend : pool)[(weekend.length ? weekend : pool).length - 1];
     take(longDate);
     out.push({ draft: longDraft, date: longDate });
   }
@@ -165,7 +182,11 @@ export function assignWeek(drafts: Draft[], slotsAll: IsoDate[], ctx: AssignCtx)
     }
     const hardOk = free.filter((x) => !adjacent(x, longDate) && !adjacent(x, ctx.prevLong));
     const soft = hardOk.filter((x) => !speedDates.some((p) => adjacent(x, p)));
-    const pick = (soft.length ? soft : hardOk)[0];
+    const fixed =
+      d.fixedWeekday != null
+        ? (soft.find((x) => weekdayOf(x) === d.fixedWeekday) ?? hardOk.find((x) => weekdayOf(x) === d.fixedWeekday))
+        : undefined;
+    const pick = fixed ?? (soft.length ? soft : hardOk)[0];
     if (pick) {
       take(pick);
       speedDates.push(pick);
@@ -193,7 +214,11 @@ export function assignWeek(drafts: Draft[], slotsAll: IsoDate[], ctx: AssignCtx)
         });
       }
     } else if (d.kind === 'recovery') {
-      if (free.length) out.push({ draft: d, date: free.shift() as IsoDate });
+      if (free.length) {
+        const fixedIdx = d.fixedWeekday != null ? free.findIndex((x) => weekdayOf(x) === d.fixedWeekday) : -1;
+        const dt = fixedIdx >= 0 ? free.splice(fixedIdx, 1)[0] : (free.shift() as IsoDate);
+        out.push({ draft: d, date: dt });
+      }
     }
   }
   return out.sort((a, b) => dayNum(a.date) - dayNum(b.date));
@@ -305,6 +330,10 @@ export function buildPlan(o: PlanOptions): Plan {
         test: x.test,
         repKm: x.repKm,
         fixedWeekday: x.fixedWeekday,
+        ...(x.structuredSteps ? { structuredSteps: x.structuredSteps } : {}),
+        ...(x.hr !== undefined ? { hr: x.hr } : {}),
+        ...(x.pace ? { pace: x.pace } : {}),
+        ...(x.note ? { note: x.note } : {}),
       }));
     }
 
@@ -314,8 +343,14 @@ export function buildPlan(o: PlanOptions): Plan {
     const phase: Phase = isCustomNeutral ? (isLast ? 'taper' : 'build') : isBase ? 'base' : isLast ? 'taper' : 'build';
 
     const sessions: PlanSession[] = placed.map(({ draft, date }) => {
+      const ext = draft as Draft & {
+        structuredSteps?: WorkoutBlock[];
+        hr?: [number, number] | null;
+        pace?: [number, number] | null;
+        note?: string;
+      };
       let { durationMin, distanceKm, name } = draft;
-      let note: string | undefined;
+      let note: string | undefined = ext.note;
       if (phase === 'taper' && tpl?.taperCut) {
         const f = 1 - TAPER_CUT;
         if (durationMin != null) durationMin = Math.round(durationMin * f);
@@ -330,6 +365,7 @@ export function buildPlan(o: PlanOptions): Plan {
         kind: draft.kind,
         name,
         steps: draft.steps,
+        ...(ext.structuredSteps ? { structuredSteps: ext.structuredSteps } : {}),
         date,
         baseDate: date,
         distanceKm,
@@ -337,7 +373,8 @@ export function buildPlan(o: PlanOptions): Plan {
         note,
         demoted: draft.demoted,
         zone: draft.zone,
-        hr: withHr(draft.zone),
+        hr: ext.hr !== undefined ? ext.hr : withHr(draft.zone),
+        ...(ext.pace ? { pace: ext.pace } : {}),
         test: draft.test,
         repKm: draft.repKm,
       };

@@ -99,10 +99,11 @@ function resolveZoneAndHr(
   maxHr: number | null,
   mafTarget: number | null,
 ): { zone: EvaluatedZone; range: [number, number] | null; isHrPrimary: boolean } {
+  const isHrCurriculum = ctx.curriculum === 'progressive5k' || ctx.curriculum === 'beginner8020';
   if (matchedPlan?.zone) {
     const z = matchedPlan.zone;
     const range = matchedPlan.hr ?? hrRange(z, maxHr, mafTarget);
-    return { zone: z, range, isHrPrimary: z === 'maf' || ctx.curriculum === 'progressive5k' };
+    return { zone: z, range, isHrPrimary: z === 'maf' || isHrCurriculum };
   }
 
   if (ctx.curriculum === 'maf') {
@@ -113,7 +114,7 @@ function resolveZoneAndHr(
   }
 
   if (workout.workoutType === 'easy' || workout.workoutType === 'long_run') {
-    return { zone: 'easy', range: hrRange('easy', maxHr, mafTarget), isHrPrimary: ctx.curriculum === 'progressive5k' };
+    return { zone: 'easy', range: hrRange('easy', maxHr, mafTarget), isHrPrimary: isHrCurriculum };
   }
   if (workout.workoutType === 'tempo') {
     const range: [number, number] | null =

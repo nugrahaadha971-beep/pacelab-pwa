@@ -1,15 +1,34 @@
 // Mesin penyesuaian program otomatis. Murni (tanpa UI) agar bisa diuji dengan node:test.
+import {
+  ACWR_SWEET_SPOT_MAX,
+  ACWR_SWEET_SPOT_MIN,
+  DRIFT_GOOD_MAX_PCT,
+  EF_DECLINE_PCT,
+  SLEEP_LOW_THRESHOLD,
+  SLEEP_MODERATE_ADAPT_THRESHOLD,
+  SLEEP_PRIMA_THRESHOLD,
+} from '../analytics/thresholds.ts';
 import { acwr, DAY_MS, efficiencyFactor, steadyDrift } from '../analytics/workload.ts';
 import type { UserProfile, Workout } from '../analytics/types.ts';
-import { dayNum, isoFromLocal } from './schedule.ts';
-import type { Adjustment, IsoDate, PlanSession } from './schedule.ts';
-import { hrRange } from './hrZones.ts';
+import {
+  adaptBeginnerSessionBySleepScore,
+  beginnerDayPrimaryTargets,
+  beginnerDayToStepStrings,
+  beginnerStepsToWorkoutBlocks,
+  dayNum,
+  isoFromLocal,
+  weekdayOf,
+} from './schedule.ts';
+import type { AdaptationDecisionStatus, Adjustment, DaySessionTemplate, IsoDate, PlanSession } from './schedule.ts';
+import { calcHrZonePresetRange, hrRange, type HrMethod, zoneRestingHr } from './hrZones.ts';
 
-export const ACWR_HIGH = 1.3;
+export { adaptBeginnerSessionBySleepScore };
+
+export const ACWR_HIGH = ACWR_SWEET_SPOT_MAX;
 const ACWR_HIGH_ID = String(ACWR_HIGH).replace('.', ','); // untuk teks alasan: 1,3
-export const ACWR_LOW = 0.8;
+export const ACWR_LOW = ACWR_SWEET_SPOT_MIN;
 export const EF_GAIN_PCT = 3;
-export const DRIFT_LIMIT_PCT = 5;
+export const DRIFT_LIMIT_PCT = DRIFT_GOOD_MAX_PCT;
 export const HIGH_LOAD_CUT = 0.2;
 export const PACE_UP_SEC = 4;
 export const EASY_SLOW_SEC = 12;
@@ -22,7 +41,39 @@ export const BADGE = {
   ef_up: 'Target Pace Ditingkatkan (+Efisiensi)',
   drift: 'Pace Easy Diperlambat (Cardiac Drift)',
   add_volume: 'Durasi Long Run Ditambah (Beban Rendah)',
+  sleep_low: `Adaptasi Kurang Tidur (Sleep < ${SLEEP_LOW_THRESHOLD})`,
+  sleep_moderate: `Adaptasi Sleep ${SLEEP_LOW_THRESHOLD}–${SLEEP_MODERATE_ADAPT_THRESHOLD - 1} (Easy 80%)`,
 } as const;
+
+export interface AdaptiveHrProfile {
+  maxHr?: number | null;
+  restingHr?: number | null;
+  hrMethod?: HrMethod;
+}
+
+export interface Zone2Bounds {
+  recoveryRange: [number, number];
+  easyRange: [number, number];
+  z2UpperLimit: number;
+}
+
+/** Hitung rentang Z1 pemulihan dan batas Z2 relatif dari profil HR pengguna (tanpa angka statis 135 bpm). */
+export function resolveZone2Bounds(hrProfile?: AdaptiveHrProfile | null): Zone2Bounds | null {
+  const maxHr = hrProfile?.maxHr;
+  if (!maxHr || !Number.isFinite(maxHr) || maxHr <= 0) return null;
+  const restHr =
+    hrProfile?.restingHr != null && Number.isFinite(hrProfile.restingHr) && hrProfile.restingHr > 0
+      ? zoneRestingHr({ restingHr: hrProfile.restingHr, hrMethod: hrProfile.hrMethod })
+      : null;
+  const z1 = calcHrZonePresetRange(1, maxHr, restHr);
+  const z2 = calcHrZonePresetRange(2, maxHr, restHr);
+  if (!z1 || !z2) return null;
+  return {
+    recoveryRange: [z1.min, z2.min],
+    easyRange: [z2.min, z2.max],
+    z2UpperLimit: z2.max,
+  };
+}
 
 // ───────────────────────── Progresi pace menuju target PB ─────────────────────────
 
@@ -54,7 +105,7 @@ export function pbOutlook(projectedSec: number, targetSec: number, weeksRemainin
   return { gapSec, gapPct, perWeekSec: gapSec > 0 && weeksRemaining > 0 ? gapSec / weeksRemaining : null, label };
 }
 
-// ───────────────────────── Evaluasi sesi terakhir ─────────────────────────
+// ───────────────────────── Evaluasi sesi terakhir & kesiapan terpadu ─────────────────────────
 
 export interface AdaptiveInput {
   acwrRatio: number | null;
@@ -81,6 +132,91 @@ export function evaluateAdaptation(i: AdaptiveInput): AdaptiveDecision {
     // Drift tidak diketahui (tanpa lap/HR) dianggap tidak melebihi ambang.
     addVolume: i.acwrRatio != null && i.acwrRatio < ACWR_LOW && (i.lastDriftPct == null || i.lastDriftPct <= DRIFT_LIMIT_PCT),
   };
+}
+
+export type UnifiedReadinessLevel = 'prima' | 'optimal' | 'waspada' | 'pemulihan' | 'unknown';
+
+export interface ReadinessEvaluationInput {
+  acwrRatio: number | null;
+  sleepScore: number | null | undefined;
+  lastDriftPct: number | null;
+  efGainPct?: number | null;
+  lastEasyAvgHr?: number | null;
+  hrProfile?: AdaptiveHrProfile | null;
+}
+
+export interface ReadinessEvaluation {
+  level: UnifiedReadinessLevel;
+  label: string;
+  sleepStatus: 'prima' | 'cukup' | 'pemulihan' | 'unknown';
+  zone2Bounds: Zone2Bounds | null;
+  zone2MaxBpm: number | null;
+  easyHrExceeded: boolean;
+  reasons: string[];
+}
+
+/**
+ * Aturan kesiapan terpadu (menggunakan batas HR relatif Zona 2 pengguna dan Sleep Score yang sadar status `null`).
+ */
+export function evaluateReadiness(input: ReadinessEvaluationInput): ReadinessEvaluation {
+  const zone2Bounds = resolveZone2Bounds(input.hrProfile);
+  const zone2MaxBpm = zone2Bounds?.z2UpperLimit ?? null;
+  const easyHrExceeded =
+    zone2MaxBpm != null &&
+    input.lastEasyAvgHr != null &&
+    Number.isFinite(input.lastEasyAvgHr) &&
+    input.lastEasyAvgHr > zone2MaxBpm;
+
+  const sleep =
+    input.sleepScore != null && Number.isFinite(input.sleepScore)
+      ? Math.max(1, Math.min(100, Math.round(input.sleepScore)))
+      : null;
+
+  const sleepStatus: ReadinessEvaluation['sleepStatus'] =
+    sleep == null
+      ? 'unknown'
+      : sleep < SLEEP_LOW_THRESHOLD
+        ? 'pemulihan'
+        : sleep >= SLEEP_PRIMA_THRESHOLD
+          ? 'prima'
+          : 'cukup';
+
+  const reasons: string[] = [];
+  const highAcwr = input.acwrRatio != null && Number.isFinite(input.acwrRatio) && input.acwrRatio > ACWR_HIGH;
+  const highDrift = input.lastDriftPct != null && Number.isFinite(input.lastDriftPct) && input.lastDriftPct > DRIFT_LIMIT_PCT;
+  const efDeclined = input.efGainPct != null && Number.isFinite(input.efGainPct) && input.efGainPct < EF_DECLINE_PCT;
+
+  if (highAcwr) reasons.push(`ACWR ${input.acwrRatio!.toFixed(2)} melebihi ${ACWR_HIGH.toFixed(2)}.`);
+  if (sleepStatus === 'pemulihan') reasons.push(`Sleep Score ${sleep}/100 (< ${SLEEP_LOW_THRESHOLD}): butuh pemulihan.`);
+  else if (sleep != null && sleep < SLEEP_MODERATE_ADAPT_THRESHOLD) {
+    reasons.push(`Sleep Score ${sleep}/100 (${SLEEP_LOW_THRESHOLD}–${SLEEP_MODERATE_ADAPT_THRESHOLD - 1}): hindari intensitas tinggi berlebih.`);
+  } else if (sleepStatus === 'unknown') {
+    reasons.push('Sleep Score belum diisi; tidak diasumsikan kesiapan optimal.');
+  }
+  if (easyHrExceeded) {
+    reasons.push(`HR sesi santai terakhir (${Math.round(input.lastEasyAvgHr!)} bpm) melampaui batas atas Zona 2 (${zone2MaxBpm} bpm).`);
+  }
+  if (highDrift) reasons.push(`Cardiac drift ${input.lastDriftPct!.toFixed(1)}% (> ${DRIFT_LIMIT_PCT}%).`);
+  if (efDeclined) reasons.push(`EF turun ${input.efGainPct!.toFixed(1)}% (< ${EF_DECLINE_PCT}%).`);
+
+  if (highAcwr || sleepStatus === 'pemulihan') {
+    return { level: 'pemulihan', label: 'Pemulihan', sleepStatus, zone2Bounds, zone2MaxBpm, easyHrExceeded, reasons };
+  }
+  if (
+    easyHrExceeded ||
+    highDrift ||
+    efDeclined ||
+    (sleep != null && sleep < SLEEP_MODERATE_ADAPT_THRESHOLD)
+  ) {
+    return { level: 'waspada', label: 'Waspada', sleepStatus, zone2Bounds, zone2MaxBpm, easyHrExceeded, reasons };
+  }
+  if (sleepStatus === 'unknown' && input.acwrRatio == null) {
+    return { level: 'unknown', label: 'Belum Lengkap', sleepStatus, zone2Bounds, zone2MaxBpm, easyHrExceeded, reasons };
+  }
+  if (sleepStatus === 'prima') {
+    return { level: 'prima', label: 'Prima', sleepStatus, zone2Bounds, zone2MaxBpm, easyHrExceeded, reasons };
+  }
+  return { level: 'optimal', label: 'Siap Terkontrol', sleepStatus, zone2Bounds, zone2MaxBpm, easyHrExceeded, reasons };
 }
 
 export interface LastSessionInfo { date: number; type: Workout['workoutType']; distanceKm: number }
@@ -125,7 +261,13 @@ const mins = (n: number) => `${Math.round(n)} menit`;
  *  4. ACWR < 0,8 dan drift ≤ 5% → Long Run berikutnya +10% (maks +10 menit); bonus tidak diberikan ke Recovery Run
  *     agar Easy tetap pendek dan Long Run tetap jelas lebih panjang.
  */
-export function applyAdaptation(sessions: PlanSession[], d: AdaptiveDecision, todayIso: IsoDate, done: ReadonlySet<string>, maxHr?: number | null): AdaptationResult {
+export function applyAdaptation(
+  sessions: PlanSession[],
+  d: AdaptiveDecision,
+  todayIso: IsoDate,
+  done: ReadonlySet<string>,
+  maxHr?: number | null,
+): AdaptationResult {
   const upcoming = sessions
     .filter((s) => s.kind !== 'race' && dayNum(s.date) >= dayNum(todayIso) && !done.has(s.id))
     .sort((a, b) => dayNum(a.date) - dayNum(b.date));
@@ -220,3 +362,239 @@ export function intervalPaceRange(pace3kSecPerKm: number, repKm: number | undefi
   const [a, b] = repKm != null && repKm <= 0.4 ? [20, 15] : [15, 10];
   return [pace3kSecPerKm - a, pace3kSecPerKm - b];
 }
+
+// ───────────────────────── Adaptasi Sleep Score (80:20) & Saran Pending ─────────────────────────
+
+const WEEKDAY_LONG_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'] as const;
+
+export function planSessionToDayTemplate(
+  session: PlanSession,
+  hrProfile?: AdaptiveHrProfile | null,
+): DaySessionTemplate {
+  const dow = weekdayOf(session.date) as DaySessionTemplate['dayOfWeek'];
+  const bucket: DaySessionTemplate['bucket'] = session.kind === 'speed' ? 'high_20' : 'low_80';
+  const z2Bounds = resolveZone2Bounds(hrProfile);
+  const restHr =
+    hrProfile?.restingHr != null && Number.isFinite(hrProfile.restingHr) && hrProfile.restingHr > 0
+      ? zoneRestingHr({ restingHr: hrProfile.restingHr, hrMethod: hrProfile.hrMethod })
+      : null;
+  const z4Preset = hrProfile?.maxHr ? calcHrZonePresetRange(4, hrProfile.maxHr, restHr) : null;
+  const fallbackHr: [number, number] =
+    bucket === 'high_20'
+      ? (z4Preset ? [z4Preset.min, z4Preset.max] : [152, 168])
+      : (z2Bounds ? z2Bounds.easyRange : [125, 142]);
+  const [hrMin, hrMax] = session.hr ?? fallbackHr;
+  const [paceMin, paceMax] = session.pace ?? (bucket === 'high_20' ? [435, 495] : [555, 630]);
+  const durationMin = Math.max(1, Math.round(session.adjDurationMin ?? session.durationMin ?? 25));
+
+  return {
+    dayOfWeek: dow,
+    dayLabel: WEEKDAY_LONG_ID[dow] ?? '',
+    isRestDay: false,
+    bucket,
+    title: session.name,
+    totalDurationMin: durationMin,
+    estimatedDistanceKm: session.distanceKm ?? Number((durationMin * 0.1).toFixed(1)),
+    steps: [
+      {
+        phase: 'work',
+        durationSec: durationMin * 60,
+        targetHrMin: hrMin,
+        targetHrMax: hrMax,
+        targetPaceMinSecPerKm: paceMin,
+        targetPaceMaxSecPerKm: paceMax,
+        instruction: session.note ?? session.steps[0] ?? 'Ikuti target detak jantung sesuai zona.',
+      },
+    ],
+    notes: session.note ?? '',
+  };
+}
+
+/**
+ * Adaptasikan satu sesi jadwal berdasarkan Sleep Score harian dengan mendelegasikan
+ * ke `adaptBeginnerSessionBySleepScore(dayTpl, sleepScore, hrProfile)`.
+ */
+export function adaptPlanSessionBySleepScore(
+  session: PlanSession,
+  sleepScore: number | null | undefined,
+  hrProfile?: AdaptiveHrProfile | null,
+): PlanSession {
+  if (
+    session.kind === 'race' ||
+    sleepScore == null ||
+    !Number.isFinite(sleepScore) ||
+    sleepScore >= SLEEP_MODERATE_ADAPT_THRESHOLD
+  ) {
+    return session;
+  }
+
+  const dayTemplate = planSessionToDayTemplate(session, hrProfile);
+  const adaptedDay = adaptBeginnerSessionBySleepScore(dayTemplate, sleepScore, hrProfile);
+  if (adaptedDay === dayTemplate) {
+    return session;
+  }
+
+  const targets = beginnerDayPrimaryTargets(adaptedDay);
+  const isSleepLow = sleepScore < SLEEP_LOW_THRESHOLD;
+  const code: Adjustment['code'] = isSleepLow ? 'sleep_low' : 'sleep_moderate';
+  const reason = isSleepLow
+    ? `Sleep Score ${Math.round(sleepScore)} (< ${SLEEP_LOW_THRESHOLD}): sesi disarankan turun ke Jalan Santai 20 Menit untuk pemulihan.`
+    : `Sleep Score ${Math.round(sleepScore)} (${SLEEP_LOW_THRESHOLD}–${SLEEP_MODERATE_ADAPT_THRESHOLD - 1}): sesi Quality 20% disarankan turun ke Easy 80% ringan.`;
+
+  return {
+    ...session,
+    kind: 'recovery',
+    zone: 'easy',
+    convertedFrom: session.kind === 'speed' ? 'speed' : session.convertedFrom,
+    name: adaptedDay.title,
+    durationMin: adaptedDay.totalDurationMin,
+    adjDurationMin: adaptedDay.totalDurationMin,
+    distanceKm: adaptedDay.estimatedDistanceKm,
+    hr: targets.hr,
+    ...(targets.pace ? { pace: targets.pace } : {}),
+    steps: beginnerDayToStepStrings(adaptedDay),
+    structuredSteps: beginnerStepsToWorkoutBlocks(adaptedDay, `sleep-${session.id}`),
+    note: adaptedDay.notes,
+    adjustments: [...(session.adjustments ?? []), { code, badge: BADGE[code], reason }],
+  };
+}
+
+export function applySleepScoreAdaptation(
+  sessions: PlanSession[],
+  sleepScores: Record<IsoDate, number | null | undefined> | undefined,
+  done: ReadonlySet<string> = new Set(),
+  hrProfile?: AdaptiveHrProfile | null,
+): AdaptationResult {
+  if (!sleepScores || Object.keys(sleepScores).length === 0) {
+    return { sessions, notes: [] };
+  }
+
+  const notes: AdaptationNote[] = [];
+  const nextSessions = sessions.map((s) => {
+    if (s.kind === 'race' || done.has(s.id)) return s;
+    const score = sleepScores[s.date];
+    if (typeof score !== 'number' || !Number.isFinite(score) || score >= SLEEP_MODERATE_ADAPT_THRESHOLD) return s;
+
+    const adapted = adaptPlanSessionBySleepScore(s, score, hrProfile);
+    if (adapted === s) return s;
+
+    const lastAdj = adapted.adjustments?.[adapted.adjustments.length - 1];
+    if (lastAdj) {
+      notes.push({
+        code: lastAdj.code,
+        badge: lastAdj.badge,
+        sessionId: s.id,
+        reason: lastAdj.reason,
+      });
+    }
+    return adapted;
+  });
+
+  return { sessions: nextSessions, notes };
+}
+
+export interface AdaptationSuggestion {
+  id: string;
+  sessionId: string;
+  date: IsoDate;
+  sessionName: string;
+  code: Adjustment['code'];
+  badge: string;
+  reason: string;
+  status: AdaptationDecisionStatus;
+  proposedSession: PlanSession;
+}
+
+export interface BuildAdaptiveSuggestionsInput {
+  sessions: PlanSession[];
+  decision: AdaptiveDecision;
+  todayIso: IsoDate;
+  done: ReadonlySet<string>;
+  sleepScores?: Record<IsoDate, number | null | undefined>;
+  hrProfile?: AdaptiveHrProfile | null;
+  decisions?: Record<string, 'accepted' | 'rejected'>;
+}
+
+/**
+ * Bangun daftar saran adaptasi tanpa langsung memangkas/mengubah sesi jadwal aktif.
+ * Sesi baru berubah jika saran berstatus `'accepted'` melalui `applyAcceptedSuggestions`.
+ */
+export function buildAdaptiveSuggestions(input: BuildAdaptiveSuggestionsInput): AdaptationSuggestion[] {
+  const suggestions: AdaptationSuggestion[] = [];
+  const baseById = new Map(input.sessions.map((s) => [s.id, s]));
+  const loadAdapted = applyAdaptation(
+    input.sessions,
+    input.decision,
+    input.todayIso,
+    input.done,
+    input.hrProfile?.maxHr,
+  );
+  const proposedMap = new Map<string, PlanSession>();
+
+  for (const s of loadAdapted.sessions) {
+    const orig = baseById.get(s.id);
+    if (!orig || s === orig) continue;
+    const lastAdj = s.adjustments?.[s.adjustments.length - 1];
+    if (!lastAdj) continue;
+    const suggestionId = `${s.id}:${lastAdj.code}`;
+    proposedMap.set(s.id, s);
+    suggestions.push({
+      id: suggestionId,
+      sessionId: s.id,
+      date: s.date,
+      sessionName: orig.name,
+      code: lastAdj.code,
+      badge: lastAdj.badge,
+      reason: lastAdj.reason,
+      status: input.decisions?.[suggestionId] ?? 'pending',
+      proposedSession: s,
+    });
+  }
+
+  const sleepResult = applySleepScoreAdaptation(
+    input.sessions,
+    input.sleepScores,
+    input.done,
+    input.hrProfile,
+  );
+
+  for (const s of sleepResult.sessions) {
+    const orig = baseById.get(s.id);
+    if (!orig || s === orig) continue;
+    // Bila sesi sudah diganti oleh saran beban tinggi (high_load) pada langkah sebelumnya, jangan duplikasi pemotongan.
+    if (proposedMap.get(s.id)?.adjustments?.some((a) => a.code === 'high_load')) continue;
+    const lastAdj = s.adjustments?.[s.adjustments.length - 1];
+    if (!lastAdj) continue;
+    const suggestionId = `${s.id}:${lastAdj.code}`;
+    suggestions.push({
+      id: suggestionId,
+      sessionId: s.id,
+      date: s.date,
+      sessionName: orig.name,
+      code: lastAdj.code,
+      badge: lastAdj.badge,
+      reason: lastAdj.reason,
+      status: input.decisions?.[suggestionId] ?? 'pending',
+      proposedSession: s,
+    });
+  }
+
+  return suggestions.sort((a, b) => dayNum(a.date) - dayNum(b.date));
+}
+
+/** Terapkan HANYA saran yang secara eksplisit disetujui pengguna (`status === 'accepted'`). */
+export function applyAcceptedSuggestions(
+  sessions: PlanSession[],
+  suggestions: readonly AdaptationSuggestion[],
+): PlanSession[] {
+  const acceptedBySessionId = new Map<string, PlanSession>();
+  for (const sug of suggestions) {
+    if (sug.status === 'accepted') {
+      acceptedBySessionId.set(sug.sessionId, sug.proposedSession);
+    }
+  }
+  if (acceptedBySessionId.size === 0) return sessions;
+  return sessions.map((s) => acceptedBySessionId.get(s.id) ?? s);
+}
+
+
