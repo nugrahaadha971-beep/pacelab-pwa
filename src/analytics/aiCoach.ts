@@ -2,7 +2,6 @@
 export {
   buildAiCoachSummary,
   buildAiCoachPrompt,
-  getSleepReadiness,
   AI_WEEK_CONDITION_LABEL,
   buildAiTrainingPlanPrompt,
   buildRuleBasedDailyWorkout,
@@ -12,8 +11,6 @@ export {
   buildProgramEvaluationPrompt,
   type AiCoachContext,
   type AiCoachSummaryData,
-  type SleepReadinessStatus,
-  type SleepReadinessInfo,
   type AiWeekCondition,
   type AiTrainingPlanInput,
   type DailyAiWorkoutInput,

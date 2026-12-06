@@ -1,0 +1,180 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Catat Lari — LAJU</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#0B0F17',
+        'on-surface': '#F8FAFC',
+        'surface-card': '#141B29',
+        'on-surface-card': '#F8FAFC',
+        'surface-inset': '#1B2436',
+        'on-surface-inset': '#F8FAFC',
+        'border-subtle': '#1E293B',
+        'text-secondary': '#94A3B8',
+        'text-muted': '#64748B',
+        'primary': '#A3E635',
+        'on-primary': '#0B0F17',
+        'primary-tint': '#121F00',
+        'on-primary-tint': '#D4FF93',
+        'primary-border': '#334F00',
+        'secondary': '#F59E0B',
+        'on-secondary': '#0B0F17',
+        'secondary-tint': '#2A1700',
+        'on-secondary-tint': '#FFDDB8',
+        'secondary-border': '#653E00',
+        'info': '#38BDF8',
+        'on-info': '#0B0F17',
+        'info-tint': '#001E2C',
+        'on-info-tint': '#C4E7FF',
+        'info-border': '#004C69',
+        'danger': '#FF5449',
+        'on-danger': '#0B0F17',
+        'danger-tint': '#410002',
+        'on-danger-tint': '#FFDAD6',
+        'zone-1': '#64748B',
+        'zone-2': '#38BDF8',
+        'zone-3': '#10B981',
+        'zone-4': '#F59E0B',
+        'zone-5': '#F43F5E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-xs': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-xl': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-lg': ['20px', { lineHeight: '24px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&amp;family=Plus+Jakarta+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-surface/90 flex flex-col justify-end relative" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Bottom Sheet Modal -->
+    <div role="dialog" aria-modal="true" aria-labelledby="sheet-title" class="w-full bg-surface-card border-t border-border-subtle rounded-t-lg flex flex-col">
+
+      <!-- Sheet Handle & Header -->
+      <div class="pt-sm flex justify-center">
+        <span class="w-10 h-1 rounded-full bg-border-subtle"></span>
+      </div>
+      <header class="px-lg py-md border-b border-border-subtle flex items-center justify-between">
+        <h1 id="sheet-title" class="font-headline text-headline-md text-on-surface-card" data-design-text-token="headline-md">Catat Lari</h1>
+        <button type="button" aria-label="Tutup" class="w-9 h-9 rounded-full bg-surface-inset border border-border-subtle flex items-center justify-center text-text-secondary hover:text-on-surface">
+          <span class="material-symbols-outlined text-[20px]">close</span>
+        </button>
+      </header>
+
+      <main class="p-lg flex flex-col gap-lg">
+
+        <!-- Drag-and-Drop .FIT / .GPX Importer -->
+        <section class="bg-primary-tint/60 border-2 border-dashed border-primary-border rounded-lg p-xl flex flex-col items-center justify-center text-center gap-sm">
+          <div class="w-12 h-12 rounded-full bg-primary-tint border border-primary-border flex items-center justify-center text-primary">
+            <span class="material-symbols-outlined text-[24px]" aria-hidden="true">upload_file</span>
+          </div>
+          <h2 class="font-title text-title-sm text-on-primary-tint" data-design-text-token="title-sm">Impor File .FIT atau .GPX</h2>
+          <p class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Tarik &amp; lepas file Garmin, Coros, atau Strava di sini, atau pilih dari perangkat.</p>
+          <button type="button" class="mt-xs px-lg py-sm rounded-md bg-primary text-on-primary font-label text-label-md">
+            <span data-design-text-token="label-md">Pilih File .FIT / .GPX</span>
+          </button>
+        </section>
+
+        <!-- Divider -->
+        <div class="flex items-center gap-md">
+          <span class="flex-1 h-px bg-border-subtle"></span>
+          <span class="font-label text-label-xs text-text-secondary uppercase" data-design-text-token="label-xs">atau Catat Manual Cepat</span>
+          <span class="flex-1 h-px bg-border-subtle"></span>
+        </div>
+
+        <!-- Quick Manual Log Form -->
+        <form class="flex flex-col gap-md">
+          <div class="flex flex-col gap-xs">
+            <label class="font-label text-label-md text-on-surface-card">Judul Sesi</label>
+            <input type="text" value="Lari Santai Sore" class="w-full bg-surface-inset border border-border-subtle rounded-md px-md py-sm font-body text-body-md text-on-surface focus:border-primary focus:ring-0">
+          </div>
+
+          <div class="grid grid-cols-3 gap-sm">
+            <div class="flex flex-col gap-xs">
+              <label class="font-label text-label-xs text-text-secondary">Jarak (km)</label>
+              <input type="text" value="5.00" class="w-full bg-surface-inset border border-border-subtle rounded-md px-sm py-sm font-mono text-mono-md text-on-surface tabular-nums focus:border-primary focus:ring-0">
+            </div>
+            <div class="flex flex-col gap-xs">
+              <label class="font-label text-label-xs text-text-secondary">Durasi</label>
+              <input type="text" value="35:00" class="w-full bg-surface-inset border border-border-subtle rounded-md px-sm py-sm font-mono text-mono-md text-on-surface tabular-nums focus:border-primary focus:ring-0">
+            </div>
+            <div class="flex flex-col gap-xs">
+              <label class="font-label text-label-xs text-text-secondary">Avg HR</label>
+              <input type="text" value="139" class="w-full bg-surface-inset border border-border-subtle rounded-md px-sm py-sm font-mono text-mono-md text-primary tabular-nums focus:border-primary focus:ring-0">
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-xs">
+            <label class="font-label text-label-md text-on-surface-card">Sepatu Lari</label>
+            <select class="w-full bg-surface-inset border border-border-subtle rounded-md px-md py-sm font-body text-body-md text-on-surface focus:border-primary focus:ring-0">
+              <option>Adidas Adizero SL2 (210 km)</option>
+              <option>ASICS Gel-Cumulus 28 (680 km)</option>
+            </select>
+          </div>
+
+          <button type="button" class="w-full py-md rounded-md bg-primary text-on-primary font-label text-label-md mt-xs">
+            <span data-design-text-token="label-md">Simpan Catatan Lari</span>
+          </button>
+        </form>
+
+      </main>
+    </div>
+  </div>
+
+
+</body></html>

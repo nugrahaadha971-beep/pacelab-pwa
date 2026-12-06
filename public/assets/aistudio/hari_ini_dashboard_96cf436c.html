@@ -1,0 +1,273 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hari Ini — LAJU</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#0B0F17',
+        'on-surface': '#F8FAFC',
+        'surface-card': '#141B29',
+        'on-surface-card': '#F8FAFC',
+        'surface-inset': '#1B2436',
+        'on-surface-inset': '#F8FAFC',
+        'border-subtle': '#1E293B',
+        'text-secondary': '#94A3B8',
+        'text-muted': '#64748B',
+        'primary': '#A3E635',
+        'on-primary': '#0B0F17',
+        'primary-tint': '#121F00',
+        'on-primary-tint': '#D4FF93',
+        'primary-border': '#334F00',
+        'secondary': '#F59E0B',
+        'on-secondary': '#0B0F17',
+        'secondary-tint': '#2A1700',
+        'on-secondary-tint': '#FFDDB8',
+        'secondary-border': '#653E00',
+        'info': '#38BDF8',
+        'on-info': '#0B0F17',
+        'info-tint': '#001E2C',
+        'on-info-tint': '#C4E7FF',
+        'info-border': '#004C69',
+        'danger': '#FF5449',
+        'on-danger': '#0B0F17',
+        'danger-tint': '#410002',
+        'on-danger-tint': '#FFDAD6',
+        'zone-1': '#64748B',
+        'zone-2': '#38BDF8',
+        'zone-3': '#10B981',
+        'zone-4': '#F59E0B',
+        'zone-5': '#F43F5E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-xs': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-xl': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-lg': ['20px', { lineHeight: '24px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&amp;family=Plus+Jakarta+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-surface flex flex-col relative pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Sticky Top Header (56px) -->
+    <header class="sticky top-0 z-30 h-14 px-lg bg-surface/90 backdrop-blur-md border-b border-border-subtle flex items-center justify-between">
+      <div class="flex items-center gap-sm">
+        <svg width="26" height="20" viewBox="0 0 26 20" fill="none" aria-hidden="true">
+          <path d="M2 16L8.5 4H14L7.5 16H2Z" fill="#A3E635"></path>
+          <path d="M11 16L17.5 4H24L21.5 8.5H17.5L15.5 12H19.5L17.5 16H11Z" fill="#F8FAFC"></path>
+        </svg>
+        <span class="font-headline text-headline-md tracking-tight text-on-surface" data-design-text-token="headline-md">LAJU</span>
+      </div>
+      <!-- COMPONENT: button-icon -->
+      <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Profil" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-card border border-border-subtle text-on-surface hover:border-primary/50 transition-colors duration-state-change ease-state-change">
+        <span class="material-symbols-outlined text-[20px]">person</span>
+      </button>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-lg pt-lg flex flex-col gap-lg">
+
+      <!-- 1. Header & Primary CTA -->
+      <section class="flex flex-col gap-md">
+        <div class="flex items-center justify-between gap-sm">
+          <h1 class="font-headline text-headline-lg text-on-surface" data-design-text-token="headline-lg">Hari Ini</h1>
+          <span class="font-mono text-mono-sm text-text-secondary tabular-nums" data-design-text-token="mono-sm">Sab, 6 Des</span>
+        </div>
+        <!-- COMPONENT: button-with-icon -->
+        <button data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="w-full inline-flex items-center justify-center gap-sm px-lg py-md rounded-md bg-primary text-on-primary font-label text-label-md hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">upload_file</span>
+          <span data-design-text-token="label-md">Upload .FIT / Catat Lari</span>
+        </button>
+      </section>
+
+      <!-- 2. Target & Progres 7 Hari Card -->
+      <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <header class="flex items-center justify-between gap-sm">
+          <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Target &amp; Progres 7 Hari</h2>
+          <span class="font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">80:20</span>
+        </header>
+
+        <div class="grid grid-cols-3 gap-sm items-stretch">
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col justify-between gap-xs">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Target Lomba</span>
+            <p class="font-mono text-mono-sm text-on-surface-inset tabular-nums" data-design-text-token="mono-sm">10K · 00:55:00</p>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col justify-between gap-xs">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Hitung Mundur</span>
+            <p class="font-mono text-mono-lg text-primary tabular-nums" data-design-text-token="mono-lg">H-42</p>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col justify-between gap-xs">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Jarak 7 Hari</span>
+            <p class="font-mono text-mono-sm text-on-surface-inset tabular-nums" data-design-text-token="mono-sm">14.2 km · 4 sesi</p>
+          </div>
+        </div>
+
+        <footer class="flex items-center justify-between pt-xs border-t border-border-subtle">
+          <a href="#analitik" class="font-label text-label-md text-primary hover:underline" data-design-text-token="label-md">Detail Analitik →</a>
+          <a href="#riwayat" class="font-label text-label-md text-text-secondary hover:text-on-surface" data-design-text-token="label-md">Lihat Riwayat →</a>
+        </footer>
+      </article>
+
+      <!-- 3. Latihan Berikutnya Hero Card -->
+      <article data-component-id="card-action" data-component-type="card" data-component-variant="action" class="bg-surface-card border border-secondary-border rounded-lg p-lg flex flex-col gap-md">
+        <header class="flex flex-col gap-sm">
+          <div class="flex items-center justify-between gap-sm">
+            <span class="font-label text-label-xs text-text-secondary uppercase tracking-wider" data-design-text-token="label-xs">Latihan Berikutnya</span>
+            <span class="inline-flex items-center px-md py-xs rounded-full bg-secondary-tint border border-secondary-border text-on-secondary-tint font-label text-label-xs" data-design-text-token="label-xs">Hari ini · 6 Des</span>
+          </div>
+          <h2 class="font-headline text-headline-md text-on-surface-card text-balance" data-design-text-token="headline-md">Quality 20% · 6×(1m Z3–4 / 2m Jalan)</h2>
+        </header>
+
+        <div class="grid grid-cols-2 gap-sm items-stretch">
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Target Jarak / Durasi</span>
+            <span class="font-mono text-mono-lg text-on-surface-inset tabular-nums" data-design-text-token="mono-lg">25 mnt</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Target HR</span>
+            <span class="font-mono text-mono-sm text-secondary tabular-nums" data-design-text-token="mono-sm">154–166 bpm · Z3–4</span>
+          </div>
+        </div>
+
+        <footer>
+          <button type="button" class="w-full inline-flex items-center justify-center gap-sm px-lg py-md rounded-md bg-primary-tint border border-primary-border text-on-primary-tint font-label text-label-md hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+            <span data-design-text-token="label-md">Atur / Lihat Jadwal →</span>
+          </button>
+        </footer>
+      </article>
+
+      <!-- 4. Panduan Singkat Card -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <header class="flex items-center justify-between">
+          <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Panduan Singkat</h2>
+          <span class="font-label text-label-xs text-text-secondary" data-design-text-token="label-xs">Metodologi 80:20</span>
+        </header>
+        <ol class="flex flex-col gap-sm">
+          <li class="bg-surface-inset border border-border-subtle rounded-md p-md flex items-start gap-md">
+            <span class="font-mono text-mono-sm text-primary tabular-nums shrink-0" data-design-text-token="mono-sm">01</span>
+            <div class="flex flex-col gap-xs">
+              <p class="font-label text-label-md text-on-surface-inset" data-design-text-token="label-md">Prinsip HR-First</p>
+              <p class="font-body text-body-sm text-text-secondary text-pretty" data-design-text-token="body-sm">Kendalikan intensitas berdasarkan detak jantung, bukan ego pace harian.</p>
+            </div>
+          </li>
+          <li class="bg-surface-inset border border-border-subtle rounded-md p-md flex items-start gap-md">
+            <span class="font-mono text-mono-sm text-primary tabular-nums shrink-0" data-design-text-token="mono-sm">02</span>
+            <div class="flex flex-col gap-xs">
+              <p class="font-label text-label-md text-on-surface-inset" data-design-text-token="label-md">Easy &amp; Long Run Zona Santai</p>
+              <p class="font-body text-body-sm text-text-secondary text-pretty" data-design-text-token="body-sm">Pertahankan 80% volume mingguan di Zona 1–2 untuk membangun dasar aerobik.</p>
+            </div>
+          </li>
+          <li class="bg-surface-inset border border-border-subtle rounded-md p-md flex items-start gap-md">
+            <span class="font-mono text-mono-sm text-primary tabular-nums shrink-0" data-design-text-token="mono-sm">03</span>
+            <div class="flex flex-col gap-xs">
+              <p class="font-label text-label-md text-on-surface-inset" data-design-text-token="label-md">Pisahkan Speed dari Long Run</p>
+              <p class="font-body text-body-sm text-text-secondary text-pretty" data-design-text-token="body-sm">Beri jeda minimal 48 jam antara sesi Quality 20% dan Long Run akhir pekan.</p>
+            </div>
+          </li>
+        </ol>
+      </article>
+
+      <!-- 5. Conditional Alert Cards -->
+      <section class="flex flex-col gap-sm">
+        <!-- Backup Reminder (Sky Cyan) -->
+        <div class="bg-info-tint border border-info-border rounded-lg p-md flex items-center justify-between gap-md">
+          <div class="flex items-center gap-md">
+            <span class="material-symbols-outlined text-info text-[20px] shrink-0" aria-hidden="true">cloud_sync</span>
+            <div class="flex flex-col">
+              <p class="font-label text-label-md text-on-info-tint" data-design-text-token="label-md">Cadangkan Data Lokal</p>
+              <p class="font-body text-body-sm text-on-info-tint/80" data-design-text-token="body-sm">Ekspor JSON terakhir 14 hari lalu.</p>
+            </div>
+          </div>
+          <button type="button" class="px-md py-xs rounded-sm bg-info text-on-info font-label text-label-xs shrink-0">
+            <span data-design-text-token="label-xs">Ekspor</span>
+          </button>
+        </div>
+
+        <!-- Shoe Mileage Warning (Warm Amber) -->
+        <div class="bg-secondary-tint border border-secondary-border rounded-lg p-md flex items-center justify-between gap-md">
+          <div class="flex items-center gap-md">
+            <span class="material-symbols-outlined text-secondary text-[20px] shrink-0" aria-hidden="true">warning</span>
+            <div class="flex flex-col">
+              <p class="font-label text-label-md text-on-secondary-tint" data-design-text-token="label-md">Batas Jarak Sepatu Mendekati Maksimal</p>
+              <p class="font-mono text-mono-sm text-secondary tabular-nums" data-design-text-token="mono-sm">ASICS Gel-Cumulus 28 · 680 / 800 km</p>
+            </div>
+          </div>
+          <span class="font-mono text-mono-sm text-on-secondary-tint tabular-nums shrink-0" data-design-text-token="mono-sm">85%</span>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Fixed Bottom Navigation Bar (72px + safe-area) -->
+    <nav aria-label="Navigasi Utama" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-30 h-[72px] bg-surface-card border-t border-border-subtle grid grid-cols-3 items-center px-sm">
+      <a href="#hari-ini" aria-current="page" class="flex flex-col items-center justify-center gap-xs py-xs text-primary">
+        <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;">today</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Hari Ini</span>
+      </a>
+      <a href="#jadwal" class="flex flex-col items-center justify-center gap-xs py-xs text-text-secondary hover:text-on-surface transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[22px]">calendar_month</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Jadwal</span>
+      </a>
+      <a href="#statistik" class="flex flex-col items-center justify-center gap-xs py-xs text-text-secondary hover:text-on-surface transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[22px]">monitoring</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Statistik</span>
+      </a>
+    </nav>
+
+  </div>
+
+
+</body></html>

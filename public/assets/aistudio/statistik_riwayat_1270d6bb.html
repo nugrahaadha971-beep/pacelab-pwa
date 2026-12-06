@@ -1,0 +1,248 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Statistik — Riwayat — LAJU</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#0B0F17',
+        'on-surface': '#F8FAFC',
+        'surface-card': '#141B29',
+        'on-surface-card': '#F8FAFC',
+        'surface-inset': '#1B2436',
+        'on-surface-inset': '#F8FAFC',
+        'border-subtle': '#1E293B',
+        'text-secondary': '#94A3B8',
+        'text-muted': '#64748B',
+        'primary': '#A3E635',
+        'on-primary': '#0B0F17',
+        'primary-tint': '#121F00',
+        'on-primary-tint': '#D4FF93',
+        'primary-border': '#334F00',
+        'secondary': '#F59E0B',
+        'on-secondary': '#0B0F17',
+        'secondary-tint': '#2A1700',
+        'on-secondary-tint': '#FFDDB8',
+        'secondary-border': '#653E00',
+        'info': '#38BDF8',
+        'on-info': '#0B0F17',
+        'info-tint': '#001E2C',
+        'on-info-tint': '#C4E7FF',
+        'info-border': '#004C69',
+        'danger': '#FF5449',
+        'on-danger': '#0B0F17',
+        'danger-tint': '#410002',
+        'on-danger-tint': '#FFDAD6',
+        'zone-1': '#64748B',
+        'zone-2': '#38BDF8',
+        'zone-3': '#10B981',
+        'zone-4': '#F59E0B',
+        'zone-5': '#F43F5E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-xs': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-xl': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-lg': ['20px', { lineHeight: '24px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&amp;family=Plus+Jakarta+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-surface flex flex-col relative pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Sticky Top Header (56px) -->
+    <header class="sticky top-0 z-30 h-14 px-lg bg-surface/90 backdrop-blur-md border-b border-border-subtle flex items-center justify-between">
+      <div class="flex items-center gap-sm">
+        <svg width="26" height="20" viewBox="0 0 26 20" fill="none" aria-hidden="true">
+          <path d="M2 16L8.5 4H14L7.5 16H2Z" fill="#A3E635"></path>
+          <path d="M11 16L17.5 4H24L21.5 8.5H17.5L15.5 12H19.5L17.5 16H11Z" fill="#F8FAFC"></path>
+        </svg>
+        <span class="font-headline text-headline-md tracking-tight text-on-surface" data-design-text-token="headline-md">LAJU</span>
+      </div>
+      <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Profil" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-card border border-border-subtle text-on-surface hover:border-primary/50 transition-colors duration-state-change ease-state-change">
+        <span class="material-symbols-outlined text-[20px]">person</span>
+      </button>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-lg pt-lg flex flex-col gap-md">
+
+      <!-- 1. Top Segmented Control -->
+      <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" class="w-full">
+        <div role="tablist" aria-label="Sub-tab Statistik" class="grid grid-cols-2 gap-xs p-xs bg-surface-card border border-border-subtle rounded-md">
+          <button role="tab" id="tab-analitik" aria-selected="false" tabindex="-1" class="py-sm px-md rounded-sm text-text-secondary font-label text-label-md text-center hover:text-on-surface">
+            <span data-design-text-token="label-md">Analitik</span>
+          </button>
+          <button role="tab" id="tab-riwayat" aria-selected="true" tabindex="0" class="py-sm px-md rounded-sm bg-primary-tint border border-primary-border text-on-primary-tint font-label text-label-md text-center">
+            <span data-design-text-token="label-md">Riwayat</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Search Bar -->
+      <div class="relative">
+        <span class="material-symbols-outlined text-text-secondary text-[18px] absolute left-md top-1/2 -translate-y-1/2" aria-hidden="true">search</span>
+        <input type="search" placeholder="Cari nama sesi, sepatu, atau tanggal..." class="w-full bg-surface-card border border-border-subtle rounded-md pl-10 pr-md py-sm font-body text-body-md text-on-surface placeholder:text-text-muted focus:border-primary focus:ring-0">
+      </div>
+
+      <!-- Filter Chips -->
+      <div class="flex items-center gap-xs overflow-x-auto pb-xs">
+        <button type="button" class="px-md py-xs rounded-full bg-primary-tint border border-primary-border text-on-primary-tint font-label text-label-xs shrink-0">Semua</button>
+        <button type="button" class="px-md py-xs rounded-full bg-surface-card border border-border-subtle text-text-secondary font-label text-label-xs shrink-0">5K</button>
+        <button type="button" class="px-md py-xs rounded-full bg-surface-card border border-border-subtle text-text-secondary font-label text-label-xs shrink-0">10K</button>
+        <button type="button" class="px-md py-xs rounded-full bg-surface-card border border-border-subtle text-text-secondary font-label text-label-xs shrink-0">FIT</button>
+        <button type="button" class="px-md py-xs rounded-full bg-surface-card border border-border-subtle text-text-secondary font-label text-label-xs shrink-0">GPX</button>
+        <button type="button" class="px-md py-xs rounded-full bg-surface-card border border-border-subtle text-text-secondary font-label text-label-xs shrink-0">Manual</button>
+      </div>
+
+      <!-- Workout Cards List -->
+      <section class="flex flex-col gap-sm">
+
+        <a href="#detail-sesi" class="bg-surface-card border border-border-subtle border-l-4 border-l-secondary rounded-lg p-md flex flex-col gap-sm hover:border-primary/50 transition-colors">
+          <div class="flex items-start justify-between gap-sm">
+            <div>
+              <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">5 Des · Interval Run-Walk · FIT</span>
+              <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Interval 6×1m Z3–4 Sore</h2>
+            </div>
+            <span class="px-sm py-xs rounded-sm bg-secondary-tint border border-secondary-border text-on-secondary-tint font-mono text-mono-sm tabular-nums">EF 1.12</span>
+          </div>
+          <div class="grid grid-cols-3 gap-xs pt-xs border-t border-border-subtle">
+            <div>
+              <span class="block font-body text-body-sm text-text-secondary">Jarak</span>
+              <span class="font-mono text-mono-md text-on-surface tabular-nums">2.13 km</span>
+            </div>
+            <div>
+              <span class="block font-body text-body-sm text-text-secondary">Avg Pace</span>
+              <span class="font-mono text-mono-md text-on-surface tabular-nums">10:17 /km</span>
+            </div>
+            <div>
+              <span class="block font-body text-body-sm text-text-secondary">Avg HR</span>
+              <span class="font-mono text-mono-md text-secondary tabular-nums">146 bpm</span>
+            </div>
+          </div>
+        </a>
+
+        <a href="#detail-sesi" class="bg-surface-card border border-border-subtle border-l-4 border-l-primary rounded-lg p-md flex flex-col gap-sm hover:border-primary/50 transition-colors">
+          <div class="flex items-start justify-between gap-sm">
+            <div>
+              <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">3 Des · Easy Z2 · FIT</span>
+              <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Lari Santai Pagi</h2>
+            </div>
+            <span class="px-sm py-xs rounded-sm bg-primary-tint border border-primary-border text-on-primary-tint font-mono text-mono-sm tabular-nums">EF 1.18</span>
+          </div>
+          <div class="grid grid-cols-3 gap-xs pt-xs border-t border-border-subtle">
+            <div>
+              <span class="block font-body text-body-sm text-text-secondary">Jarak</span>
+              <span class="font-mono text-mono-md text-on-surface tabular-nums">5.12 km</span>
+            </div>
+            <div>
+              <span class="block font-body text-body-sm text-text-secondary">Avg Pace</span>
+              <span class="font-mono text-mono-md text-on-surface tabular-nums">07:14 /km</span>
+            </div>
+            <div>
+              <span class="block font-body text-body-sm text-text-secondary">Avg HR</span>
+              <span class="font-mono text-mono-md text-primary tabular-nums">138 bpm</span>
+            </div>
+          </div>
+        </a>
+
+        <a href="#detail-sesi" class="bg-surface-card border border-border-subtle border-l-4 border-l-info rounded-lg p-md flex flex-col gap-sm hover:border-primary/50 transition-colors">
+          <div class="flex items-start justify-between gap-sm">
+            <div>
+              <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">30 Nov · Long Run Z2 · GPX</span>
+              <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Long Run Akhir Pekan</h2>
+            </div>
+            <span class="px-sm py-xs rounded-sm bg-info-tint border border-info-border text-on-info-tint font-mono text-mono-sm tabular-nums">EF 1.15</span>
+          </div>
+          <div class="grid grid-cols-3 gap-xs pt-xs border-t border-border-subtle">
+            <div>
+              <span class="block font-body text-body-sm text-text-secondary">Jarak</span>
+              <span class="font-mono text-mono-md text-on-surface tabular-nums">8.40 km</span>
+            </div>
+            <div>
+              <span class="block font-body text-body-sm text-text-secondary">Avg Pace</span>
+              <span class="font-mono text-mono-md text-on-surface tabular-nums">07:28 /km</span>
+            </div>
+            <div>
+              <span class="block font-body text-body-sm text-text-secondary">Avg HR</span>
+              <span class="font-mono text-mono-md text-info tabular-nums">141 bpm</span>
+            </div>
+          </div>
+        </a>
+
+      </section>
+
+    </main>
+
+    <!-- Fixed Bottom Navigation Bar (72px + safe-area) -->
+    <nav aria-label="Navigasi Utama" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-30 h-[72px] bg-surface-card border-t border-border-subtle grid grid-cols-3 items-center px-sm">
+      <a href="#hari-ini" class="flex flex-col items-center justify-center gap-xs py-xs text-text-secondary hover:text-on-surface transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[22px]">today</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Hari Ini</span>
+      </a>
+      <a href="#jadwal" class="flex flex-col items-center justify-center gap-xs py-xs text-text-secondary hover:text-on-surface transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[22px]">calendar_month</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Jadwal</span>
+      </a>
+      <a href="#statistik" aria-current="page" class="flex flex-col items-center justify-center gap-xs py-xs text-primary">
+        <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;">monitoring</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Statistik</span>
+      </a>
+    </nav>
+
+  </div>
+
+
+</body></html>

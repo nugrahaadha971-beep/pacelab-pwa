@@ -1,0 +1,252 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Profil Pelari — LAJU</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#0B0F17',
+        'on-surface': '#F8FAFC',
+        'surface-card': '#141B29',
+        'on-surface-card': '#F8FAFC',
+        'surface-inset': '#1B2436',
+        'on-surface-inset': '#F8FAFC',
+        'border-subtle': '#1E293B',
+        'text-secondary': '#94A3B8',
+        'text-muted': '#64748B',
+        'primary': '#A3E635',
+        'on-primary': '#0B0F17',
+        'primary-tint': '#121F00',
+        'on-primary-tint': '#D4FF93',
+        'primary-border': '#334F00',
+        'secondary': '#F59E0B',
+        'on-secondary': '#0B0F17',
+        'secondary-tint': '#2A1700',
+        'on-secondary-tint': '#FFDDB8',
+        'secondary-border': '#653E00',
+        'info': '#38BDF8',
+        'on-info': '#0B0F17',
+        'info-tint': '#001E2C',
+        'on-info-tint': '#C4E7FF',
+        'info-border': '#004C69',
+        'danger': '#FF5449',
+        'on-danger': '#0B0F17',
+        'danger-tint': '#410002',
+        'on-danger-tint': '#FFDAD6',
+        'zone-1': '#64748B',
+        'zone-2': '#38BDF8',
+        'zone-3': '#10B981',
+        'zone-4': '#F59E0B',
+        'zone-5': '#F43F5E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-xs': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-xl': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-lg': ['20px', { lineHeight: '24px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&amp;family=Plus+Jakarta+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-surface flex flex-col relative pb-12" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Contextual Header -->
+    <header class="sticky top-0 z-30 h-14 px-lg bg-surface/90 backdrop-blur-md border-b border-border-subtle flex items-center justify-between gap-sm">
+      <div class="flex items-center gap-sm">
+        <a href="#hari-ini" aria-label="Kembali" class="w-9 h-9 rounded-full bg-surface-card border border-border-subtle flex items-center justify-center text-on-surface">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </a>
+        <h1 class="font-headline text-headline-md text-on-surface" data-design-text-token="headline-md">Profil &amp; Pengaturan</h1>
+      </div>
+      <button type="button" class="px-md py-xs rounded-sm bg-primary text-on-primary font-label text-label-xs">
+        <span data-design-text-token="label-xs">Simpan</span>
+      </button>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-lg pt-lg flex flex-col gap-lg">
+
+      <!-- Runner Biometrics -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Biometrik Pelari</h2>
+        <div class="grid grid-cols-2 gap-sm">
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <span class="font-body text-body-sm text-text-secondary">Usia</span>
+            <span class="font-mono text-mono-md text-on-surface tabular-nums">31 thn</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <span class="font-body text-body-sm text-text-secondary">Jenis Kelamin</span>
+            <span class="font-label text-label-md text-on-surface">Pria</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <span class="font-body text-body-sm text-text-secondary">Resting HR</span>
+            <span class="font-mono text-mono-md text-info tabular-nums">54 bpm</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <span class="font-body text-body-sm text-text-secondary">Max HR</span>
+            <span class="font-mono text-mono-md text-secondary tabular-nums">189 bpm</span>
+          </div>
+        </div>
+        <div class="flex items-center justify-between bg-surface-inset border border-border-subtle rounded-md p-md">
+          <span class="font-label text-label-md text-on-surface-inset">Metode Zona HR</span>
+          <div class="flex gap-xs">
+            <span class="px-sm py-xs rounded-sm bg-primary-tint border border-primary-border text-on-primary-tint font-label text-label-xs">HRR</span>
+            <span class="px-sm py-xs rounded-sm bg-surface-card border border-border-subtle text-text-secondary font-label text-label-xs">%MaxHR</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Heart Rate Zone 1-5 Table -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Tabel Zona Detak Jantung (Z1–Z5)</h2>
+        <div class="flex flex-col gap-xs">
+          <div class="flex items-center justify-between bg-surface-inset rounded-sm px-md py-sm border-l-4 border-l-zone-1">
+            <span class="font-label text-label-md text-on-surface">Z1 · Pemulihan</span>
+            <span class="font-mono text-mono-sm text-text-secondary tabular-nums">114–124 bpm</span>
+          </div>
+          <div class="flex items-center justify-between bg-surface-inset rounded-sm px-md py-sm border-l-4 border-l-zone-2">
+            <span class="font-label text-label-md text-on-surface">Z2 · Easy Aerobik</span>
+            <span class="font-mono text-mono-sm text-info tabular-nums">125–142 bpm</span>
+          </div>
+          <div class="flex items-center justify-between bg-surface-inset rounded-sm px-md py-sm border-l-4 border-l-zone-3">
+            <span class="font-label text-label-md text-on-surface">Z3 · Tempo</span>
+            <span class="font-mono text-mono-sm text-on-surface tabular-nums">143–153 bpm</span>
+          </div>
+          <div class="flex items-center justify-between bg-surface-inset rounded-sm px-md py-sm border-l-4 border-l-zone-4">
+            <span class="font-label text-label-md text-on-surface">Z4 · Ambang (Threshold)</span>
+            <span class="font-mono text-mono-sm text-secondary tabular-nums">154–166 bpm</span>
+          </div>
+          <div class="flex items-center justify-between bg-surface-inset rounded-sm px-md py-sm border-l-4 border-l-zone-5">
+            <span class="font-label text-label-md text-on-surface">Z5 · VO2max</span>
+            <span class="font-mono text-mono-sm text-danger tabular-nums">167–189 bpm</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Target Race Settings -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Target Lomba</h2>
+        <div class="grid grid-cols-3 gap-sm">
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-sm">
+            <span class="block font-body text-body-sm text-text-secondary">Jarak</span>
+            <span class="font-mono text-mono-md text-primary tabular-nums">10K</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-sm">
+            <span class="block font-body text-body-sm text-text-secondary">Target</span>
+            <span class="font-mono text-mono-md text-on-surface tabular-nums">00:55:00</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-sm">
+            <span class="block font-body text-body-sm text-text-secondary">Tanggal</span>
+            <span class="font-mono text-mono-sm text-on-surface tabular-nums">17 Jan 27</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Running Shoe Mileage Manager -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <header class="flex items-center justify-between">
+          <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Manajer Jarak Sepatu</h2>
+          <button type="button" class="px-sm py-xs rounded-sm bg-primary-tint border border-primary-border text-on-primary-tint font-label text-label-xs">
+            <span data-design-text-token="label-xs">+ Tambah Sepatu</span>
+          </button>
+        </header>
+
+        <div class="flex flex-col gap-sm">
+          <div class="bg-surface-inset border border-secondary-border rounded-md p-md flex flex-col gap-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-md text-on-surface">ASICS Gel-Cumulus 28</span>
+              <span class="font-mono text-mono-sm text-secondary tabular-nums">680 / 800 km</span>
+            </div>
+            <div class="w-full h-2 bg-surface-card rounded-full overflow-hidden">
+              <div class="h-full bg-secondary rounded-full" style="width: 85%;"></div>
+            </div>
+          </div>
+
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <div class="flex items-center justify-between">
+              <span class="font-label text-label-md text-on-surface">Adidas Adizero SL2</span>
+              <span class="font-mono text-mono-sm text-primary tabular-nums">210 / 700 km</span>
+            </div>
+            <div class="w-full h-2 bg-surface-card rounded-full overflow-hidden">
+              <div class="h-full bg-primary rounded-full" style="width: 30%;"></div>
+            </div>
+          </div>
+        </div>
+      </article>
+
+      <!-- Gemini API Key & JSON Backup -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">AI Coach &amp; Cadangan Data</h2>
+        <div class="flex flex-col gap-xs">
+          <label class="font-label text-label-md text-text-secondary">Gemini API Key</label>
+          <input type="password" value="AIzaSy••••••••••••••••••••" class="w-full bg-surface-inset border border-border-subtle rounded-md px-md py-sm font-mono text-mono-sm text-on-surface focus:border-primary focus:ring-0">
+        </div>
+        <div class="grid grid-cols-2 gap-sm pt-xs">
+          <button type="button" class="py-md rounded-md bg-info-tint border border-info-border text-on-info-tint font-label text-label-md inline-flex items-center justify-center gap-xs">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">download</span>
+            <span data-design-text-token="label-md">Ekspor JSON</span>
+          </button>
+          <button type="button" class="py-md rounded-md bg-surface-inset border border-border-subtle text-on-surface font-label text-label-md inline-flex items-center justify-center gap-xs">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">upload</span>
+            <span data-design-text-token="label-md">Impor JSON</span>
+          </button>
+        </div>
+      </article>
+
+    </main>
+  </div>
+
+
+</body></html>

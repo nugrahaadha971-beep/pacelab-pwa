@@ -1,0 +1,410 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Jadwal — LAJU</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#0B0F17',
+        'on-surface': '#F8FAFC',
+        'surface-card': '#141B29',
+        'on-surface-card': '#F8FAFC',
+        'surface-inset': '#1B2436',
+        'on-surface-inset': '#F8FAFC',
+        'border-subtle': '#1E293B',
+        'text-secondary': '#94A3B8',
+        'text-muted': '#64748B',
+        'primary': '#A3E635',
+        'on-primary': '#0B0F17',
+        'primary-tint': '#121F00',
+        'on-primary-tint': '#D4FF93',
+        'primary-border': '#334F00',
+        'secondary': '#F59E0B',
+        'on-secondary': '#0B0F17',
+        'secondary-tint': '#2A1700',
+        'on-secondary-tint': '#FFDDB8',
+        'secondary-border': '#653E00',
+        'info': '#38BDF8',
+        'on-info': '#0B0F17',
+        'info-tint': '#001E2C',
+        'on-info-tint': '#C4E7FF',
+        'info-border': '#004C69',
+        'danger': '#FF5449',
+        'on-danger': '#0B0F17',
+        'danger-tint': '#410002',
+        'on-danger-tint': '#FFDAD6',
+        'zone-1': '#64748B',
+        'zone-2': '#38BDF8',
+        'zone-3': '#10B981',
+        'zone-4': '#F59E0B',
+        'zone-5': '#F43F5E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-xs': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-xl': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-lg': ['20px', { lineHeight: '24px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&amp;family=Plus+Jakarta+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-surface flex flex-col relative pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Sticky Top Header (56px) -->
+    <header class="sticky top-0 z-30 h-14 px-lg bg-surface/90 backdrop-blur-md border-b border-border-subtle flex items-center justify-between">
+      <div class="flex items-center gap-sm">
+        <svg width="26" height="20" viewBox="0 0 26 20" fill="none" aria-hidden="true">
+          <path d="M2 16L8.5 4H14L7.5 16H2Z" fill="#A3E635"></path>
+          <path d="M11 16L17.5 4H24L21.5 8.5H17.5L15.5 12H19.5L17.5 16H11Z" fill="#F8FAFC"></path>
+        </svg>
+        <span class="font-headline text-headline-md tracking-tight text-on-surface" data-design-text-token="headline-md">LAJU</span>
+      </div>
+      <button data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Profil" class="inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface-card border border-border-subtle text-on-surface hover:border-primary/50 transition-colors duration-state-change ease-state-change">
+        <span class="material-symbols-outlined text-[20px]">person</span>
+      </button>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 px-lg pt-lg flex flex-col gap-lg">
+
+      <!-- 1. Compact Race Target Bar -->
+      <section class="bg-surface-card border border-border-subtle rounded-lg px-lg py-md flex items-center justify-between gap-sm">
+        <div class="flex items-center gap-sm min-w-0">
+          <span class="material-symbols-outlined text-primary text-[18px] shrink-0" aria-hidden="true">flag</span>
+          <p class="font-mono text-mono-sm text-on-surface tabular-nums truncate" data-design-text-token="mono-sm">Target: 10K · 17 Jan 2027 (H-42)</p>
+        </div>
+        <button type="button" class="px-md py-xs rounded-sm bg-surface-inset border border-border-subtle text-primary font-label text-label-xs shrink-0 hover:border-primary/50">
+          <span data-design-text-token="label-xs">Edit</span>
+        </button>
+      </section>
+
+      <!-- 2. Program & Preset 80:20 Hub Card -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <header class="flex flex-col gap-xs">
+          <span class="font-label text-label-xs text-primary uppercase tracking-wider" data-design-text-token="label-xs">Program Aktif</span>
+          <h1 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Aktif: Pemula 80:20 · Level 1 · 6 minggu</h1>
+        </header>
+
+        <div class="flex flex-wrap gap-sm">
+          <button type="button" class="px-md py-sm rounded-sm bg-primary text-on-primary font-label text-label-xs">
+            <span data-design-text-token="label-xs">+ Buat Program Sendiri</span>
+          </button>
+          <button type="button" class="px-md py-sm rounded-sm bg-surface-inset border border-border-subtle text-on-surface-inset font-label text-label-xs">
+            <span data-design-text-token="label-xs">Impor JSON</span>
+          </button>
+          <button type="button" class="px-md py-sm rounded-sm bg-surface-inset border border-primary-border text-primary font-label text-label-xs">
+            <span data-design-text-token="label-xs">Preset &amp; Tersimpan</span>
+          </button>
+        </div>
+
+        <!-- Expandable 3-Tier 80:20 Preset Cards -->
+        <div class="flex flex-col gap-sm pt-xs border-t border-border-subtle">
+          <div class="bg-surface-inset border border-primary-border rounded-md p-md flex flex-col gap-sm">
+            <div class="flex items-center justify-between gap-sm">
+              <div>
+                <p class="font-title text-title-sm text-on-surface-inset" data-design-text-token="title-sm">Pemula 80:20</p>
+                <p class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">6 minggu · Istirahat Sen &amp; Kam · Deload M4</p>
+              </div>
+              <span class="px-sm py-xs rounded-full bg-primary-tint border border-primary-border text-on-primary-tint font-label text-label-xs" data-design-text-token="label-xs">Aktif</span>
+            </div>
+            <div class="grid grid-cols-2 gap-sm">
+              <button type="button" class="py-sm rounded-sm bg-primary text-on-primary font-label text-label-xs">
+                <span data-design-text-token="label-xs">Terapkan</span>
+              </button>
+              <button type="button" class="py-sm rounded-sm bg-surface-card border border-border-subtle text-on-surface font-label text-label-xs">
+                <span data-design-text-token="label-xs">Duplikat &amp; Edit</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex items-center justify-between gap-sm">
+            <div>
+              <p class="font-title text-title-sm text-on-surface-inset" data-design-text-token="title-sm">Menengah 80:20</p>
+              <p class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">6 minggu · Istirahat Sen &amp; Kam · Deload M4</p>
+            </div>
+            <span class="material-symbols-outlined text-text-secondary text-[20px]">expand_more</span>
+          </div>
+
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex items-center justify-between gap-sm">
+            <div>
+              <p class="font-title text-title-sm text-on-surface-inset" data-design-text-token="title-sm">Lanjut 80:20</p>
+              <p class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">6 minggu · Istirahat Sen &amp; Kam · Deload M4</p>
+            </div>
+            <span class="material-symbols-outlined text-text-secondary text-[20px]">expand_more</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 3. Weekly Strip & Sleep Score Readiness -->
+      <section class="flex flex-col gap-md">
+        <div class="bg-surface-card border border-border-subtle rounded-lg p-md flex flex-col gap-md">
+          <div class="flex items-center justify-between">
+            <button type="button" aria-label="Minggu sebelumnya" class="w-8 h-8 rounded-sm bg-surface-inset border border-border-subtle flex items-center justify-center text-text-secondary hover:text-on-surface">
+              <span class="material-symbols-outlined text-[18px]">chevron_left</span>
+            </button>
+            <span class="font-label text-label-md text-on-surface" data-design-text-token="label-md">Minggu 1 · 1–7 Des</span>
+            <button type="button" aria-label="Minggu berikutnya" class="w-8 h-8 rounded-sm bg-surface-inset border border-border-subtle flex items-center justify-center text-text-secondary hover:text-on-surface">
+              <span class="material-symbols-outlined text-[18px]">chevron_right</span>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-7 gap-xs">
+            <div class="flex flex-col items-center gap-xs py-sm rounded-sm bg-surface-inset border border-border-subtle">
+              <span class="font-label text-label-xs text-text-secondary" data-design-text-token="label-xs">Sen</span>
+              <span class="font-mono text-mono-sm text-text-secondary tabular-nums" data-design-text-token="mono-sm">1</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-text-muted"></span>
+            </div>
+            <div class="flex flex-col items-center gap-xs py-sm rounded-sm bg-surface-inset border border-border-subtle">
+              <span class="font-label text-label-xs text-text-secondary" data-design-text-token="label-xs">Sel</span>
+              <span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">2</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </div>
+            <div class="flex flex-col items-center gap-xs py-sm rounded-sm bg-surface-inset border border-border-subtle">
+              <span class="font-label text-label-xs text-text-secondary" data-design-text-token="label-xs">Rab</span>
+              <span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">3</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </div>
+            <div class="flex flex-col items-center gap-xs py-sm rounded-sm bg-surface-inset border border-border-subtle">
+              <span class="font-label text-label-xs text-text-secondary" data-design-text-token="label-xs">Kam</span>
+              <span class="font-mono text-mono-sm text-text-secondary tabular-nums" data-design-text-token="mono-sm">4</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-text-muted"></span>
+            </div>
+            <div class="flex flex-col items-center gap-xs py-sm rounded-sm bg-surface-inset border border-border-subtle">
+              <span class="font-label text-label-xs text-text-secondary" data-design-text-token="label-xs">Jum</span>
+              <span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">5</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-primary"></span>
+            </div>
+            <div class="flex flex-col items-center gap-xs py-sm rounded-sm bg-primary-tint border border-primary">
+              <span class="font-label text-label-xs text-on-primary-tint" data-design-text-token="label-xs">Sab</span>
+              <span class="font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">6</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-secondary"></span>
+            </div>
+            <div class="flex flex-col items-center gap-xs py-sm rounded-sm bg-surface-inset border border-border-subtle">
+              <span class="font-label text-label-xs text-text-secondary" data-design-text-token="label-xs">Min</span>
+              <span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">7</span>
+              <span class="w-1.5 h-1.5 rounded-full bg-info"></span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Compact 1-row Sleep Score Input Card -->
+        <div class="bg-surface-card border border-border-subtle rounded-lg p-md flex items-center justify-between gap-sm">
+          <div class="flex flex-col gap-xs">
+            <div class="flex items-center gap-sm">
+              <span class="material-symbols-outlined text-info text-[18px]" aria-hidden="true">bedtime</span>
+              <span class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Sleep Score</span>
+            </div>
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Batas HR Zona 2: ≤ 142 bpm</span>
+          </div>
+          <div class="flex items-center gap-sm">
+            <div class="flex items-center gap-xs bg-surface-inset border border-border-subtle rounded-sm px-sm py-xs">
+              <span class="font-mono text-mono-md text-on-surface tabular-nums" data-design-text-token="mono-md">82</span>
+              <span class="font-mono text-mono-sm text-text-secondary tabular-nums" data-design-text-token="mono-sm">/ 100</span>
+            </div>
+            <span class="px-md py-xs rounded-full bg-primary-tint border border-primary-border text-on-primary-tint font-label text-label-xs" data-design-text-token="label-xs">Prima</span>
+          </div>
+        </div>
+
+        <!-- Conditional Saran Penyesuaian Adaptif -->
+        <div class="bg-info-tint border border-info-border rounded-lg p-md flex flex-col gap-sm">
+          <div class="flex items-start gap-sm">
+            <span class="material-symbols-outlined text-info text-[18px] mt-0.5 shrink-0" aria-hidden="true">auto_awesome</span>
+            <div class="flex flex-col gap-xs">
+              <p class="font-label text-label-md text-on-info-tint" data-design-text-token="label-md">Saran Penyesuaian Adaptif</p>
+              <p class="font-body text-body-sm text-on-info-tint/90" data-design-text-token="body-sm">Sleep Score 82 (Prima) mendukung sesi Quality 20% hari ini dengan interval penuh.</p>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-sm">
+            <button type="button" class="py-sm rounded-sm bg-info text-on-info font-label text-label-xs">
+              <span data-design-text-token="label-xs">Terima</span>
+            </button>
+            <button type="button" class="py-sm rounded-sm bg-surface-card border border-info-border text-on-info-tint font-label text-label-xs">
+              <span data-design-text-token="label-xs">Tolak</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. Daily Session Cards & Action Buttons -->
+      <section class="flex flex-col gap-md">
+        <div class="grid grid-cols-3 gap-xs">
+          <button type="button" class="py-sm px-xs rounded-sm bg-surface-card border border-primary-border text-primary font-label text-label-xs text-center">
+            <span data-design-text-token="label-xs">Jadwal Hari Ini</span>
+          </button>
+          <button type="button" class="py-sm px-xs rounded-sm bg-surface-card border border-border-subtle text-on-surface font-label text-label-xs text-center">
+            <span data-design-text-token="label-xs">Susun Minggu</span>
+          </button>
+          <button type="button" class="py-sm px-xs rounded-sm bg-surface-card border border-border-subtle text-on-surface font-label text-label-xs text-center">
+            <span data-design-text-token="label-xs">+ Tambah Sesi</span>
+          </button>
+        </div>
+
+        <!-- Session Card 1 (Completed Easy Z2) -->
+        <article class="bg-surface-card border border-border-subtle rounded-lg p-md flex items-center justify-between gap-md">
+          <div class="flex items-start gap-md min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full bg-primary mt-1.5 shrink-0"></span>
+            <div class="flex flex-col gap-xs min-w-0">
+              <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Jum, 5 Des · Easy 80%</span>
+              <h3 class="font-title text-title-sm text-on-surface-card truncate" data-design-text-token="title-sm">Easy Z2 Aerobik</h3>
+              <div class="flex items-center gap-md">
+                <span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">2.5 km · 27 mnt</span>
+                <span class="font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">125–142 bpm</span>
+              </div>
+            </div>
+          </div>
+          <button type="button" aria-label="Tandai selesai" class="w-11 h-11 rounded-md bg-primary-tint border border-primary flex items-center justify-center text-primary shrink-0">
+            <span class="material-symbols-outlined text-[22px]">check</span>
+          </button>
+        </article>
+
+        <!-- Session Card 2 (Today Quality 20%) -->
+        <article class="bg-surface-card border border-secondary-border rounded-lg p-md flex items-center justify-between gap-md">
+          <div class="flex items-start gap-md min-w-0">
+            <span class="w-2.5 h-2.5 rounded-full bg-secondary mt-1.5 shrink-0"></span>
+            <div class="flex flex-col gap-xs min-w-0">
+              <span class="font-body text-body-sm text-secondary" data-design-text-token="body-sm">Sab, 6 Des · Quality 20%</span>
+              <h3 class="font-title text-title-sm text-on-surface-card truncate" data-design-text-token="title-sm">6×(1m Z3–4 / 2m Jalan)</h3>
+              <div class="flex items-center gap-md">
+                <span class="font-mono text-mono-sm text-on-surface tabular-nums" data-design-text-token="mono-sm">3.2 km · 25 mnt</span>
+                <span class="font-mono text-mono-sm text-secondary tabular-nums" data-design-text-token="mono-sm">154–166 bpm</span>
+              </div>
+            </div>
+          </div>
+          <button type="button" aria-label="Belum selesai" class="w-11 h-11 rounded-md bg-surface-inset border border-border-subtle flex items-center justify-center text-text-muted shrink-0">
+            <span class="material-symbols-outlined text-[22px]">check_box_outline_blank</span>
+          </button>
+        </article>
+      </section>
+
+      <!-- 5. Evaluasi Progres & Auto-Progression Card -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <header class="flex items-center justify-between">
+          <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Evaluasi Progres &amp; Auto-Progression</h2>
+          <span class="font-mono text-mono-sm text-primary tabular-nums" data-design-text-token="mono-sm">M1</span>
+        </header>
+
+        <div class="grid grid-cols-2 gap-sm">
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Kepatuhan Jadwal</span>
+            <span class="font-mono text-mono-lg text-primary tabular-nums" data-design-text-token="mono-lg">88%</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Rasio 80:20 Aktual</span>
+            <span class="font-mono text-mono-lg text-on-surface-inset tabular-nums" data-design-text-token="mono-lg">81:19</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Beban ACWR</span>
+            <span class="font-mono text-mono-lg text-primary tabular-nums" data-design-text-token="mono-lg">1.08</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex flex-col gap-xs">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Tren EF (GAP-setara)</span>
+            <span class="font-mono text-mono-lg text-info tabular-nums" data-design-text-token="mono-lg">+4.2%</span>
+          </div>
+        </div>
+
+        <!-- Single-variable level-up radio buttons -->
+        <div class="flex flex-col gap-xs pt-xs border-t border-border-subtle">
+          <span class="font-label text-label-xs text-text-secondary" data-design-text-token="label-xs">Pilih 1 Variabel Progresi Minggu Depan</span>
+          <label class="flex items-center justify-between bg-primary-tint border border-primary-border rounded-md px-md py-sm cursor-pointer">
+            <span class="font-label text-label-md text-on-primary-tint" data-design-text-token="label-md">Volume +8–10%</span>
+            <input type="radio" name="progression" checked class="text-primary bg-surface-inset border-primary-border focus:ring-primary">
+          </label>
+          <label class="flex items-center justify-between bg-surface-inset border border-border-subtle rounded-md px-md py-sm cursor-pointer">
+            <span class="font-label text-label-md text-on-surface-inset" data-design-text-token="label-md">Pace −5–10 dtk/km</span>
+            <input type="radio" name="progression" class="text-primary bg-surface-inset border-border-subtle focus:ring-primary">
+          </label>
+          <label class="flex items-center justify-between bg-surface-inset border border-border-subtle rounded-md px-md py-sm cursor-pointer">
+            <span class="font-label text-label-md text-on-surface-inset" data-design-text-token="label-md">Naik Tier</span>
+            <input type="radio" name="progression" class="text-primary bg-surface-inset border-border-subtle focus:ring-primary">
+          </label>
+        </div>
+
+        <div class="grid grid-cols-3 gap-sm">
+          <button type="button" class="col-span-2 py-md rounded-md bg-primary text-on-primary font-label text-label-md">
+            <span data-design-text-token="label-md">Terima &amp; Naikkan Volume</span>
+          </button>
+          <button type="button" class="py-md rounded-md bg-surface-inset border border-border-subtle text-text-secondary font-label text-label-md">
+            <span data-design-text-token="label-md">Tolak</span>
+          </button>
+        </div>
+
+        <button type="button" class="w-full py-sm rounded-md bg-info-tint border border-info-border text-on-info-tint font-label text-label-md inline-flex items-center justify-center gap-xs">
+          <span class="material-symbols-outlined text-[16px]" aria-hidden="true">psychology</span>
+          <span data-design-text-token="label-md">Penjelasan AI Coach</span>
+        </button>
+      </article>
+
+    </main>
+
+    <!-- Fixed Bottom Navigation Bar (72px + safe-area) -->
+    <nav aria-label="Navigasi Utama" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-30 h-[72px] bg-surface-card border-t border-border-subtle grid grid-cols-3 items-center px-sm">
+      <a href="#hari-ini" class="flex flex-col items-center justify-center gap-xs py-xs text-text-secondary hover:text-on-surface transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[22px]">today</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Hari Ini</span>
+      </a>
+      <a href="#jadwal" aria-current="page" class="flex flex-col items-center justify-center gap-xs py-xs text-primary">
+        <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;">calendar_month</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Jadwal</span>
+      </a>
+      <a href="#statistik" class="flex flex-col items-center justify-center gap-xs py-xs text-text-secondary hover:text-on-surface transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[22px]">monitoring</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Statistik</span>
+      </a>
+    </nav>
+
+  </div>
+
+
+</body></html>

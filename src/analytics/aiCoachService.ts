@@ -6,7 +6,6 @@ import {
   type DailyAiWorkoutResult,
   type ProgramEvaluationResult,
 } from './aiResponseParser.ts';
-import { SLEEP_LOW_THRESHOLD } from './thresholds.ts';
 import { computeProgramCompliancePct } from './progressSummary.ts';
 import {
   buildAiCoachPrompt,
@@ -596,15 +595,9 @@ export async function generateWeeklyAiSchedule(
 
   try {
     const res = await generateAiTrainingPlan(input, { ...opts, apiKey, isOnline: online });
-    if (
-      input.sleepScore != null &&
-      Number.isFinite(input.sleepScore) &&
-      input.sleepScore < SLEEP_LOW_THRESHOLD &&
-      res.sessions[0]?.kind === 'speed'
-    ) {
+    if (input.acwr.status === 'high_fatigue' && res.sessions[0]?.kind === 'speed') {
       const dailyFallback = buildRuleBasedDailyWorkout({
         dateIso: res.sessions[0].date,
-        sleepScore: input.sleepScore,
         profile: input.profile,
         acwr: input.acwr,
         efTrend: input.efTrend,

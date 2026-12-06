@@ -41,6 +41,7 @@ import { recommend8020PresetId } from '../plans/planSelector';
 import {
   addCustomSession,
   addDays,
+  dayNum,
   deleteSession,
   formatDayMonthYear,
   getMondayIso,
@@ -60,8 +61,6 @@ import {
 import { DAY_MS } from '../analytics/workload';
 import { todayStr } from './format';
 import CustomProgramModal from './CustomProgramModal';
-import ProgramEvaluationCard from './ProgramEvaluationCard';
-import RaceDayCard from './RaceDayCard';
 import TargetRaceModal from './TargetRaceModal';
 import TrainingPlan from './TrainingPlan';
 import WorkoutBuilderModal from './WorkoutBuilderModal';
@@ -90,7 +89,6 @@ export default function Program({
 
   const [targetModalOpen, setTargetModalOpen] = useState(false);
   const [st, setSt] = useState<ScheduleState>(loadScheduleState);
-  const [scheduleVersion, setScheduleVersion] = useState(0);
   const [weekStartIso, setWeekStartIso] = useState(() => getMondayIso(todayIso));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [builderState, setBuilderState] = useState<{
@@ -104,7 +102,7 @@ export default function Program({
   const [activeProgramId, setActiveProgramIdState] = useState<string | null>(
     getActiveCustomProgramId,
   );
-  const [presetsExpanded, setPresetsExpanded] = useState(() => !getActiveCustomProgramId());
+  const [programPanelOpen, setProgramPanelOpen] = useState(false);
   const [programModalState, setProgramModalState] = useState<{
     open: boolean;
     initialProgram: CustomProgram | null;
@@ -126,7 +124,6 @@ export default function Program({
   const updateSchedule = (next: ScheduleState) => {
     saveScheduleState(next);
     setSt(next);
-    setScheduleVersion((v) => v + 1);
   };
 
   const profileRaceIso = profile.targetRaceDate > 0 ? isoFromRaceTs(profile.targetRaceDate) : '';
@@ -191,7 +188,7 @@ export default function Program({
       `Program "${program.name}" disimpan dan diterapkan ke kalender latihan.`,
     );
     setProgramModalState({ open: false, initialProgram: null });
-    setPresetsExpanded(false);
+    setProgramPanelOpen(false);
   };
 
   const handleDeleteCustomProgram = async (prog: CustomProgram) => {
@@ -284,9 +281,7 @@ export default function Program({
       extraDeletedIds: builderState.baseIdsOnDate ?? [],
       markClearedIfEmpty: (builderState.remainingIfDeleted ?? 0) === 0,
     });
-    saveScheduleState(nextState);
-    setSt(nextState);
-    setScheduleVersion((v) => v + 1);
+    updateSchedule(nextState);
     setBuilderState(null);
   };
 
@@ -297,144 +292,162 @@ export default function Program({
         ? 'FM'
         : profile.targetDistance;
 
-  const countdownLabel =
+  const currentProgramWeek = activeProgram
+    ? Math.min(
+        activeProgram.totalWeeks,
+        Math.max(
+          1,
+          Math.floor((dayNum(weekStartIso) - dayNum(getMondayIso(activeProgram.startDate))) / 7) + 1,
+        ),
+      )
+    : null;
+
+  const programSummaryTitle = activeProgram
+    ? `${activeProgram.name} · Minggu ${currentProgramWeek}/${activeProgram.totalWeeks}`
+    : st.programTitle?.trim() || 'Program Latihan';
+
+  const targetBadgeLabel =
     daysLeft == null
-      ? ''
+      ? validRaceIso
+        ? `${distanceTitle} · ${formatDayMonthYear(validRaceIso)}`
+        : `${distanceTitle} · Atur Target`
       : daysLeft === 0
-        ? ' (H-0)'
+        ? `${distanceTitle} · H-0`
         : daysLeft < 0
-          ? ' (Lewat)'
-          : ` (H-${daysLeft})`;
+          ? `${distanceTitle} · Lewat`
+          : `${distanceTitle} · H-${daysLeft}`;
 
   return (
-    <div className="space-y-4">
-      {/* Header 1 baris: Target Lomba + tombol Edit */}
-      <header
-        aria-label="Target Lomba"
-        className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-[#121215] px-4 py-2.5"
-      >
-        <h1 className="min-w-0 truncate font-display text-sm font-extrabold tracking-tight text-white sm:text-base">
-          Target: {distanceTitle} · {validRaceIso ? formatDayMonthYear(validRaceIso) : 'Atur Tanggal'}
-          {countdownLabel && <span className="font-mono text-[#BEF264]">{countdownLabel}</span>}
-        </h1>
-
-        <button
-          type="button"
-          onClick={() => setTargetModalOpen(true)}
-          className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 bg-[#18181D] px-3 text-xs font-bold text-[#BEF264] transition hover:border-[#BEF264]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-        >
-          <Pencil size={12} aria-hidden />
-          <span>Edit</span>
-        </button>
-      </header>
-
-      {/* Hub Custom Program Builder & 3-Tier Preset 80:20 */}
-      <section aria-label="Program dan Preset 80:20" className="sport-card p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="min-w-0">
-            <h2 className="font-display text-sm font-extrabold text-white sm:text-base">
-              Program &amp; Preset 80:20
-            </h2>
-            <p className="mt-0.5 text-xs text-zinc-400">
-              {activeProgram
-                ? `Aktif: ${activeProgram.name} · Level ${activeProgram.generationLevel} · ${activeProgram.totalWeeks} minggu`
-                : 'Pilih salah satu preset 6 minggu atau susun program kustom sendiri.'}
-            </p>
+    <div className="space-y-3">
+      {/* Header Ringkas Gabungan: Program Aktif + Target Lomba + Accordion Atur Program */}
+      <section aria-label="Ringkasan Program dan Target Lomba" className="sport-card overflow-hidden">
+        <div className="flex items-center justify-between gap-2.5 px-3.5 py-2.5">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+            <h1 className="truncate font-display text-sm font-extrabold tracking-tight text-white sm:text-base">
+              {programSummaryTitle}
+            </h1>
+            <span className="inline-flex shrink-0 items-center rounded-lg border border-[#BEF264]/30 bg-[#BEF264]/10 px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-[#BEF264]">
+              {targetBadgeLabel}
+            </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => {
-                setProgramError(null);
-                setProgramModalState({ open: true, initialProgram: null });
-              }}
-              className="inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#BEF264] px-3.5 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d4fc82] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              onClick={() => setProgramPanelOpen((v) => !v)}
+              aria-expanded={programPanelOpen}
+              className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/10 bg-[#18181D] px-2.5 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
             >
-              <Plus size={14} strokeWidth={2.5} aria-hidden />
-              <span>+ Buat Program Sendiri</span>
-            </button>
-
-            <input
-              ref={importInputRef}
-              type="file"
-              accept="application/json,.json"
-              onChange={handleImportFile}
-              className="sr-only"
-              aria-label="Impor berkas JSON program kustom"
-            />
-            <button
-              type="button"
-              onClick={() => importInputRef.current?.click()}
-              className="inline-flex min-h-[42px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-3 text-xs font-bold text-zinc-200 transition hover:border-white/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-            >
-              <Upload size={14} aria-hidden />
-              <span>Impor JSON</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPresetsExpanded((v) => !v)}
-              aria-expanded={presetsExpanded}
-              className="inline-flex min-h-[42px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/10 bg-[#18181D] px-3 text-xs font-bold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-            >
-              <span>{presetsExpanded ? 'Tutup Preset' : 'Preset & Tersimpan'}</span>
+              <span>Atur Program</span>
               <ChevronDown
                 size={14}
-                className={`transition-transform ${presetsExpanded ? 'rotate-180' : ''}`}
+                className={`transition-transform ${programPanelOpen ? 'rotate-180' : ''}`}
                 aria-hidden
               />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setTargetModalOpen(true)}
+              aria-label="Edit Target"
+              title="Edit Target"
+              className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#18181D] text-[#BEF264] transition hover:border-[#BEF264]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            >
+              <Pencil size={14} aria-hidden />
             </button>
           </div>
         </div>
 
-        {activeProgram && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#BEF264]/25 bg-[#BEF264]/[0.06] px-3.5 py-2.5 text-xs">
-            <span className="font-semibold text-zinc-200">
-              {activeProgram.name} · Mulai{' '}
-              <span className="font-mono tabular-nums text-white">{activeProgram.startDate}</span>
-            </span>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setProgramModalState({ open: true, initialProgram: activeProgram })}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-bold text-zinc-200 hover:border-white/30"
-              >
-                <Pencil size={12} aria-hidden />
-                <span>Edit</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleExportProgram(activeProgram)}
-                className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-bold text-zinc-200 hover:border-white/30"
-              >
-                <Download size={12} aria-hidden />
-                <span>Ekspor JSON</span>
-              </button>
+        <input
+          ref={importInputRef}
+          type="file"
+          accept="application/json,.json"
+          onChange={handleImportFile}
+          className="sr-only"
+          aria-label="Impor berkas JSON program kustom"
+        />
+
+        {programPanelOpen && (
+          <div className="space-y-4 border-t border-white/[0.08] p-3.5 sm:p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="font-display text-sm font-extrabold text-white">
+                  Program &amp; Preset 80:20
+                </h2>
+                <p className="mt-0.5 text-xs text-zinc-400">
+                  {activeProgram
+                    ? `Aktif: ${activeProgram.name} · Level ${activeProgram.generationLevel} · ${activeProgram.totalWeeks} minggu`
+                    : 'Pilih salah satu preset 6 minggu atau susun program kustom sendiri.'}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProgramError(null);
+                    setProgramModalState({ open: true, initialProgram: null });
+                  }}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#A3E635] px-3.5 text-xs font-extrabold text-[#09090B] transition hover:bg-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                >
+                  <Plus size={14} strokeWidth={2.5} aria-hidden />
+                  <span>Buat Program Sendiri</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-3 text-xs font-bold text-zinc-200 transition hover:border-white/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                >
+                  <Upload size={14} aria-hidden />
+                  <span>Impor JSON</span>
+                </button>
+              </div>
             </div>
-          </div>
-        )}
 
-        {programNotice && (
-          <p className="mt-2.5 rounded-xl border border-[#BEF264]/30 bg-[#BEF264]/10 px-3 py-2 text-xs text-[#BEF264]">
-            {programNotice}
-          </p>
-        )}
-        {programError && (
-          <p role="alert" className="mt-2.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-            {programError}
-          </p>
-        )}
+            {activeProgram && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#BEF264]/25 bg-[#BEF264]/[0.06] px-3.5 py-2.5 text-xs">
+                <span className="font-semibold text-zinc-200">
+                  {activeProgram.name} · Mulai{' '}
+                  <span className="font-mono tabular-nums text-white">{activeProgram.startDate}</span>
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setProgramModalState({ open: true, initialProgram: activeProgram })}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-bold text-zinc-200 hover:border-white/30"
+                  >
+                    <Pencil size={12} aria-hidden />
+                    <span>Edit</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleExportProgram(activeProgram)}
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-bold text-zinc-200 hover:border-white/30"
+                  >
+                    <Download size={12} aria-hidden />
+                    <span>Ekspor JSON</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
-        {presetsExpanded && (
-          <div className="mt-4 space-y-4 border-t border-white/[0.08] pt-4">
+            {programNotice && (
+              <p className="rounded-xl border border-[#BEF264]/30 bg-[#BEF264]/10 px-3 py-2 text-xs text-[#BEF264]">
+                {programNotice}
+              </p>
+            )}
+            {programError && (
+              <p role="alert" className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {programError}
+              </p>
+            )}
+
             {/* 3 Preset Bawaan 80:20 */}
             <div>
-              <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
-                  3 Preset Bawaan 80:20 (6 Minggu · Senin &amp; Kamis Libur · M4 Deload)
-                </h3>
-              </div>
+              <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
+                3 Preset Bawaan 80:20 (6 Minggu · Senin &amp; Kamis Libur · M4 Deload)
+              </h3>
 
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
                 {PRESET_8020_TIERS.map((preset) => {
@@ -597,40 +610,6 @@ export default function Program({
           setBuilderState({ mode: 'edit', session, baseIdsOnDate, remainingIfDeleted })
         }
       />
-
-      {/* Evaluasi Progres & Auto-Progression Siklus */}
-      <ProgramEvaluationCard
-        profile={profile}
-        workouts={workouts}
-        activeProgram={activeProgram}
-        scheduleVersion={scheduleVersion}
-        onProgramApplied={() => {
-          const next = loadScheduleState();
-          setSt(next);
-          setScheduleVersion((v) => v + 1);
-          refreshCustomPrograms();
-        }}
-      />
-
-      {/* Analisa D-Day Lomba (Inline Terpadu) */}
-      <details className="group sport-card overflow-hidden">
-        <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-sm font-bold text-white">
-          <span>Analisa Kesiapan &amp; Strategi Lomba</span>
-          <ChevronDown
-            className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180"
-            aria-hidden
-          />
-        </summary>
-        <div className="border-t border-white/[0.08] p-3 sm:p-4">
-          <RaceDayCard
-            profile={profile}
-            workouts={workouts}
-            simDistance={profile.targetDistance}
-            simDateIso={profileRaceIso}
-            hideTargetControls
-          />
-        </div>
-      </details>
 
       {targetModalOpen && (
         <TargetRaceModal

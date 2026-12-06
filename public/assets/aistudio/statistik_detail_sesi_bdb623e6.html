@@ -1,0 +1,266 @@
+<!DOCTYPE html><html lang="id"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Detail Sesi — LAJU</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'surface': '#0B0F17',
+        'on-surface': '#F8FAFC',
+        'surface-card': '#141B29',
+        'on-surface-card': '#F8FAFC',
+        'surface-inset': '#1B2436',
+        'on-surface-inset': '#F8FAFC',
+        'border-subtle': '#1E293B',
+        'text-secondary': '#94A3B8',
+        'text-muted': '#64748B',
+        'primary': '#A3E635',
+        'on-primary': '#0B0F17',
+        'primary-tint': '#121F00',
+        'on-primary-tint': '#D4FF93',
+        'primary-border': '#334F00',
+        'secondary': '#F59E0B',
+        'on-secondary': '#0B0F17',
+        'secondary-tint': '#2A1700',
+        'on-secondary-tint': '#FFDDB8',
+        'secondary-border': '#653E00',
+        'info': '#38BDF8',
+        'on-info': '#0B0F17',
+        'info-tint': '#001E2C',
+        'on-info-tint': '#C4E7FF',
+        'info-border': '#004C69',
+        'danger': '#FF5449',
+        'on-danger': '#0B0F17',
+        'danger-tint': '#410002',
+        'on-danger-tint': '#FFDAD6',
+        'zone-1': '#64748B',
+        'zone-2': '#38BDF8',
+        'zone-3': '#10B981',
+        'zone-4': '#F59E0B',
+        'zone-5': '#F43F5E',
+      },
+      borderRadius: {
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'full': '9999px',
+      },
+      spacing: {
+        'xs': '4px',
+        'sm': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        '2xl': '32px',
+      },
+      fontFamily: {
+        'headline': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.4px', fontWeight: '700' }],
+        'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.2px', fontWeight: '700' }],
+        'title-sm': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '400' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-xs': ['11px', { lineHeight: '14px', letterSpacing: '0.3px', fontWeight: '600' }],
+        'mono-xl': ['28px', { lineHeight: '32px', letterSpacing: '-0.5px', fontWeight: '700' }],
+        'mono-lg': ['20px', { lineHeight: '24px', letterSpacing: '-0.3px', fontWeight: '700' }],
+        'mono-md': ['14px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '600' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '220ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@600;700&amp;family=Plus+Jakarta+Sans:wght@400;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>.material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons { display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box; overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; }</style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[884px] w-full max-w-[390px] mx-auto bg-surface flex flex-col relative pb-24" data-stitch-vh="min-h-[884px]===min-h-screen">
+
+    <!-- Contextual Header -->
+    <header class="sticky top-0 z-30 h-14 px-lg bg-surface/90 backdrop-blur-md border-b border-border-subtle flex items-center justify-between gap-sm">
+      <div class="flex items-center gap-sm min-w-0">
+        <a href="#riwayat" aria-label="Kembali ke Riwayat" class="w-9 h-9 rounded-full bg-surface-card border border-border-subtle flex items-center justify-center text-on-surface shrink-0">
+          <span class="material-symbols-outlined text-[20px]">arrow_back</span>
+        </a>
+        <div class="min-w-0">
+          <h1 class="font-title text-title-sm text-on-surface truncate" data-design-text-token="title-sm">Interval 6×1m Z3–4 Sore</h1>
+          <p class="font-body text-body-sm text-text-secondary truncate" data-design-text-token="body-sm">5 Des 2026 · File .FIT</p>
+        </div>
+      </div>
+      <span class="px-sm py-xs rounded-full bg-secondary-tint border border-secondary-border text-on-secondary-tint font-label text-label-xs shrink-0">Quality</span>
+    </header>
+
+    <!-- Main Content (NO MAP — pure telemetry analysis) -->
+    <main class="flex-1 px-lg pt-lg flex flex-col gap-lg">
+
+      <!-- 2x2 Tabular KPI Grid -->
+      <section class="grid grid-cols-2 gap-sm">
+        <div class="bg-surface-card border border-border-subtle rounded-lg p-md flex flex-col gap-xs">
+          <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Jarak</span>
+          <span class="font-mono text-mono-lg text-on-surface tabular-nums" data-design-text-token="mono-lg">2.13 km</span>
+        </div>
+        <div class="bg-surface-card border border-border-subtle rounded-lg p-md flex flex-col gap-xs">
+          <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Waktu</span>
+          <span class="font-mono text-mono-lg text-on-surface tabular-nums" data-design-text-token="mono-lg">21:56</span>
+        </div>
+        <div class="bg-surface-card border border-border-subtle rounded-lg p-md flex flex-col gap-xs">
+          <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Avg Pace</span>
+          <span class="font-mono text-mono-md text-info tabular-nums" data-design-text-token="mono-md">10:17 /km</span>
+          <span class="font-mono text-mono-sm text-text-secondary tabular-nums" data-design-text-token="mono-sm">GAP 10:15</span>
+        </div>
+        <div class="bg-surface-card border border-border-subtle rounded-lg p-md flex flex-col gap-xs">
+          <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Avg HR</span>
+          <span class="font-mono text-mono-lg text-secondary tabular-nums" data-design-text-token="mono-lg">146 bpm</span>
+        </div>
+      </section>
+
+      <!-- Dual-Axis Pace & HR Timeline Chart with Work vs Rest Shaded Blocks -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <header class="flex flex-col gap-xs">
+          <div class="flex items-center justify-between gap-sm">
+            <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Timeline Pace &amp; Detak Jantung</h2>
+            <span class="font-label text-label-xs text-primary" data-design-text-token="label-xs">Dual-Axis</span>
+          </div>
+          <span class="inline-flex items-center gap-xs px-sm py-xs rounded-sm bg-primary-tint border border-primary-border text-on-primary-tint font-label text-label-xs w-fit">
+            <span class="material-symbols-outlined text-[14px]" aria-hidden="true">bolt</span>
+            <span data-design-text-token="label-xs">Pola Run-Walk Terdeteksi · Basis: Fase Kerja</span>
+          </span>
+        </header>
+
+        <svg viewBox="0 0 320 130" class="w-full h-32" role="img" aria-label="Grafik Dual-Axis Pace dan HR dengan blok interval Kerja vs Istirahat">
+          <!-- Shaded Work Blocks -->
+          <rect x="35" y="10" width="28" height="100" fill="#A3E635" fill-opacity="0.14"></rect>
+          <rect x="95" y="10" width="28" height="100" fill="#A3E635" fill-opacity="0.14"></rect>
+          <rect x="155" y="10" width="28" height="100" fill="#A3E635" fill-opacity="0.14"></rect>
+          <rect x="215" y="10" width="28" height="100" fill="#A3E635" fill-opacity="0.14"></rect>
+          <rect x="275" y="10" width="28" height="100" fill="#A3E635" fill-opacity="0.14"></rect>
+          <!-- Grid -->
+          <line x1="0" y1="35" x2="320" y2="35" stroke="#1E293B" stroke-dasharray="3 3"></line>
+          <line x1="0" y1="75" x2="320" y2="75" stroke="#1E293B" stroke-dasharray="3 3"></line>
+          <line x1="0" y1="110" x2="320" y2="110" stroke="#1E293B"></line>
+          <!-- Pace Line (Cyan) -->
+          <path d="M 10 82 L 35 80 L 45 40 L 63 42 L 75 84 L 95 82 L 105 36 L 123 38 L 135 85 L 155 83 L 165 38 L 183 40 L 195 84 L 215 82 L 225 35 L 243 37 L 255 86 L 275 82 L 285 34 L 303 36 L 315 80" fill="none" stroke="#38BDF8" stroke-width="2" stroke-linejoin="round"></path>
+          <!-- HR Line (Amber) -->
+          <path d="M 10 92 L 35 86 L 55 52 L 65 56 L 95 72 L 115 44 L 125 48 L 155 68 L 175 40 L 185 45 L 215 66 L 235 36 L 245 42 L 275 64 L 295 32 L 315 58" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linejoin="round"></path>
+        </svg>
+
+        <div class="flex items-center justify-between text-xs pt-xs border-t border-border-subtle">
+          <div class="flex items-center gap-xs">
+            <span class="w-2.5 h-2.5 rounded-full bg-info"></span>
+            <span class="font-label text-label-xs text-text-secondary">Pace (/km)</span>
+          </div>
+          <div class="flex items-center gap-xs">
+            <span class="w-2.5 h-2.5 rounded-full bg-secondary"></span>
+            <span class="font-label text-label-xs text-text-secondary">HR (bpm)</span>
+          </div>
+          <div class="flex items-center gap-xs">
+            <span class="w-2.5 h-2.5 rounded-sm bg-primary/30 border border-primary"></span>
+            <span class="font-label text-label-xs text-text-secondary">Fase Kerja</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Physiological Insights Card -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Wawasan Fisiologis</h2>
+        <div class="flex flex-col gap-sm">
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex items-center justify-between">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Efficiency Factor (EF)</span>
+            <span class="font-mono text-mono-md text-primary tabular-nums" data-design-text-token="mono-md">1.12</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex items-center justify-between">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Cardiac Drift</span>
+            <span class="font-mono text-mono-md text-info tabular-nums" data-design-text-token="mono-md">3.8% — Baik</span>
+          </div>
+          <div class="bg-surface-inset border border-border-subtle rounded-md p-md flex items-center justify-between">
+            <span class="font-body text-body-sm text-text-secondary" data-design-text-token="body-sm">Pacing Strategy</span>
+            <span class="font-label text-label-md text-on-surface-inset" data-design-text-token="label-md">Ritme Stabil</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- Kilometer Splits Table -->
+      <article class="bg-surface-card border border-border-subtle rounded-lg p-lg flex flex-col gap-md">
+        <h2 class="font-title text-title-sm text-on-surface-card" data-design-text-token="title-sm">Split per Kilometer</h2>
+        <div class="flex flex-col gap-sm">
+          <div class="grid grid-cols-12 items-center gap-xs font-label text-label-xs text-text-secondary pb-xs border-b border-border-subtle">
+            <span class="col-span-2">KM</span>
+            <span class="col-span-3">Pace</span>
+            <span class="col-span-4">Grafik</span>
+            <span class="col-span-3 text-right">HR</span>
+          </div>
+          <div class="grid grid-cols-12 items-center gap-xs">
+            <span class="col-span-2 font-mono text-mono-sm text-on-surface tabular-nums">1</span>
+            <span class="col-span-3 font-mono text-mono-sm text-on-surface tabular-nums">10:24</span>
+            <div class="col-span-4 h-2 bg-surface-inset rounded-full overflow-hidden">
+              <div class="h-full bg-info rounded-full" style="width: 82%;"></div>
+            </div>
+            <span class="col-span-3 font-mono text-mono-sm text-secondary text-right tabular-nums">143 bpm</span>
+          </div>
+          <div class="grid grid-cols-12 items-center gap-xs">
+            <span class="col-span-2 font-mono text-mono-sm text-on-surface tabular-nums">2</span>
+            <span class="col-span-3 font-mono text-mono-sm text-on-surface tabular-nums">10:12</span>
+            <div class="col-span-4 h-2 bg-surface-inset rounded-full overflow-hidden">
+              <div class="h-full bg-primary rounded-full" style="width: 92%;"></div>
+            </div>
+            <span class="col-span-3 font-mono text-mono-sm text-secondary text-right tabular-nums">149 bpm</span>
+          </div>
+          <div class="grid grid-cols-12 items-center gap-xs">
+            <span class="col-span-2 font-mono text-mono-sm text-text-secondary tabular-nums">0.13</span>
+            <span class="col-span-3 font-mono text-mono-sm text-on-surface tabular-nums">09:48</span>
+            <div class="col-span-4 h-2 bg-surface-inset rounded-full overflow-hidden">
+              <div class="h-full bg-primary rounded-full" style="width: 98%;"></div>
+            </div>
+            <span class="col-span-3 font-mono text-mono-sm text-secondary text-right tabular-nums">151 bpm</span>
+          </div>
+        </div>
+      </article>
+
+    </main>
+
+    <!-- Fixed Bottom Navigation Bar (72px + safe-area) -->
+    <nav aria-label="Navigasi Utama" class="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[390px] z-30 h-[72px] bg-surface-card border-t border-border-subtle grid grid-cols-3 items-center px-sm">
+      <a href="#hari-ini" class="flex flex-col items-center justify-center gap-xs py-xs text-text-secondary hover:text-on-surface transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[22px]">today</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Hari Ini</span>
+      </a>
+      <a href="#jadwal" class="flex flex-col items-center justify-center gap-xs py-xs text-text-secondary hover:text-on-surface transition-colors duration-state-change">
+        <span class="material-symbols-outlined text-[22px]">calendar_month</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Jadwal</span>
+      </a>
+      <a href="#statistik" aria-current="page" class="flex flex-col items-center justify-center gap-xs py-xs text-primary">
+        <span class="material-symbols-outlined text-[22px]" style="font-variation-settings: &#39;FILL&#39; 1;">monitoring</span>
+        <span class="font-label text-label-xs" data-design-text-token="label-xs">Statistik</span>
+      </a>
+    </nav>
+
+  </div>
+
+
+</body></html>

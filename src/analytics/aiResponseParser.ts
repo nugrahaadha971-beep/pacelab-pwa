@@ -1,5 +1,5 @@
-import { SLEEP_LOW_THRESHOLD } from './thresholds.ts';
 import type { UserProfile, Workout } from './types.ts';
+import type { Acwr } from './workload.ts';
 import type { IsoDate, PlanSession } from '../plans/schedule.ts';
 import type { SessionKind } from '../plans/nike5k.ts';
 
@@ -219,7 +219,7 @@ export function parseDailyAiWorkoutPayload(
   raw: string,
   input: {
     dateIso: IsoDate;
-    sleepScore: number | null;
+    acwr?: Acwr;
     profile: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'targetDistance' | 'targetRaceDate' | 'targetTimeSec'> & {
       hrMethod?: UserProfile['hrMethod'];
     };
@@ -257,13 +257,8 @@ export function parseDailyAiWorkoutPayload(
     id: `ai-${input.dateIso}-daily`,
   };
 
-  // Guardrail keras: Sleep Score < SLEEP_LOW_THRESHOLD tidak boleh menghasilkan sesi intensitas tinggi
-  if (
-    input.sleepScore != null &&
-    Number.isFinite(input.sleepScore) &&
-    input.sleepScore < SLEEP_LOW_THRESHOLD &&
-    session.kind === 'speed'
-  ) {
+  // Guardrail objektif: saat ACWR menunjukkan kelelahan tinggi, jangan hasilkan sesi intensitas tinggi
+  if (input.acwr?.status === 'high_fatigue' && session.kind === 'speed') {
     return fallbackBuilder();
   }
 

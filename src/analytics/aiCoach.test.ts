@@ -573,21 +573,53 @@ test('timeout: pesan memakai batas sebenarnya, dan total percobaan dibatasi angg
   assert.ok(calls >= 1);
 });
 
-test('getSleepReadiness mengklasifikasikan Prima (80-100), Cukup (60-79), dan Pemulihan (<60)', async () => {
-  const { getSleepReadiness } = await import('./aiCoach.ts');
-  assert.equal(getSleepReadiness(92).status, 'prima');
-  assert.equal(getSleepReadiness(92).label, 'Prima');
-  assert.equal(getSleepReadiness(78).status, 'cukup');
-  assert.equal(getSleepReadiness(78).label, 'Cukup');
-  assert.equal(getSleepReadiness(54).status, 'pemulihan');
-  assert.equal(getSleepReadiness(54).label, 'Pemulihan');
-  assert.equal(getSleepReadiness(null).status, 'unknown');
-  assert.equal(getSleepReadiness(null).label, 'Belum diisi');
-  assert.equal(getSleepReadiness(null).score, null);
-  assert.equal(getSleepReadiness(undefined).status, 'unknown');
+test('prompt AI Coach tidak memuat Sleep Score dan memakai metrik objektif 80:20, ACWR, serta libur Senin & Kamis', async () => {
+  const { buildAiTrainingPlanPrompt, buildDailyAiWorkoutPrompt } = await import('./aiCoach.ts');
+  const now = Date.UTC(2026, 10, 24, 8, 0, 0);
+  const profile = {
+    age: 30,
+    restingHr: 58,
+    maxHr: 195,
+    hrMethod: 'hrr' as const,
+    targetDistance: '5K' as const,
+    targetRaceDate: Date.UTC(2027, 0, 31),
+    targetTimeSec: 1500,
+  };
+  const weeklyPrompt = buildAiTrainingPlanPrompt({
+    profile,
+    trainingDays: [2, 3, 5, 6, 0],
+    weekStartIso: '2026-11-23',
+    weekEndIso: '2026-11-29',
+    acwr: { acute: 100, chronicWeekly: 100, ratio: 1.0, status: 'sweet_spot' },
+    efTrend: { recent: 1.4, prior: 1.38, changePct: 1.4, improving: true },
+    latestDriftPct: 3.2,
+    weeklyVolumeKm: 20,
+    latestAvgPaceSec: 390,
+    workouts: [makeWorkout(2, 3)],
+    todayIso: '2026-11-24',
+    now,
+  });
+  const dailyPrompt = buildDailyAiWorkoutPrompt({
+    dateIso: '2026-11-24',
+    profile,
+    acwr: { acute: 100, chronicWeekly: 100, ratio: 1.0, status: 'sweet_spot' },
+    efTrend: { recent: 1.4, prior: 1.38, changePct: 1.4, improving: true },
+    latestDriftPct: 3.2,
+    weeklyVolumeKm: 20,
+    latestAvgPaceSec: 390,
+    workouts: [makeWorkout(2, 3)],
+    now,
+  });
+
+  assert.equal(/sleep\s*score/i.test(weeklyPrompt), false);
+  assert.equal(/sleep\s*score/i.test(dailyPrompt), false);
+  assert.match(weeklyPrompt, /Senin & Kamis/);
+  assert.match(weeklyPrompt, /80:20/);
+  assert.match(dailyPrompt, /80:20/);
+  assert.match(dailyPrompt, /Senin & Kamis/);
 });
 
-test('generateDailyAiWorkout: fallback offline/tanpa API key patuh Sleep Score & Karvonen HRR', async () => {
+test('generateDailyAiWorkout: fallback offline/tanpa API key patuh ACWR, 80:20, dan hari istirahat Senin/Kamis', async () => {
   const { generateDailyAiWorkout } = await import('./aiCoach.ts');
   const now = Date.UTC(2026, 10, 24, 8, 0, 0);
   const profile = {
@@ -610,43 +642,43 @@ test('generateDailyAiWorkout: fallback offline/tanpa API key patuh Sleep Score &
     now,
   };
 
-  // Sleep Score < 60 => wajib Easy Recovery Z1-Z2 25-30 menit
-  const lowSleep = await generateDailyAiWorkout(
-    { ...common, dateIso: '2026-11-24', sleepScore: 48 },
+  // ACWR high_fatigue => wajib Easy Recovery Z1-Z2 <= 30 menit
+  const fatigued = await generateDailyAiWorkout(
+    { ...common, dateIso: '2026-11-24', acwr: { acute: 180, chronicWeekly: 100, ratio: 1.45, status: 'high_fatigue' } },
     { apiKey: '', isOnline: false },
   );
-  assert.equal(lowSleep.source, 'fallback');
-  assert.equal(lowSleep.session.kind, 'recovery');
-  assert.ok((lowSleep.session.durationMin ?? 0) <= 30);
-  assert.equal(lowSleep.session.date, '2026-11-24');
+  assert.equal(fatigued.source, 'fallback');
+  assert.equal(fatigued.session.kind, 'recovery');
+  assert.ok((fatigued.session.durationMin ?? 0) <= 30);
 
-  // Sleep Score >= 80 di hari kerja tanpa sesi berat 48 jam => VO2 Max (Norwegian 4x4)
-  const highSleepWeekday = await generateDailyAiWorkout(
-    { ...common, dateIso: '2026-11-24', sleepScore: 88 },
+  // Hari istirahat tetap (Kamis 2026-11-26) => recovery ringan
+  const restDay = await generateDailyAiWorkout(
+    { ...common, dateIso: '2026-11-26' },
     { apiKey: '', isOnline: false },
   );
-  assert.equal(highSleepWeekday.source, 'fallback');
-  assert.equal(highSleepWeekday.session.kind, 'speed');
-  assert.match(highSleepWeekday.session.name, /Norwegian 4×4/);
+  assert.equal(restDay.session.kind, 'recovery');
+  assert.match(restDay.summary, /Senin & Kamis/);
 
-  // Sleep Score >= 80 di akhir pekan (Sabtu) tanpa sesi berat 48 jam => Long Run terukur
-  const highSleepWeekend = await generateDailyAiWorkout(
-    { ...common, dateIso: '2026-11-28', sleepScore: 85 },
+  // Hari kerja non-libur (Selasa 2026-11-24) ACWR optimal, volume >= 15 km => VO2 Max (Norwegian 4x4)
+  const qualityWeekday = await generateDailyAiWorkout(
+    { ...common, dateIso: '2026-11-24' },
     { apiKey: '', isOnline: false },
   );
-  assert.equal(highSleepWeekend.session.kind, 'long');
+  assert.equal(qualityWeekday.source, 'fallback');
+  assert.equal(qualityWeekday.session.kind, 'speed');
+  assert.match(qualityWeekday.session.name, /Norwegian 4×4/);
 
-  // Sleep Score null ("Belum diisi") tidak boleh dianggap Prima -> memilih Easy Run aman
-  const nullSleep = await generateDailyAiWorkout(
-    { ...common, dateIso: '2026-11-24', sleepScore: null },
+  // Akhir pekan (Sabtu 2026-11-28) ACWR optimal => Long Run terukur
+  const weekendLong = await generateDailyAiWorkout(
+    { ...common, dateIso: '2026-11-28' },
     { apiKey: '', isOnline: false },
   );
-  assert.equal(nullSleep.source, 'fallback');
-  assert.equal(nullSleep.session.kind, 'recovery');
+  assert.equal(weekendLong.session.kind, 'long');
 });
 
-test('generateDailyAiWorkout & generateWeeklyAiSchedule: memakai Gemini saat online + guardrail Sleep Score < 60', async () => {
+test('generateDailyAiWorkout & generateWeeklyAiSchedule: guardrail ACWR high_fatigue saat online + libur Senin & Kamis offline', async () => {
   const { generateDailyAiWorkout, generateWeeklyAiSchedule } = await import('./aiCoach.ts');
+  const { weekdayOf } = await import('../plans/schedule.ts');
   const now = Date.UTC(2026, 10, 24, 8, 0, 0);
   const profile = {
     age: 30,
@@ -658,7 +690,7 @@ test('generateDailyAiWorkout & generateWeeklyAiSchedule: memakai Gemini saat onl
     targetTimeSec: 1500,
   };
 
-  // Simulasi Gemini mengembalikan sesi speed walau Sleep Score 45 -> guardrail menurunkan ke pemulihan
+  // Simulasi Gemini mengembalikan sesi speed walau ACWR high_fatigue -> guardrail menurunkan ke pemulihan
   const speedMockFetch = (async () =>
     new Response(
       JSON.stringify({
@@ -692,9 +724,8 @@ test('generateDailyAiWorkout & generateWeeklyAiSchedule: memakai Gemini saat onl
   const guarded = await generateDailyAiWorkout(
     {
       dateIso: '2026-11-24',
-      sleepScore: 45,
       profile,
-      acwr: { acute: 100, chronicWeekly: 100, ratio: 1.0, status: 'sweet_spot' },
+      acwr: { acute: 160, chronicWeekly: 100, ratio: 1.45, status: 'high_fatigue' },
       efTrend: { recent: 1.4, prior: 1.38, changePct: 1.4, improving: false },
       latestDriftPct: 3.0,
       weeklyVolumeKm: 18,
@@ -707,12 +738,11 @@ test('generateDailyAiWorkout & generateWeeklyAiSchedule: memakai Gemini saat onl
   assert.equal(guarded.session.kind, 'recovery');
   assert.ok((guarded.session.durationMin ?? 0) <= 30);
 
-  // Weekly fallback offline menyusun 3 sesi di minggu aktif sesuai Sleep Score
+  // Weekly fallback offline menyusun 3 sesi di minggu aktif tanpa menjadwalkan Senin (1) atau Kamis (4)
   const weeklyOffline = await generateWeeklyAiSchedule(
     {
       profile,
       trainingDays: [2, 4, 6, 0],
-      sleepScore: 72,
       weekStartIso: '2026-11-23',
       weekEndIso: '2026-11-29',
       acwr: { acute: 100, chronicWeekly: 100, ratio: 1.0, status: 'sweet_spot' },
@@ -728,5 +758,9 @@ test('generateDailyAiWorkout & generateWeeklyAiSchedule: memakai Gemini saat onl
   );
   assert.equal(weeklyOffline.source, 'fallback');
   assert.equal(weeklyOffline.sessions.length, 3);
-  assert.match(weeklyOffline.summary, /Cukup/);
+  assert.equal(/sleep\s*score/i.test(weeklyOffline.summary), false);
+  for (const sess of weeklyOffline.sessions) {
+    const wd = weekdayOf(sess.date);
+    assert.ok(wd !== 1 && wd !== 4, `tidak menjadwalkan pada Senin/Kamis (${sess.date})`);
+  }
 });
