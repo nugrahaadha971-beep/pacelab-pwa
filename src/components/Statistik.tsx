@@ -1,4 +1,5 @@
 import { BarChart3, History } from 'lucide-react';
+import type { AchievementStatus } from '../analytics/achievements';
 import type { UserProfile, Workout } from '../analytics/types';
 import Analitik from './Analitik';
 import Riwayat from './Riwayat';
@@ -9,6 +10,7 @@ export type StatistikSubTab = 'analitik' | 'riwayat';
 interface StatistikProps {
   profile: UserProfile;
   workouts: Workout[];
+  achievements?: ReadonlyArray<AchievementStatus>;
   reload: () => void;
   subTab: StatistikSubTab;
   onSubTabChange: (tab: StatistikSubTab) => void;
@@ -17,6 +19,7 @@ interface StatistikProps {
 export default function Statistik({
   profile,
   workouts,
+  achievements = [],
   reload,
   subTab,
   onSubTabChange,
@@ -64,7 +67,7 @@ export default function Statistik({
       </div>
 
       {subTab === 'analitik' ? (
-        <Analitik profile={profile} workouts={workouts} embedded />
+        <Analitik profile={profile} workouts={workouts} achievements={achievements} embedded />
       ) : (
         <div className="mx-auto max-w-4xl">
           <Riwayat profile={profile} workouts={workouts} reload={reload} embedded />

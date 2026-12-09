@@ -24,7 +24,14 @@ import Sheet from './Sheet';
 const DISTS: DistFilter[] = ['all', '5K', '10K', '21.1K', '42.2K'];
 const SOURCES: SourceFilter[] = ['all', 'fit', 'gpx', 'manual'];
 const SOURCE_LABEL: Record<SourceFilter, string> = { all: 'Semua', fit: 'File FIT', gpx: 'File GPX', manual: 'Manual' };
-const TYPE_LABEL: Record<WorkoutType, string> = { easy: 'Easy', tempo: 'Tempo', interval: 'Interval', long_run: 'Long Run', race: 'Race' };
+const TYPE_LABEL: Record<WorkoutType, string> = {
+  easy: 'Easy',
+  tempo: 'Tempo',
+  interval: 'Interval',
+  long_run: 'Long Run',
+  race: 'Race',
+  walk: 'Jalan Kaki',
+};
 const TYPE_IDS = Object.keys(TYPE_LABEL) as WorkoutType[];
 
 const TYPE_BORDER: Record<WorkoutType, string> = {
@@ -33,6 +40,7 @@ const TYPE_BORDER: Record<WorkoutType, string> = {
   interval: 'border-l-rose-500',
   long_run: 'border-l-sky-400',
   race: 'border-l-rose-500',
+  walk: 'border-l-teal-400',
 };
 
 const TYPE_BADGE: Record<WorkoutType, string> = {
@@ -41,6 +49,7 @@ const TYPE_BADGE: Record<WorkoutType, string> = {
   interval: 'border-rose-500/35 bg-rose-500/15 text-rose-400',
   long_run: 'border-sky-400/30 bg-sky-400/15 text-sky-300',
   race: 'border-rose-500/40 bg-rose-500/20 text-rose-400',
+  walk: 'border-teal-400/35 bg-teal-400/15 text-teal-300',
 };
 
 interface Filters { dist: DistFilter; source: SourceFilter; type: TypeFilter }
@@ -69,7 +78,7 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
   let plannedSessions: PlanSession[] | undefined;
   const raceIso = profile.targetRaceDate ? isoFromRaceTs(profile.targetRaceDate) : null;
   if (raceIso) {
-    const last28 = workouts.filter((w) => w.date <= now && now - w.date <= 28 * DAY_MS);
+    const last28 = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= 28 * DAY_MS);
     const startWeeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
     const maxWeeklyKm =
       profile.weeklyTargetKm ?? defaultWeeklyKmFor(profile.targetDistance, profile.customDistanceKm);
@@ -80,7 +89,7 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
       startWeeklyKm, maxWeeklyKm, easyPaceSecPerKm: easyPace, curriculum: 'custom', maxHr,
     });
     const flat = flattenPlan(applyScheduleState(base, st, raceIso));
-    const done = completedIds(flat, new Set(workouts.map((w) => isoFromLocal(w.date))), st, todayIso);
+    const done = completedIds(flat, new Set(workouts.filter((w) => w.workoutType !== 'walk').map((w) => isoFromLocal(w.date))), st, todayIso);
     const decision = evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);
     const suggestions = buildAdaptiveSuggestions({
       sessions: flat,
@@ -116,12 +125,25 @@ export default function Riwayat({
 }) {
   const [q, setQ] = useState('');
   const [f, setF] = useState<Filters>(NO_FILTER);
+  const [activityMode, setActivityMode] = useState<'all' | 'run' | 'walk'>('all');
   const [panel, setPanel] = useState(false);
   const [sel, setSel] = useState<Workout | null>(null);
   const [ask, setAsk] = useState<Workout | null>(null);
 
   const sorted = useMemo(() => [...workouts].sort((a, b) => b.date - a.date), [workouts]);
-  const list = useMemo(() => filterWorkouts(sorted, { q, ...f }, RACE_KM), [sorted, q, f]);
+  const effectiveFilter = useMemo(
+    () => ({
+      q,
+      ...f,
+      ...(activityMode === 'walk'
+        ? { type: 'walk' as TypeFilter }
+        : activityMode === 'run'
+          ? { excludeTypes: ['walk' as WorkoutType] }
+          : {}),
+    }),
+    [q, f, activityMode],
+  );
+  const list = useMemo(() => filterWorkouts(sorted, effectiveFilter, RACE_KM), [sorted, effectiveFilter]);
   const analysisCtx = useMemo(() => buildAnalysisContext(profile, workouts), [profile, workouts]);
 
   const active: { key: keyof Filters; label: string }[] = [];
@@ -169,6 +191,37 @@ export default function Riwayat({
         </button>
       </div>
 
+      <div role="group" aria-label="Filter cepat jenis aktivitas" className="flex flex-wrap gap-2">
+        {(
+          [
+            { id: 'all', label: 'Semua' },
+            { id: 'run', label: 'Lari saja' },
+            { id: 'walk', label: 'Jalan Kaki' },
+          ] as const
+        ).map((mode) => {
+          const on = activityMode === mode.id;
+          return (
+            <button
+              key={mode.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => {
+                setActivityMode(mode.id);
+                if (mode.id === 'run' && f.type === 'walk') setF({ ...f, type: 'all' });
+                if (mode.id === 'walk' && f.type !== 'all' && f.type !== 'walk') setF({ ...f, type: 'all' });
+              }}
+              className={`min-h-[40px] rounded-xl border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                on
+                  ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                  : 'border-white/10 bg-[#121215] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+              }`}
+            >
+              {mode.label}
+            </button>
+          );
+        })}
+      </div>
+
       {active.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           {active.map((a) => (
@@ -206,7 +259,7 @@ export default function Riwayat({
       {sorted.length > 0 && list.length === 0 && (
         <div className="sport-card space-y-3 p-4 text-sm text-zinc-300">
           <p>Tidak ada sesi yang cocok dengan filter ini.</p>
-          <Button variant="secondary" onClick={() => { setQ(''); setF(NO_FILTER); }}>
+          <Button variant="secondary" onClick={() => { setQ(''); setF(NO_FILTER); setActivityMode('all'); }}>
             Reset filter
           </Button>
         </div>

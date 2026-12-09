@@ -33,8 +33,13 @@ test('weeklyKm: sesi minggu ini masuk bucket terakhir', () => {
   assert.equal(r[0].km, 0);
 });
 
-test('filterWorkouts: jenis sesi', () => {
-  const ws = [w({ workoutType: 'tempo' }), w({ workoutType: 'easy' })];
+test('filterWorkouts: jenis sesi dan excludeTypes (walk)', () => {
+  const ws = [w({ workoutType: 'tempo' }), w({ workoutType: 'easy' }), w({ workoutType: 'walk' })];
   assert.equal(filterWorkouts(ws, { q: '', dist: 'all', source: 'all', type: 'tempo' }, T).length, 1);
-  assert.equal(filterWorkouts(ws, { q: '', dist: 'all', source: 'all', type: 'all' }, T).length, 2);
+  assert.equal(filterWorkouts(ws, { q: '', dist: 'all', source: 'all', type: 'all' }, T).length, 3);
+  assert.equal(
+    filterWorkouts(ws, { q: '', dist: 'all', source: 'all', type: 'all', excludeTypes: ['walk'] }, T).length,
+    2,
+  );
+  assert.equal(filterWorkouts(ws, { q: '', dist: 'all', source: 'all', type: 'walk' }, T).length, 1);
 });

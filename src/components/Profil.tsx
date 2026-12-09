@@ -3,10 +3,11 @@ import { ChevronDown } from 'lucide-react';
 import { clearAll, db, exportBackup, importBackup, type ImportMode } from '../db/database';
 import { markBackupDone } from '../db/backupReminder';
 import { tanakaMaxHr } from '../analytics/workload';
-import { clearGeminiApiKey, loadGeminiApiKey, saveGeminiApiKey } from '../analytics/aiCoach';
+import type { AchievementStatus } from '../analytics/achievements';
 import type { HrMethod, RaceDistance, Sex, StandardRaceDistance, UserProfile, Workout } from '../analytics/types';
 import { isStandardRaceDistance, parseCustomDistanceKm } from '../analytics/predictor';
 import { detectPeakHr } from '../plans/hrZones';
+import AchievementsSection from './AchievementsSection';
 import { HrZoneCard } from './HrZoneCard';
 import {
   addShoe,
@@ -50,7 +51,17 @@ const SHOE_BAR_STYLE: Record<ShoeStatus, { bar: string; badgeText: string }> = {
   replace: { bar: 'bg-rose-500', badgeText: 'Perlu ganti' },
 };
 
-export default function Profil({ profile, workouts = [], onSaved }: { profile: UserProfile | null; workouts?: Workout[]; onSaved: () => void }) {
+export default function Profil({
+  profile,
+  workouts = [],
+  achievements = [],
+  onSaved,
+}: {
+  profile: UserProfile | null;
+  workouts?: Workout[];
+  achievements?: ReadonlyArray<AchievementStatus>;
+  onSaved: () => void;
+}) {
   const [formMsg, setFormMsg] = useState<Msg | null>(null);
   const [backupMsg, setBackupMsg] = useState<Msg | null>(null);
   const [errs, setErrs] = useState<Errs>({});
@@ -62,9 +73,6 @@ export default function Profil({ profile, workouts = [], onSaved }: { profile: U
   const [pendingImport, setPendingImport] = useState<File | null>(null);
   const [importMode, setImportMode] = useState<ImportMode>('merge');
   const [askWipe, setAskWipe] = useState(false);
-  const [geminiKey, setGeminiKey] = useState(() => loadGeminiApiKey());
-  const [hasGeminiKey, setHasGeminiKey] = useState(() => Boolean(loadGeminiApiKey()));
-  const [geminiMsg, setGeminiMsg] = useState<Msg | null>(null);
 
   const [shoes, setShoes] = useState(() => loadShoes());
   const [showAddShoe, setShowAddShoe] = useState(() => loadShoes().every((s) => s.retired));
@@ -166,29 +174,6 @@ export default function Profil({ profile, workouts = [], onSaved }: { profile: U
     setAskWipe(false);
     await clearAll();
     onSaved();
-  };
-
-  const saveGemini = () => {
-    const trimmed = geminiKey.trim();
-    if (!trimmed) {
-      setGeminiMsg({ text: 'Masukkan Gemini API Key terlebih dahulu.', ok: false });
-      return;
-    }
-    try {
-      saveGeminiApiKey(trimmed);
-      setGeminiKey(trimmed);
-      setHasGeminiKey(true);
-      setGeminiMsg({ text: 'API Key tersimpan secara lokal.', ok: true });
-    } catch (err) {
-      setGeminiMsg({ text: err instanceof Error ? err.message : 'Gagal menyimpan API Key.', ok: false });
-    }
-  };
-
-  const removeGemini = () => {
-    clearGeminiApiKey();
-    setGeminiKey('');
-    setHasGeminiKey(false);
-    setGeminiMsg({ text: 'API Key dihapus.', ok: true });
   };
 
   const activeShoeEntries = calcAllShoesMileage(workouts, shoes);
@@ -349,34 +334,10 @@ export default function Profil({ profile, workouts = [], onSaved }: { profile: U
         onUseDetected={(bpm) => { setAuto(false); setMaxHrText(String(bpm)); }}
       />
 
-      {/* Kartu 2: Pelatih AI (Gemini) */}
-      <section className="space-y-3 sport-card p-5" aria-labelledby="gemini-coach-judul">
-        <div className="flex items-center justify-between gap-2">
-          <h2 id="gemini-coach-judul" className="font-display text-base font-bold text-white">2. Pelatih AI (Gemini)</h2>
-          <StatusPill tone={hasGeminiKey ? 'good' : 'info'}>
-            {hasGeminiKey ? 'Aktif' : 'Belum diatur'}
-          </StatusPill>
-        </div>
-        <Field
-          label="Gemini API Key"
-          type="password"
-          autoComplete="off"
-          placeholder="AIza..."
-          value={geminiKey}
-          onChange={(e) => setGeminiKey(e.target.value)}
-          hint="Tersimpan lokal di perangkat ini."
-        />
-        <div className="grid grid-cols-2 gap-2">
-          <Button variant="secondary" onClick={saveGemini}>Simpan</Button>
-          <Button variant="danger" onClick={removeGemini} disabled={!hasGeminiKey && !geminiKey.trim()}>Hapus</Button>
-        </div>
-        {geminiMsg && <Notice msg={geminiMsg} />}
-      </section>
-
-      {/* Kartu 3: Sepatu Lari */}
+      {/* Kartu 2: Sepatu Lari */}
       <section className="space-y-3 sport-card p-5" aria-labelledby="shoe-tracker-judul">
         <div className="flex items-center justify-between gap-2">
-          <h2 id="shoe-tracker-judul" className="font-display text-base font-bold text-white">3. Sepatu Lari</h2>
+          <h2 id="shoe-tracker-judul" className="font-display text-base font-bold text-white">2. Sepatu Lari</h2>
           <Button
             variant="secondary"
             block={false}
@@ -504,10 +465,14 @@ export default function Profil({ profile, workouts = [], onSaved }: { profile: U
         {shoeMsg && <Notice msg={shoeMsg} />}
       </section>
 
-      {/* Kartu 4: Cadangan & Reset Data */}
+      {profile && achievements.length > 0 && (
+        <AchievementsSection statuses={achievements} />
+      )}
+
+      {/* Kartu 3: Cadangan & Reset Data */}
       <details className="group sport-card p-5">
         <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 font-display text-base font-bold text-white">
-          <span>4. Cadangan & Reset Data</span>
+          <span>3. Cadangan & Reset Data</span>
           <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
         </summary>
 
@@ -556,7 +521,7 @@ export default function Profil({ profile, workouts = [], onSaved }: { profile: U
       )}
       {askWipe && (
         <ConfirmDialog id="hapus-semua" title="Hapus semua data?" confirmLabel="Hapus semua" onConfirm={wipe} onCancel={() => setAskWipe(false)}>
-          <p>Semua sesi, profil, jadwal, data sepatu, serta API key Gemini dan hasil analisis AI di perangkat ini akan dihapus permanen.</p>
+          <p>Semua sesi, profil, jadwal, dan data sepatu di perangkat ini akan dihapus permanen.</p>
         </ConfirmDialog>
       )}
     </div>

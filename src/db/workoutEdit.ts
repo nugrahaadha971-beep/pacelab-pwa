@@ -25,12 +25,17 @@ export async function editWorkout(
   if (!Number.isFinite(e.durationSec) || e.durationSec <= 0) {
     throw new Error('Durasi harus lebih dari 0.');
   }
-  const pace = e.durationSec / e.distanceKm;
-  if (pace < 120 || pace > 1200) {
-    throw new Error('Pace tidak masuk akal (harus 2:00–20:00 /km).');
-  }
-  if (w.source !== 'manual' && (e.distanceKm !== w.distanceKm || e.durationSec !== w.durationSec)) {
+  const distanceOrDurationChanged = e.distanceKm !== w.distanceKm || e.durationSec !== w.durationSec;
+  if (w.source !== 'manual' && distanceOrDurationChanged) {
     throw new Error('Jarak dan durasi sesi impor tidak dapat diubah.');
+  }
+  const pace = distanceOrDurationChanged
+    ? e.durationSec / e.distanceKm
+    : Number.isFinite(w.avgPaceSecPerKm) && w.avgPaceSecPerKm > 0
+      ? w.avgPaceSecPerKm
+      : e.durationSec / e.distanceKm;
+  if (distanceOrDurationChanged && (pace < 120 || pace > 1200)) {
+    throw new Error('Pace tidak masuk akal (harus 2:00–20:00 /km).');
   }
   if (e.rpe != null && (!Number.isInteger(e.rpe) || e.rpe < 1 || e.rpe > 10)) {
     throw new Error('Skala RPE harus antara 1 sampai 10.');
@@ -41,7 +46,7 @@ export async function editWorkout(
       ...draft,
       date: e.date,
       distanceKm: e.distanceKm,
-      durationSec: Math.round(e.durationSec),
+      durationSec: distanceOrDurationChanged ? Math.round(e.durationSec) : w.durationSec,
       rpe: e.rpe,
       workoutType: e.workoutType,
       note: e.note.trim() || undefined,

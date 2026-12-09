@@ -9,7 +9,7 @@ export const fmtHms = (sec: number) => {
 export const fmtDate = (ts: number) =>
   new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 
-/** Tanggal kalender lokal format YYYY-MM-DD berbasis getFullYear/getMonth/getDate (aman di UTC+7 s.d. UTC+9). */
+/** Konvensi "hari ini": WAJIB memakai getter lokal (`getFullYear`/`getMonth`/`getDate`), bukan UTC (`isoFromRaceTs` dipakai khusus untuk tanggal lomba). */
 export const todayStr = (now: number = Date.now()) => {
   const d = new Date(now);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

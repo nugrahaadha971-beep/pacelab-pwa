@@ -4,6 +4,7 @@ import {
   currentVdot,
   predictAll,
   predictForDistance,
+  predictRaceSuite,
   riegelProject,
   velocityFor,
   vdot,
@@ -80,4 +81,67 @@ test('vdot, velocityFor, dan currentVdot menolak nilai <= 0 atau non-finit tanpa
   const now = 200 * DAY_MS;
   assert.equal(currentVdot([mk({ date: now - DAY_MS, distanceKm: 2.5, durationSec: 900 })], now), null);
   assert.ok((currentVdot([mk({ date: now - DAY_MS, distanceKm: 5, durationSec: 1200 })], now) ?? 0) > 45);
+});
+
+test('predictRaceSuite menyaring 90 hari, mengecualikan walk, memprioritaskan upaya HR tinggi, dan menentukan keyakinan', () => {
+  const now = 300 * DAY_MS;
+  const profile = { age: 30, maxHr: 190 };
+
+  // Hanya walk atau sesi > 90 hari atau < 3 km → basis null
+  const emptySuite = predictRaceSuite(
+    [
+      mk({ date: now - 5 * DAY_MS, workoutType: 'walk', distanceKm: 10, durationSec: 2000 }),
+      mk({ date: now - 95 * DAY_MS, workoutType: 'race', distanceKm: 10, durationSec: 2400 }),
+      mk({ date: now - 2 * DAY_MS, workoutType: 'tempo', distanceKm: 2.5, durationSec: 600 }),
+    ],
+    profile,
+    now,
+  );
+  assert.equal(emptySuite.basisWorkout, null);
+  assert.equal(emptySuite.predictions.length, 0);
+  assert.equal(emptySuite.confidence, 'rendah');
+
+  // Bandingkan Zone 2 vs Tempo berupaya tinggi (~88% HRmax): Tempo harus diprioritaskan saat VDOT sebanding
+  const z2Run = mk({
+    date: now - 10 * DAY_MS,
+    workoutType: 'easy',
+    distanceKm: 8,
+    durationSec: 2400, // pace 5:00/km
+    avgHr: 135, // ~71% HRmax (< 78%)
+  });
+  const tempoRun = mk({
+    date: now - 6 * DAY_MS,
+    workoutType: 'tempo',
+    distanceKm: 6,
+    durationSec: 1740, // pace 4:50/km
+    avgHr: 168, // ~88% HRmax (>= 85%)
+  });
+  const longRun = mk({
+    date: now - 3 * DAY_MS,
+    workoutType: 'long_run',
+    distanceKm: 18,
+    durationSec: 6300,
+    avgHr: 145,
+  });
+  const volumeFiller = Array.from({ length: 4 }, (_, i) =>
+    mk({
+      date: now - (i + 1) * 4 * DAY_MS,
+      workoutType: 'easy',
+      distanceKm: 12,
+      durationSec: 4200,
+      avgHr: 140,
+    }),
+  );
+
+  const suite = predictRaceSuite([z2Run, tempoRun, longRun, ...volumeFiller], profile, now);
+  assert.ok(suite.basisWorkout);
+  assert.equal(suite.basisWorkout!.workoutType, 'tempo');
+  assert.equal(suite.basisWorkout!.isSubmaximal, false);
+  assert.equal(suite.predictions.length, 4);
+  assert.deepEqual(
+    suite.predictions.map((p) => p.distance),
+    ['5K', '10K', '21.1K', '42.2K'],
+  );
+  assert.equal(suite.confidence, 'tinggi');
+  assert.equal(suite.confidenceLabel, 'Tinggi');
 });

@@ -10,6 +10,9 @@ import {
   migrateLegacyDatabase,
 } from './database.ts';
 import { editWorkout } from './workoutEdit.ts';
+import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore.ts';
+import { loadCustomPrograms, saveCustomProgram } from '../plans/customProgramStore.ts';
+import { importCustomProgramJson } from '../plans/customProgramModel.ts';
 import type { UserProfile, Workout } from '../analytics/types.ts';
 
 function createMemoryStorage(): Storage {
@@ -155,12 +158,85 @@ test('exportBackup dan importBackup (mode replace): round-trip data sesi, profil
   });
   profileRows.push({ ...BASE_PROFILE });
   localStorage.setItem('laju_plan_mode_v1', 'progressive5k');
+  localStorage.setItem(
+    'laju_achievements_v1',
+    JSON.stringify([
+      {
+        id: 'single_distance',
+        level: 2,
+        unlockedAt: ts,
+        levelUnlockedAt: { 1: ts - 1000, 2: ts },
+        notifiedLevel: 2,
+      },
+    ]),
+  );
+
+  const importedProg = importCustomProgramJson(
+    JSON.stringify({
+      id: 'prog-notes-backup',
+      name: 'Program Catatan',
+      level: 'beginner',
+      goalType: 'fitness',
+      totalWeeks: 1,
+      restDays: [1, 4],
+      startDate: '2026-12-07',
+      weeks: [
+        {
+          weekNumber: 1,
+          theme: 'Minggu 1',
+          isDeload: false,
+          days: [
+            { dayOfWeek: 1, sessionType: 'rest', title: 'Rest' },
+            {
+              dayOfWeek: 2,
+              sessionType: 'easy_z2',
+              title: 'Easy Z2',
+              durationMin: 30,
+              distanceKm: 4,
+              notes: 'Teknik Napas: Pola ritmis 3:3. Kadens & Postur: Bahu rileks.',
+            },
+            { dayOfWeek: 3, sessionType: 'rest', title: 'Rest' },
+            { dayOfWeek: 4, sessionType: 'rest', title: 'Rest' },
+            { dayOfWeek: 5, sessionType: 'rest', title: 'Rest' },
+            { dayOfWeek: 6, sessionType: 'rest', title: 'Rest' },
+            { dayOfWeek: 0, sessionType: 'rest', title: 'Rest' },
+          ],
+        },
+      ],
+    }),
+  );
+  await saveCustomProgram(importedProg);
+  saveScheduleState({
+    days: [0, 2, 3, 5, 6],
+    shift: 0,
+    overrides: {},
+    done: {},
+    customSessions: [
+      {
+        id: 'cs-note-1',
+        weekNo: 1,
+        phase: 'base',
+        kind: 'recovery',
+        name: 'Easy Pagi',
+        steps: ['30 menit easy'],
+        date: '2026-12-08',
+        baseDate: '2026-12-08',
+        distanceKm: 4,
+        durationMin: 30,
+        zone: 'easy',
+        hr: [138, 151],
+        note: 'Eksekusi: Lari santai Z2. Teknik Napas: Pola 3:3.',
+      },
+    ],
+  });
 
   const json = await exportBackup();
   await clearAll();
   assert.equal(workoutsRows.length, 0);
   assert.equal(profileRows.length, 0);
   assert.equal(localStorage.getItem('laju_plan_mode_v1'), null);
+  assert.equal(localStorage.getItem('laju_achievements_v1'), null);
+  assert.equal((await loadCustomPrograms()).length, 0);
 
   const restored = await importBackup(json, 'replace');
   assert.equal(restored.workouts, 1);
@@ -172,6 +248,25 @@ test('exportBackup dan importBackup (mode replace): round-trip data sesi, profil
   assert.equal(workoutsRows[0].note, 'Lari pagi ringan');
   assert.equal(profileRows[0].maxHr, 185);
   assert.equal(localStorage.getItem('laju_plan_mode_v1'), 'progressive5k');
+  assert.deepEqual(JSON.parse(localStorage.getItem('laju_achievements_v1') || '[]'), [
+    {
+      id: 'single_distance',
+      level: 2,
+      unlockedAt: ts,
+      levelUnlockedAt: { 1: ts - 1000, 2: ts },
+      notifiedLevel: 2,
+    },
+  ]);
+
+  const restoredSchedule = loadScheduleState();
+  assert.equal(
+    restoredSchedule.customSessions?.[0]?.note,
+    'Eksekusi: Lari santai Z2. Teknik Napas: Pola 3:3.',
+  );
+  const restoredPrograms = await loadCustomPrograms();
+  assert.equal(restoredPrograms.length, 1);
+  const tuesday = restoredPrograms[0].weeks[0].days.find((d) => d.dayOfWeek === 2);
+  assert.equal(tuesday?.notes, 'Teknik Napas: Pola ritmis 3:3. Kadens & Postur: Bahu rileks.');
 });
 
 test('importBackup mode merge: lewati sesi duplikat dan tambah sesi baru', async () => {
@@ -242,8 +337,9 @@ test('importBackup menolak JSON rusak dan format cadangan tidak valid', async ()
   );
 });
 
-test('migrateLegacyDatabase mencatat APP_SCHEMA_VERSION di localStorage', async () => {
+test('migrateLegacyDatabase mencatat APP_SCHEMA_VERSION = 5 di localStorage', async () => {
   await migrateLegacyDatabase();
+  assert.equal(APP_SCHEMA_VERSION, 5);
   assert.equal(localStorage.getItem(DB_SCHEMA_VERSION_KEY), String(APP_SCHEMA_VERSION));
 });
 
@@ -332,6 +428,91 @@ test('editWorkout memperbarui metrik sesi manual dan menolak input tidak valid /
       },
       BASE_PROFILE,
     ),
-    /tidak dapat diubah/,
+    /Jarak dan durasi sesi impor tidak dapat diubah/,
   );
 });
+
+test('editWorkout: sesi impor pace 25:00/km boleh edit RPE & catatan, tolak edit jarak/durasi, sesi manual pace luar rentang tetap ditolak', async () => {
+  const slowImported: Workout = {
+    id: 21,
+    date: Date.UTC(2026, 10, 12, 6, 0),
+    source: 'gpx',
+    workoutType: 'easy',
+    distanceKm: 4,
+    durationSec: 6000, // 1500 dtk/km = 25:00 /km (di luar 2:00–20:00 /km)
+    avgPaceSecPerKm: 1500,
+    avgHr: 132,
+    maxHr: 148,
+    avgCadence: 155,
+    elevationGain: 80,
+    rpe: null,
+    laps: [{ km: 1, paceSec: 1500, avgHr: 130 }],
+  };
+  workoutsRows.push(slowImported);
+
+  const updated = await editWorkout(
+    slowImported,
+    {
+      date: slowImported.date,
+      distanceKm: 4,
+      durationSec: 6000,
+      rpe: 6,
+      workoutType: 'easy',
+      note: 'Trail jalan menanjak',
+    },
+    BASE_PROFILE,
+  );
+  assert.equal(updated.rpe, 6);
+  assert.equal(updated.note, 'Trail jalan menanjak');
+  assert.equal(updated.avgPaceSecPerKm, 1500);
+
+  await assert.rejects(
+    editWorkout(
+      slowImported,
+      {
+        date: slowImported.date,
+        distanceKm: 5,
+        durationSec: 6000,
+        rpe: 6,
+        workoutType: 'easy',
+        note: '',
+      },
+      BASE_PROFILE,
+    ),
+    /Jarak dan durasi sesi impor tidak dapat diubah/,
+  );
+
+  const manual: Workout = {
+    id: 22,
+    date: Date.UTC(2026, 10, 13, 6, 0),
+    source: 'manual',
+    workoutType: 'easy',
+    distanceKm: 5,
+    durationSec: 1800,
+    avgPaceSecPerKm: 360,
+    avgHr: null,
+    maxHr: null,
+    avgCadence: null,
+    elevationGain: null,
+    rpe: 5,
+    laps: [],
+  };
+  workoutsRows.push(manual);
+
+  await assert.rejects(
+    editWorkout(
+      manual,
+      {
+        date: manual.date,
+        distanceKm: 4,
+        durationSec: 6000, // 25:00/km -> harus ditolak untuk sesi manual
+        rpe: 5,
+        workoutType: 'easy',
+        note: '',
+      },
+      BASE_PROFILE,
+    ),
+    /Pace tidak masuk akal/,
+  );
+});
+

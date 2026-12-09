@@ -1,19 +1,29 @@
 import Dexie, { type Table } from 'dexie';
 import type { UserProfile, Workout } from '../analytics/types.ts';
-import type { CustomProgram } from '../plans/customProgramStore.ts';
-import { mergeWorkouts, parseBackup, PREF_KEYS } from './validate.ts';
+import { mergeAchievementRecords, type AchievementRecord } from '../analytics/achievements.ts';
+import {
+  CUSTOM_PROGRAMS_KEY,
+  getActiveCustomProgramId,
+  loadCustomPrograms,
+  saveCustomProgram,
+  setActiveCustomProgramId,
+  type CustomProgram,
+} from '../plans/customProgramStore.ts';
+import { mergeWorkouts, normalizeAchievements, parseBackup, PREF_KEYS } from './validate.ts';
 import { migrateLegacyLocalStorage, wipeLocalKeys } from './localKeys.ts';
 import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore.ts';
 
-export const APP_SCHEMA_VERSION = 4;
+export const APP_SCHEMA_VERSION = 5;
 export const DB_SCHEMA_VERSION_KEY = 'laju_schema_version';
 const DB_MIGRATED_KEY = 'laju_db_migrated_v1';
 const LEGACY_DB_NAME = 'pacelab';
+const ACHIEVEMENTS_STORAGE_KEY = 'laju_achievements_v1';
 
 class LajuDB extends Dexie {
   workouts!: Table<Workout, number>;
   userProfile!: Table<UserProfile, string>;
   customPrograms!: Table<CustomProgram, string>;
+  achievements!: Table<AchievementRecord, string>;
 
   constructor() {
     super('laju');
@@ -25,6 +35,12 @@ class LajuDB extends Dexie {
       workouts: '++id, date, source, workoutType',
       userProfile: 'id',
       customPrograms: 'id, status, level, startDate',
+    });
+    this.version(3).stores({
+      workouts: '++id, date, source, workoutType',
+      userProfile: 'id',
+      customPrograms: 'id, status, level, startDate',
+      achievements: 'id',
     });
   }
 }
@@ -130,8 +146,61 @@ function readPrefs(): Record<string, string> {
   return out;
 }
 
+async function readStoredAchievements(): Promise<AchievementRecord[]> {
+  let fromDexie: AchievementRecord[] = [];
+  try {
+    if (typeof indexedDB !== 'undefined' && db.achievements && typeof db.achievements.toArray === 'function') {
+      fromDexie = normalizeAchievements(await db.achievements.toArray()) ?? [];
+    }
+  } catch {
+    /* abaikan bila Dexie belum siap */
+  }
+  let fromLocal: AchievementRecord[] = [];
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(ACHIEVEMENTS_STORAGE_KEY);
+      if (raw) {
+        fromLocal = normalizeAchievements(JSON.parse(raw)) ?? [];
+      }
+    }
+  } catch {
+    /* abaikan */
+  }
+  return mergeAchievementRecords(fromLocal, fromDexie);
+}
+
+async function writeStoredAchievements(records: ReadonlyArray<AchievementRecord>, mode: ImportMode): Promise<void> {
+  let toSave = [...records];
+  if (mode === 'merge') {
+    const existing = await readStoredAchievements();
+    toSave = mergeAchievementRecords(existing, records);
+  }
+
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(ACHIEVEMENTS_STORAGE_KEY, JSON.stringify(toSave));
+    }
+  } catch {
+    /* abaikan */
+  }
+  try {
+    if (typeof indexedDB !== 'undefined' && db.achievements && typeof db.achievements.bulkPut === 'function') {
+      if (mode === 'replace') await db.achievements.clear();
+      if (toSave.length > 0) await db.achievements.bulkPut(toSave);
+    }
+  } catch {
+    /* abaikan */
+  }
+}
+
 export async function exportBackup(): Promise<string> {
-  const [workouts, profiles] = await Promise.all([db.workouts.toArray(), db.userProfile.toArray()]);
+  const [workouts, profiles, achievements, customPrograms] = await Promise.all([
+    db.workouts.toArray(),
+    db.userProfile.toArray(),
+    readStoredAchievements(),
+    loadCustomPrograms(),
+  ]);
+  const activeCustomProgramId = getActiveCustomProgramId();
   return JSON.stringify(
     {
       app: 'LAJU',
@@ -141,6 +210,9 @@ export async function exportBackup(): Promise<string> {
       userProfile: profiles,
       schedule: loadScheduleState(),
       prefs: readPrefs(),
+      achievements,
+      customPrograms,
+      ...(activeCustomProgramId ? { activeCustomProgramId } : {}),
     },
     null,
     2,
@@ -158,7 +230,7 @@ export async function importBackup(
   } catch {
     throw new Error('Berkas bukan JSON yang valid.');
   }
-  const { workouts, profile, skipped, schedule, prefs } = parseBackup(data);
+  const { workouts, profile, skipped, schedule, prefs, achievements, customPrograms } = parseBackup(data);
   let added = workouts.length;
   let profileRestored = false;
 
@@ -196,6 +268,55 @@ export async function importBackup(
     }
   }
 
+  if (achievements !== null) {
+    await writeStoredAchievements(achievements, mode);
+  } else if (mode === 'replace') {
+    await writeStoredAchievements([], 'replace');
+  }
+
+  if (customPrograms !== null) {
+    if (mode === 'replace') {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.removeItem(CUSTOM_PROGRAMS_KEY);
+        }
+      } catch {
+        /* abaikan */
+      }
+      try {
+        if (typeof indexedDB !== 'undefined' && db.customPrograms && typeof db.customPrograms.clear === 'function') {
+          await db.customPrograms.clear();
+        }
+      } catch {
+        /* abaikan */
+      }
+      setActiveCustomProgramId(null);
+      for (const prog of customPrograms) {
+        await saveCustomProgram(prog);
+      }
+      const rawActive =
+        typeof data === 'object' &&
+        data !== null &&
+        typeof (data as Record<string, unknown>).activeCustomProgramId === 'string'
+          ? ((data as Record<string, unknown>).activeCustomProgramId as string)
+          : null;
+      const resolvedActive =
+        (rawActive && customPrograms.find((p) => p.id === rawActive)?.id) ??
+        customPrograms.find((p) => p.status === 'active')?.id ??
+        customPrograms[0]?.id ??
+        null;
+      setActiveCustomProgramId(resolvedActive);
+    } else {
+      const existing = await loadCustomPrograms();
+      const existingIds = new Set(existing.map((p) => p.id));
+      for (const prog of customPrograms) {
+        if (!existingIds.has(prog.id)) {
+          await saveCustomProgram(prog);
+        }
+      }
+    }
+  }
+
   return {
     workouts: added,
     skipped,
@@ -216,6 +337,13 @@ export async function clearAll(): Promise<void> {
     }
   } catch {
     /* abaikan bila tabel belum diinisialisasi */
+  }
+  try {
+    if (typeof indexedDB !== 'undefined' && db.achievements && typeof db.achievements.clear === 'function') {
+      await db.achievements.clear();
+    }
+  } catch {
+    /* abaikan */
   }
   try {
     if (typeof indexedDB !== 'undefined') {

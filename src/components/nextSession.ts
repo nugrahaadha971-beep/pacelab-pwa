@@ -33,7 +33,7 @@ export interface NextSession {
 
 /**
  * Sesi terdekat yang belum selesai dari jadwal aktif pengguna
- * (`customSessions` / `aiSessions` / jadwal kalender dasar).
+ * (`customSessions` / jadwal kalender dasar).
  * Mengembalikan null bila belum ada jadwal aktif atau semua sesi sudah selesai.
  */
 export function nextSession(profile: UserProfile, workouts: Workout[], now: number): NextSession | null {
@@ -41,11 +41,11 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
   const raceIso = profile.targetRaceDate ? isoFromRaceTs(profile.targetRaceDate) : null;
   const st = loadScheduleState();
 
-  const hasCustomOrAi = Boolean((st.customSessions && st.customSessions.length > 0) || (st.aiSessions && st.aiSessions.length > 0));
-  if ((st.customOnly || st.clearedByUser) && !hasCustomOrAi) {
+  const hasCustom = Boolean(st.customSessions && st.customSessions.length > 0);
+  if ((st.customOnly || st.clearedByUser) && !hasCustom) {
     return null;
   }
-  if (!raceIso && !hasCustomOrAi) {
+  if (!raceIso && !hasCustom) {
     return null;
   }
 
@@ -54,7 +54,7 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
   const preds = predictAll(workouts, now);
   const pred = predictForDistance(workouts, now, target, profile.customDistanceKm);
 
-  const last28 = workouts.filter((w) => w.date <= now && now - w.date <= 28 * DAY_MS);
+  const last28 = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= 28 * DAY_MS);
   const startWeeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
   const vd = currentVdot(workouts, now);
   const easyVel = vd != null ? velocityFor(vd, ZONE_FRACTION.easy) : 0;
@@ -68,7 +68,7 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
   const maxHr = resolveMaxHr(profile, workouts);
   const hrProfile = { maxHr, restingHr: profile.restingHr, hrMethod: profile.hrMethod };
   const maxWeeklyKm = profile.weeklyTargetKm ?? defaultWeeklyKmFor(target, profile.customDistanceKm);
-  const workoutDays = new Set(workouts.map((w) => isoFromLocal(w.date)));
+  const workoutDays = new Set(workouts.filter((w) => w.workoutType !== 'walk').map((w) => isoFromLocal(w.date)));
   const decision = evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);
 
   let s: PlanSession | undefined;
@@ -104,7 +104,7 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
       .filter((x) => !done.has(x.id) && dayNum(x.date) >= dayNum(todayIso))
       .sort((a, b) => dayNum(a.date) - dayNum(b.date))[0];
   } else {
-    const standalone = [...(st.aiSessions ?? []), ...(st.customSessions ?? [])]
+    const standalone = [...(st.customSessions ?? [])]
       .map((item) => ({ ...item, date: st.overrides[item.id] ?? item.date }))
       .sort((a, b) => dayNum(a.date) - dayNum(b.date));
     const done = completedIds(standalone, workoutDays, st, todayIso);

@@ -1,8 +1,6 @@
 {
   "name": "PACELAB",
-  "description": "Analitik lari, pemantauan beban latihan (ACWR), program latihan adaptif, dan analisa D-Day lomba berbasis PWA.",
+  "description": "Analitik lari, pemantauan beban latihan (ACWR), dan program latihan lokal offline-first berbasis PWA.",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": []
 }

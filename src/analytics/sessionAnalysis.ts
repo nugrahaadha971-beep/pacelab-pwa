@@ -11,7 +11,7 @@ import type { CurriculumId, PlanSession } from '../plans/schedule.ts';
 
 export type SessionVerdictStatus = 'optimal' | 'caution' | 'off_target' | 'incomplete';
 export type SessionCheckTone = 'good' | 'warn' | 'bad' | 'info' | 'neutral';
-export type EvaluatedZone = Zone | 'tempo';
+export type EvaluatedZone = Zone | 'tempo' | 'walk';
 
 export interface SessionCheck {
   key: 'hr' | 'drift' | 'pacing' | 'schedule_ef';
@@ -81,6 +81,7 @@ const ZONE_DISPLAY: Record<EvaluatedZone, string> = {
   interval: 'Zona Interval (90–96% HR maks)',
   race: 'Zona Lomba (90–95% HR maks)',
   test: 'Zona Tes (88–95% HR maks)',
+  walk: 'Aktivitas Jalan Kaki (Pemulihan Aktif)',
 };
 
 const dec1 = (x: number) => x.toFixed(1).replace('.', ',');
@@ -99,6 +100,11 @@ function resolveZoneAndHr(
   maxHr: number | null,
   mafTarget: number | null,
 ): { zone: EvaluatedZone; range: [number, number] | null; isHrPrimary: boolean } {
+  if (workout.workoutType === 'walk') {
+    const range: [number, number] | null =
+      maxHr && maxHr > 0 ? [Math.round(0.5 * maxHr), Math.round(0.72 * maxHr)] : null;
+    return { zone: 'walk', range, isHrPrimary: false };
+  }
   const isHrCurriculum = ctx.curriculum === 'progressive5k' || ctx.curriculum === 'beginner8020';
   if (matchedPlan?.zone) {
     const z = matchedPlan.zone;
@@ -128,6 +134,7 @@ function resolveZoneAndHr(
 }
 
 function matchPlanForWorkout(workout: Workout, plannedSessions?: readonly PlanSession[]): PlanSession | null {
+  if (workout.workoutType === 'walk') return null;
   if (!plannedSessions || plannedSessions.length === 0) return null;
   const wIso = isoFromLocal(workout.date);
   const sameDay = plannedSessions.filter((s) => s.date === wIso);
@@ -184,10 +191,28 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
       hrInZonePct = Math.round(safeDivide(inBand * 100, hrLaps.length, 0));
     }
 
-    const isCeilingZone = zone === 'maf' || zone === 'easy';
+    const isCeilingZone = zone === 'maf' || zone === 'easy' || zone === 'walk';
     if (isCeilingZone) {
       const lapsOver = hrLaps.filter((l) => l.avgHr > hi).length;
-      if (avg > hi) {
+      if (zone === 'walk') {
+        if (avg > hi) {
+          hrCompliance = 'spike';
+          checks.push({
+            key: 'hr',
+            tone: 'info',
+            title: `Jalan kaki intensitas sedang (${avg} bpm)`,
+            detail: `HR rata-rata ${avg} bpm sedikit di atas zona pemulihan (${lo}–${hi} bpm), tetap bermanfaat untuk daya tahan dasar.`,
+          });
+        } else {
+          hrCompliance = 'in_zone';
+          checks.push({
+            key: 'hr',
+            tone: 'good',
+            title: 'Jalan kaki di zona pemulihan aktif',
+            detail: `HR rata-rata ${avg} bpm berada di rentang santai (≤ ${hi} bpm) sehingga membantu pemulihan otot.`,
+          });
+        }
+      } else if (avg > hi) {
         hrCompliance = 'over';
         const overBy = avg - hi;
         checks.push({
@@ -260,7 +285,7 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
 
   // 2. Evaluasi Stabilitas Aerobik (Cardiac Drift)
   const driftPct = cardiacDrift(workout.laps);
-  const isAerobic = zone === 'maf' || zone === 'easy';
+  const isAerobic = zone === 'maf' || zone === 'easy' || zone === 'walk';
   if (driftPct == null) {
     checks.push({
       key: 'drift',
@@ -438,7 +463,21 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
   const hiBpm = range ? range[1] : null;
   const loBpm = range ? range[0] : null;
 
-  if (hrCompliance === 'over' || (!isAerobic && hrCompliance === 'under')) {
+  if (zone === 'walk') {
+    if (hrCompliance === 'spike' && avgHrRounded != null && hiBpm != null) {
+      status = 'caution';
+      verdictLabel = 'Jalan kaki intensitas sedang';
+      summary = `Aktivitas jalan kaki ${workout.distanceKm.toFixed(2)} km tercatat dengan HR rata-rata ${avgHrRounded} bpm (sedikit di atas zona pemulihan ${loBpm}–${hiBpm} bpm).`;
+      nextAction = 'Pertahankan langkah tetap nyaman bila ditujukan untuk pemulihan aktif di antara sesi lari.';
+    } else {
+      status = 'optimal';
+      verdictLabel = 'Aktivitas jalan kaki tercatat';
+      summary = avgHrRounded != null
+        ? `Jalan kaki ${workout.distanceKm.toFixed(2)} km (${fmtMmSs(workout.durationSec)}) dengan HR rata-rata ${avgHrRounded} bpm mendukung pemulihan aktif tanpa membebani metrik lari.`
+        : `Jalan kaki ${workout.distanceKm.toFixed(2)} km (${fmtMmSs(workout.durationSec)}) tercatat sebagai pemulihan aktif terpisah dari metrik performa lari.`;
+      nextAction = 'Terus sisipkan jalan santai pada hari pemulihan untuk menjaga sirkulasi dan beban ACWR tetap seimbang.';
+    }
+  } else if (hrCompliance === 'over' || (!isAerobic && hrCompliance === 'under')) {
     status = 'off_target';
     verdictLabel = 'Belum sesuai zona target';
     if (zone === 'maf' && avgHrRounded != null && hiBpm != null) {

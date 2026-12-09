@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isDuplicate, mergeWorkouts, normalizeProfile, normalizeWorkout, parseBackup, PREF_KEYS } from './validate.ts';
+import {
+  isDuplicate,
+  mergeWorkouts,
+  normalizeAchievements,
+  normalizeProfile,
+  normalizeWorkout,
+  parseBackup,
+  PREF_KEYS,
+} from './validate.ts';
 
 const W = { date: 1_700_000_000_000, source: 'fit', workoutType: 'easy', distanceKm: 5, durationSec: 1500 };
 const P = { id: 'default', age: 30, restingHr: 55, maxHr: 187, targetDistance: '10K', targetRaceDate: 0, targetTimeSec: 3000 };
@@ -11,6 +19,9 @@ test('normalizeWorkout: field minimal diterima, pace dihitung, laps default koso
   assert.equal(w.avgPaceSecPerKm, 300);
   assert.deepEqual(w.laps, []);
   assert.equal(w.avgHr, null);
+
+  const walk = normalizeWorkout({ ...W, workoutType: 'walk' });
+  assert.equal(walk?.workoutType, 'walk');
 });
 
 test('normalizeWorkout: tolak jarak ≤ 0, jenis tidak dikenal, dan bukan objek', () => {
@@ -38,9 +49,51 @@ test('parseBackup: tolak berkas asing; terima LAJU maupun cadangan pacelab lama;
   assert.equal(r.workouts.length, 1);
   assert.equal(r.skipped, 1);
   assert.equal(r.profile?.age, 30);
+  assert.equal(r.achievements, null);
 
   const legacy = parseBackup({ app: 'pacelab', workouts: [W] });
   assert.equal(legacy.workouts.length, 1);
+});
+
+test('normalizeAchievements & parseBackup: memvalidasi badge bertingkat, migrasi ID lama, dan kompatibel dengan cadangan tanpa achievements', () => {
+  const normalized = normalizeAchievements([
+    {
+      id: 'single_distance',
+      level: 2,
+      unlockedAt: 1_700_000_005_000,
+      levelUnlockedAt: { 1: 1_700_000_000_000, 2: 1_700_000_005_000 },
+      notifiedLevel: 1,
+    },
+    // Duplikat ID lama (5k_club -> single_distance Lv.2, notified: true -> notifiedLevel 2) harus digabung
+    { id: '5k_club', unlockedAt: 1_700_000_001_000, notified: true },
+    { id: '100km_total', unlockedAt: 1_700_000_002_000, notified: true },
+    { id: 'invalid_badge', unlockedAt: 1_700_000_000_000, notified: false },
+  ]);
+  assert.equal(normalized?.length, 2);
+  const single = normalized?.find((r) => r.id === 'single_distance');
+  const total = normalized?.find((r) => r.id === 'total_distance');
+  assert.equal(single?.level, 2);
+  assert.equal(single?.notifiedLevel, 2);
+  assert.equal(total?.level, 3);
+  assert.equal(total?.notifiedLevel, 3);
+
+  const parsed = parseBackup({
+    app: 'LAJU',
+    workouts: [],
+    achievements: [
+      {
+        id: 'total_distance',
+        level: 4,
+        unlockedAt: 1_700_000_000_000,
+        levelUnlockedAt: { 4: 1_700_000_000_000 },
+        notifiedLevel: 3,
+      },
+    ],
+  });
+  assert.equal(parsed.achievements?.length, 1);
+  assert.equal(parsed.achievements?.[0].id, 'total_distance');
+  assert.equal(parsed.achievements?.[0].level, 4);
+  assert.equal(parsed.achievements?.[0].notifiedLevel, 3);
 });
 
 test('isDuplicate: toleransi 2 menit dan 0,1 km', () => {
@@ -56,18 +109,18 @@ test('normalizeProfile: menerima sex male/female dan mengabaikan nilai tidak dik
   assert.equal(normalizeProfile({ ...P, sex: 'other' })?.sex, undefined);
 });
 
-test('parseBackup membaca prefs (baru & lama) dan membuang kunci asing seperti API key', () => {
+test('parseBackup membaca prefs (baru & lama) dan membuang kunci asing di luar daftar putih', () => {
   const r = parseBackup({
     app: 'LAJU',
     workouts: [],
-    prefs: { laju_shoes_v1: '[]', laju_k5_v1: '00:25:00', laju_gemini_api_key: 'RAHASIA', x: 1 },
+    prefs: { laju_shoes_v1: '[]', laju_k5_v1: '00:25:00', unknown_secret_key: 'RAHASIA', x: 1 },
   });
   assert.deepEqual(r.prefs, { laju_shoes_v1: '[]', laju_k5_v1: '00:25:00' });
 
   const legacy = parseBackup({
     app: 'pacelab',
     workouts: [],
-    prefs: { pacelab_shoes: '[]', 'pacelab.k5': '00:25:00', pacelab_gemini_api_key: 'RAHASIA', x: 1 },
+    prefs: { pacelab_shoes: '[]', 'pacelab.k5': '00:25:00', pacelab_unknown_key: 'RAHASIA', x: 1 },
   });
   assert.deepEqual(legacy.prefs, { laju_shoes_v1: '[]', laju_k5_v1: '00:25:00' });
   assert.equal(parseBackup({ app: 'LAJU', workouts: [] }).prefs, null);

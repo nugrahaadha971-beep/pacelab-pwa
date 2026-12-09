@@ -9,6 +9,7 @@ import {
   getZoneBpm,
   summarizeWorkout,
 } from '../plans/workoutTypes';
+import { extractWarmupCooldownFromNotes } from '../plans/customProgramModel';
 import { formatDayMonthYear, isValidIso } from '../plans/schedule';
 import { useDialog } from './useDialog';
 import {
@@ -78,6 +79,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
   const [paceMinDraft, setPaceMinDraft] = useState<Record<string, string>>({});
   const [paceMaxDraft, setPaceMaxDraft] = useState<Record<string, string>>({});
   const [stepDrafts, setStepDrafts] = useState<Record<string, StepNumericDrafts>>({});
+  const [notes, setNotes] = useState(initialData?.notes ?? '');
 
   useEffect(() => {
     if (!isOpen) return;
@@ -124,8 +126,22 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     setCompactSecStr(String(initSec % 60));
     setCompactKmStr(String(initKm));
 
+    const findFirstRunZone = (list?: WorkoutBlock[]): 1 | 2 | 3 | 4 | 5 | undefined => {
+      if (!list) return undefined;
+      for (const b of list) {
+        if (b.type === 'step' && b.kind === 'run' && b.hrZone) return b.hrZone;
+        if (b.type === 'repeat') {
+          const runStep = b.steps.find((s) => s.kind === 'run' && s.hrZone);
+          if (runStep?.hrZone) return runStep.hrZone;
+        }
+      }
+      return undefined;
+    };
     const fallbackZone: 1 | 2 | 3 | 4 | 5 = nextCat === 'speed' || nextCat === 'race' ? 4 : 2;
-    const initZone = single?.hrZone ?? inferClosestZone(initialData?.hr, maxHr, restingHr, fallbackZone);
+    const initZone =
+      single?.hrZone ??
+      findFirstRunZone(structured) ??
+      inferClosestZone(initialData?.hr, maxHr, restingHr, fallbackZone);
     setCompactZone(initZone);
 
     setBlocks(
@@ -139,6 +155,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     setPaceMinDraft({});
     setPaceMaxDraft({});
     setStepDrafts({});
+    setNotes(initialData?.notes ?? '');
   }, [isOpen, initialData, initialDate, maxHr, restingHr]);
 
   const compactSingleBlock = useMemo<SingleStep>(
@@ -162,9 +179,27 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     [builderOpen, blocks, compactSingleBlock],
   );
 
+  const estimatedPaceSecPerKm = useMemo(() => {
+    if (initialData?.pace && initialData.pace[0] > 0 && initialData.pace[1] > 0) {
+      return Math.round((initialData.pace[0] + initialData.pace[1]) / 2);
+    }
+    if (
+      initialData?.distanceKm &&
+      initialData.distanceKm > 0 &&
+      initialData?.durationMin &&
+      initialData.durationMin > 0
+    ) {
+      const derived = (initialData.durationMin * 60) / initialData.distanceKm;
+      if (Number.isFinite(derived) && derived >= 150 && derived <= 1200) {
+        return Math.round(derived);
+      }
+    }
+    return 390;
+  }, [initialData]);
+
   const summary = useMemo(
-    () => summarizeWorkout(activeBlocks, maxHr, restingHr),
-    [activeBlocks, maxHr, restingHr],
+    () => summarizeWorkout(activeBlocks, maxHr, restingHr, estimatedPaceSecPerKm),
+    [activeBlocks, maxHr, restingHr, estimatedPaceSecPerKm],
   );
 
   if (!isOpen) return null;
@@ -680,6 +715,101 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
               </div>
             </div>
           )}
+
+          {/* Catatan & Panduan Latihan */}
+          <div className="space-y-2 border-t border-white/10 pt-3 text-xs">
+            <label htmlFor={`${titleId}-notes`} className="block font-semibold text-zinc-300">
+              Catatan &amp; Panduan (Teknik Napas, Kadens, Postur)
+            </label>
+
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Sisip cepat catatan latihan">
+              {(
+                [
+                  [
+                    '+ Napas 3:3 (Santai Z2)',
+                    'Teknik Napas: Pola ritmis 3:3 (3 langkah tarik napas diafragma, 3 langkah hembus perlahan).',
+                  ],
+                  [
+                    '+ Napas 2:2 (Tempo/VO2)',
+                    'Teknik Napas: Pola 2:2 (2 langkah tarik, 2 langkah hembus kuat) dan 3:4 saat fase recover.',
+                  ],
+                  [
+                    '+ Fokus Kadens',
+                    'Kadens & Postur: Ayunkan siku ringkas 90°, langkah pendek mendarat di bawah pinggul, bahu rileks.',
+                  ],
+                  [
+                    '+ Penguatan Berdiri',
+                    'Latihan Berdiri: 2x12 single-leg calf raise + 2x20dtk ankle bounce (tanpa berbaring).',
+                  ],
+                ] as const
+              ).map(([chipLabel, snippet]) => (
+                <button
+                  key={chipLabel}
+                  type="button"
+                  onClick={() => {
+                    setNotes((prev) => {
+                      const trimmed = prev.trim();
+                      if (trimmed.includes(snippet)) return prev;
+                      return trimmed ? `${prev.trimEnd()}\n${snippet}` : snippet;
+                    });
+                  }}
+                  className="min-h-[34px] rounded-xl border border-zinc-700/90 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-[#A3E635] transition hover:border-[#A3E635]/50 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635]"
+                >
+                  {chipLabel}
+                </button>
+              ))}
+            </div>
+
+            <textarea
+              id={`${titleId}-notes`}
+              rows={4}
+              value={notes}
+              onChange={(e) => {
+                const nextVal = e.target.value;
+                const prevCue = extractWarmupCooldownFromNotes(notes);
+                const nextCue = extractWarmupCooldownFromNotes(nextVal);
+                setNotes(nextVal);
+
+                const wuChanged =
+                  nextCue.warmupSec != null &&
+                  (nextCue.warmupSec !== prevCue.warmupSec ||
+                    nextCue.warmupZone !== prevCue.warmupZone);
+                const cdChanged =
+                  nextCue.cooldownSec != null &&
+                  (nextCue.cooldownSec !== prevCue.cooldownSec ||
+                    nextCue.cooldownZone !== prevCue.cooldownZone);
+
+                if (wuChanged || cdChanged) {
+                  setBlocks((prevBlocks) =>
+                    prevBlocks.map((b) => {
+                      if (b.type !== 'step') return b;
+                      if (wuChanged && b.kind === 'warmup' && nextCue.warmupSec != null) {
+                        return {
+                          ...b,
+                          durationType: 'time',
+                          durationValue: nextCue.warmupSec,
+                          targetType: 'hr_zone',
+                          hrZone: nextCue.warmupZone ?? b.hrZone ?? 2,
+                        };
+                      }
+                      if (cdChanged && b.kind === 'cooldown' && nextCue.cooldownSec != null) {
+                        return {
+                          ...b,
+                          durationType: 'time',
+                          durationValue: nextCue.cooldownSec,
+                          targetType: 'hr_zone',
+                          hrZone: nextCue.cooldownZone ?? b.hrZone ?? 1,
+                        };
+                      }
+                      return b;
+                    }),
+                  );
+                }
+              }}
+              placeholder="Mis. WU 8m Z2 + CD 4m Z1&#10;Teknik Napas: Pola 3:3&#10;Kadens: 175 spm, langkah pendek"
+              className="w-full rounded-xl border border-white/10 bg-[#18181D] px-3 py-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/30"
+            />
+          </div>
         </div>
 
         {/* Sticky Footer */}
@@ -720,7 +850,12 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                   },
                 ];
               }
-              const finalSummary = summarizeWorkout(finalBlocks, maxHr, restingHr);
+              const finalSummary = summarizeWorkout(
+                finalBlocks,
+                maxHr,
+                restingHr,
+                estimatedPaceSecPerKm,
+              );
               onSave({
                 date,
                 category,
@@ -731,6 +866,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 paceRange: finalSummary.paceRange,
                 steps: finalSummary.steps,
                 structuredSteps: finalBlocks,
+                notes: notes.trim() || undefined,
               });
               onClose();
             }}

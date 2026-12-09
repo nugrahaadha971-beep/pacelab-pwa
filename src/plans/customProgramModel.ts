@@ -1,12 +1,12 @@
 // Model, normalisasi, konversi ke PlanSession, & ekspor/impor JSON untuk CustomProgram (murni tanpa ketergantungan DB).
 import type { SessionKind } from './nike5k.ts';
-import { hrRange, type Zone } from './hrZones.ts';
+import { hrRange, type HrZoneNumber, type Zone } from './hrZones.ts';
 import { addDays, dayNum, getMondayIso, isValidIso } from './scheduleDates.ts';
 import type { IsoDate } from './scheduleDates.ts';
 import { buildCustomSessionRecord } from './scheduleTemplates.ts';
 import type { PlanSession } from './scheduleTemplates.ts';
 import type { ScheduleState } from './scheduleMutations.ts';
-import { normalizeStructuredSteps } from './workoutTypes.ts';
+import { getZoneBpm, normalizeStructuredSteps, summarizeWorkout } from './workoutTypes.ts';
 import type { SingleStep, WorkoutBlock } from './workoutTypes.ts';
 
 export type CustomProgramLevel = 'beginner' | 'intermediate' | 'advanced' | 'custom';
@@ -33,8 +33,13 @@ export interface CustomDaySession {
   recoverSec?: number | null;
   targetHrMin: number | null;
   targetHrMax: number | null;
+  hrZone?: HrZoneNumber;
   targetPaceMinSecPerKm: number | null;
   targetPaceMaxSecPerKm: number | null;
+  warmupSec?: number | null;
+  warmupZone?: HrZoneNumber;
+  cooldownSec?: number | null;
+  cooldownZone?: HrZoneNumber;
   notes?: string;
 }
 
@@ -246,6 +251,36 @@ function normalizeCustomDay(raw: unknown, fallbackDow: 0 | 1 | 2 | 3 | 4 | 5 | 6
   const rep = posNumOrNull(r.repeatCount, 100);
   const workSec = posNumOrNull(r.workSec, 7200);
   const recSec = posNumOrNull(r.recoverSec, 7200);
+  const hrZone =
+    typeof r.hrZone === 'number' && Number.isInteger(r.hrZone) && r.hrZone >= 1 && r.hrZone <= 5
+      ? (r.hrZone as HrZoneNumber)
+      : undefined;
+
+  const wuSecRaw = posNumOrNull(r.warmupSec, 7200);
+  const wuMinRaw = posNumOrNull(r.warmupMin, 120);
+  const warmupSec =
+    wuSecRaw != null
+      ? Math.max(30, Math.round(wuSecRaw))
+      : wuMinRaw != null
+        ? Math.max(30, Math.round(wuMinRaw * 60))
+        : undefined;
+  const warmupZone =
+    typeof r.warmupZone === 'number' && Number.isInteger(r.warmupZone) && r.warmupZone >= 1 && r.warmupZone <= 5
+      ? (r.warmupZone as HrZoneNumber)
+      : undefined;
+
+  const cdSecRaw = posNumOrNull(r.cooldownSec, 7200);
+  const cdMinRaw = posNumOrNull(r.cooldownMin, 120);
+  const cooldownSec =
+    cdSecRaw != null
+      ? Math.max(30, Math.round(cdSecRaw))
+      : cdMinRaw != null
+        ? Math.max(30, Math.round(cdMinRaw * 60))
+        : undefined;
+  const cooldownZone =
+    typeof r.cooldownZone === 'number' && Number.isInteger(r.cooldownZone) && r.cooldownZone >= 1 && r.cooldownZone <= 5
+      ? (r.cooldownZone as HrZoneNumber)
+      : undefined;
 
   return {
     dayOfWeek: dowRaw,
@@ -259,8 +294,13 @@ function normalizeCustomDay(raw: unknown, fallbackDow: 0 | 1 | 2 | 3 | 4 | 5 | 6
     recoverSec: recSec != null ? Math.round(recSec) : null,
     targetHrMin: hrMin,
     targetHrMax: hrMax,
+    ...(hrZone !== undefined ? { hrZone } : {}),
     targetPaceMinSecPerKm: paceMin,
     targetPaceMaxSecPerKm: paceMax,
+    ...(warmupSec !== undefined ? { warmupSec } : {}),
+    ...(warmupZone !== undefined ? { warmupZone } : {}),
+    ...(cooldownSec !== undefined ? { cooldownSec } : {}),
+    ...(cooldownZone !== undefined ? { cooldownZone } : {}),
     ...(typeof r.notes === 'string' && r.notes.trim() ? { notes: r.notes.trim() } : {}),
   };
 }
@@ -349,79 +389,385 @@ export function normalizeCustomProgram(raw: unknown): CustomProgram | null {
   };
 }
 
+/** Ekstrak nomor zona HR (1–5) dari kata kunci judul seperti "Z2", "Zone 2", "Zona 3", atau "Z1–Z2". */
+export function extractZoneFromTitle(title: string): HrZoneNumber | null {
+  if (!title) return null;
+  const re = /(?:^|[^a-z0-9])(?:zone|zona|z)\s*([1-5])(?:\s*[-–/]\s*(?:zone|zona|z)?\s*([1-5]))?(?=$|[^a-z0-9])/gi;
+  const candidates: HrZoneNumber[] = [];
+  for (const m of title.matchAll(re)) {
+    const a = Number(m[1]) as HrZoneNumber;
+    const b = m[2] ? (Number(m[2]) as HrZoneNumber) : null;
+    candidates.push(b ?? a);
+  }
+  if (candidates.length === 0) return null;
+  const nonZ1 = candidates.find((z) => z !== 1);
+  return nonZ1 ?? candidates[0];
+}
+
+/**
+ * Tentukan zona HR Karvonen utama untuk satu hari program:
+ * 1) Kata kunci zona eksplisit di `title` (mis. Z2 / Zone 2 / Z3 / Z4 / Z5 / Z1)
+ * 2) `sessionType` 'easy_z2' atau 'long_run' -> default Zona 2
+ * 3) `sessionType` 'recovery' (tanpa label Z2 di judul) -> Zona 1
+ * 4) Nilai `hrZone` tersimpan bila ada, atau fallback berdasarkan `sessionType`
+ */
+export function resolveCustomDayHrZone(
+  day: Pick<CustomDaySession, 'sessionType' | 'title' | 'hrZone'>,
+): HrZoneNumber {
+  const fromTitle = extractZoneFromTitle(day.title);
+  if (fromTitle != null) return fromTitle;
+
+  if (day.sessionType === 'easy_z2' || day.sessionType === 'long_run') {
+    return 2;
+  }
+  if (day.sessionType === 'recovery') {
+    return 1;
+  }
+  if (day.hrZone != null && day.hrZone >= 1 && day.hrZone <= 5) {
+    return day.hrZone;
+  }
+  if (day.sessionType === 'run_walk') return 2;
+  if (day.sessionType === 'tempo') return 3;
+  if (day.sessionType === 'quality_8020') return 4;
+  return 2;
+}
+
 export function customDayTypeToSessionKind(type: CustomDaySessionType): SessionKind {
   if (type === 'quality_8020' || type === 'tempo') return 'speed';
   if (type === 'long_run') return 'long';
   return 'recovery';
 }
 
-export function customDayToWorkoutBlocks(day: CustomDaySession, idPrefix: string): WorkoutBlock[] {
+export interface ParsedWarmupCooldown {
+  warmupSec?: number;
+  warmupZone?: HrZoneNumber;
+  cooldownSec?: number;
+  cooldownZone?: HrZoneNumber;
+}
+
+function toDurationSec(numStr: string, unitStr: string): number {
+  const val = Number(numStr.replace(',', '.'));
+  if (!Number.isFinite(val) || val <= 0) return 0;
+  const u = unitStr.toLowerCase();
+  if (u.startsWith('s') || u.startsWith('d')) {
+    return Math.max(30, Math.round(val));
+  }
+  return Math.max(30, Math.round(val * 60));
+}
+
+function parsePhaseCue(
+  text: string,
+  keywordPattern: string,
+): { durationSec: number; zone?: HrZoneNumber } | null {
+  const durFirst = new RegExp(
+    `(?:^|[^a-z0-9])(?:${keywordPattern})\\s*[:\\-–]?\\s*(\\d+(?:[.,]\\d+)?)\\s*(m(?:in(?:utes?|it)?|nt|enit)?|dtk|detik|s(?:ec)?)\\b(?:\\s*(?:di|in|@)?\\s*\\(?\\s*(?:zone|zona|z)\\s*([1-5])(?:\\s*[-–/]\\s*(?:zone|zona|z)?\\s*([1-5]))?\\s*\\)?)?`,
+    'i',
+  );
+  const m1 = durFirst.exec(text);
+  if (m1) {
+    const durationSec = toDurationSec(m1[1], m1[2]);
+    const z2 = m1[4] ? (Number(m1[4]) as HrZoneNumber) : undefined;
+    const z1 = m1[3] ? (Number(m1[3]) as HrZoneNumber) : undefined;
+    if (durationSec > 0) return { durationSec, ...(z2 ?? z1 ? { zone: z2 ?? z1 } : {}) };
+  }
+
+  const zoneFirst = new RegExp(
+    `(?:^|[^a-z0-9])(?:${keywordPattern})\\s*[:\\-–]?\\s*(?:zone|zona|z)\\s*([1-5])(?:\\s*[-–/]\\s*(?:zone|zona|z)?\\s*([1-5]))?\\s+(\\d+(?:[.,]\\d+)?)\\s*(m(?:in(?:utes?|it)?|nt|enit)?|dtk|detik|s(?:ec)?)\\b`,
+    'i',
+  );
+  const m2 = zoneFirst.exec(text);
+  if (m2) {
+    const durationSec = toDurationSec(m2[3], m2[4]);
+    const z2 = m2[2] ? (Number(m2[2]) as HrZoneNumber) : undefined;
+    const z1 = m2[1] ? (Number(m2[1]) as HrZoneNumber) : undefined;
+    if (durationSec > 0) return { durationSec, ...(z2 ?? z1 ? { zone: z2 ?? z1 } : {}) };
+  }
+
+  return null;
+}
+
+/** Pindai `notes` untuk pola Warm Up (`WU 8m Z2`, `Pemanasan 10m`) dan Cool Down (`CD 4m`, `pendinginan 8m`). */
+export function extractWarmupCooldownFromNotes(notes?: string | null): ParsedWarmupCooldown {
+  if (!notes || !notes.trim()) return {};
+  const wu = parsePhaseCue(notes, 'wu|warm[\\s-]?up|pemanasan');
+  const cd = parsePhaseCue(notes, 'cd|cool[\\s-]?down|pendinginan');
+  return {
+    ...(wu ? { warmupSec: wu.durationSec, ...(wu.zone ? { warmupZone: wu.zone } : {}) } : {}),
+    ...(cd ? { cooldownSec: cd.durationSec, ...(cd.zone ? { cooldownZone: cd.zone } : {}) } : {}),
+  };
+}
+
+/**
+ * Deteksi interval pendek (<= 90 dtk) yang target HR-nya berada di perbatasan Z4 dan Z5
+ * (mis. 168–182 bpm saat Z4=165–178 & Z5=178–191) agar tidak dipaksa mengejar Z5 penuh.
+ */
+export function isBorderlineZ4Z5ShortInterval(
+  day: Pick<CustomDaySession, 'sessionType' | 'title' | 'workSec' | 'targetHrMin' | 'targetHrMax'>,
+  maxHr?: number | null,
+  restingHr?: number | null,
+): boolean {
+  if (day.sessionType !== 'quality_8020' && day.sessionType !== 'tempo') return false;
+  if (day.workSec == null || day.workSec <= 0 || day.workSec > 90) return false;
+
+  const hasZ4Z5Title = /(?:zone|zona|z)\s*4\s*[-–/]\s*(?:zone|zona|z)?\s*5\b/i.test(day.title);
+  if (day.targetHrMin == null || day.targetHrMax == null) {
+    return hasZ4Z5Title;
+  }
+
+  const safeMax = maxHr != null && Number.isFinite(maxHr) && maxHr > 0 ? maxHr : 191;
+  const safeRhr = restingHr !== undefined ? restingHr : null;
+  const [z4Lo, z4Hi] = getZoneBpm(4, safeMax, safeRhr);
+  const [z5Lo, z5Hi] = getZoneBpm(5, safeMax, safeRhr);
+
+  const spansBorder =
+    day.targetHrMin >= z4Lo - 5 &&
+    day.targetHrMin < z5Lo &&
+    day.targetHrMax > z4Hi &&
+    day.targetHrMax <= z5Hi;
+
+  return spansBorder || hasZ4Z5Title;
+}
+
+function resolveBorderlineZ4Z5Range(
+  day: Pick<CustomDaySession, 'targetHrMin' | 'targetHrMax'>,
+  maxHr?: number | null,
+  restingHr?: number | null,
+): [number, number] {
+  if (day.targetHrMin != null && day.targetHrMax != null) {
+    return [day.targetHrMin, day.targetHrMax];
+  }
+  const safeMax = maxHr != null && Number.isFinite(maxHr) && maxHr > 0 ? maxHr : 191;
+  const safeRhr = restingHr !== undefined ? restingHr : null;
+  const [z4Lo] = getZoneBpm(4, safeMax, safeRhr);
+  const [z5Lo, z5Hi] = getZoneBpm(5, safeMax, safeRhr);
+  return [z4Lo, Math.round((z5Lo + z5Hi) / 2)];
+}
+
+export function customDayToWorkoutBlocks(
+  day: CustomDaySession,
+  idPrefix: string,
+  preferHrZone = false,
+  maxHr?: number | null,
+  restingHr?: number | null,
+): WorkoutBlock[] {
   if (day.sessionType === 'rest') return [];
-  const hr: [number, number] | undefined =
-    day.targetHrMin != null && day.targetHrMax != null
+  const resolvedZone = resolveCustomDayHrZone(day);
+  const borderlineZ4Z5 = isBorderlineZ4Z5ShortInterval(day, maxHr, restingHr);
+  const useHrZone =
+    !borderlineZ4Z5 &&
+    (preferHrZone || day.hrZone != null || day.targetHrMin == null || day.targetHrMax == null);
+  const hr: [number, number] | undefined = borderlineZ4Z5
+    ? resolveBorderlineZ4Z5Range(day, maxHr, restingHr)
+    : !useHrZone && day.targetHrMin != null && day.targetHrMax != null
       ? [day.targetHrMin, day.targetHrMax]
       : undefined;
   const pace: [number, number] | undefined =
     day.targetPaceMinSecPerKm != null && day.targetPaceMaxSecPerKm != null
       ? [day.targetPaceMinSecPerKm, day.targetPaceMaxSecPerKm]
       : undefined;
-  const targetType: SingleStep['targetType'] = hr ? 'custom_hr' : pace ? 'pace' : 'hr_zone';
+  const targetType: SingleStep['targetType'] = borderlineZ4Z5
+    ? 'custom_hr'
+    : useHrZone
+      ? 'hr_zone'
+      : hr
+        ? 'custom_hr'
+        : pace
+          ? 'pace'
+          : 'hr_zone';
+
+  const parsedNotes = extractWarmupCooldownFromNotes(day.notes);
+  const explicitWuSec = day.warmupSec ?? parsedNotes.warmupSec;
+  const explicitWuZone = day.warmupZone ?? parsedNotes.warmupZone;
+  const explicitCdSec = day.cooldownSec ?? parsedNotes.cooldownSec;
+  const explicitCdZone = day.cooldownZone ?? parsedNotes.cooldownZone;
+  const hasExplicitWuCd = explicitWuSec != null || explicitCdSec != null;
+
+  const isHighIntensity =
+    day.sessionType === 'quality_8020' || day.sessionType === 'tempo' || resolvedZone >= 3;
 
   const hasRepeat =
     day.repeatCount != null &&
     day.repeatCount > 1 &&
-    (day.sessionType === 'run_walk' || day.sessionType === 'quality_8020' || day.sessionType === 'tempo');
+    (day.sessionType === 'easy_z2' ||
+      day.sessionType === 'long_run' ||
+      day.sessionType === 'run_walk' ||
+      day.sessionType === 'quality_8020' ||
+      day.sessionType === 'tempo');
 
   if (hasRepeat) {
     const workSec = day.workSec ?? (day.sessionType === 'tempo' ? 480 : 90);
     const recSec = day.recoverSec ?? 120;
+    const isEasyRunWalk = day.sessionType === 'easy_z2' || day.sessionType === 'long_run';
+    const repeatTotalSec = day.repeatCount! * (workSec + recSec);
+    const remainingSec = day.durationMin != null ? day.durationMin * 60 - repeatTotalSec : null;
+
+    const includeWarmCooldown =
+      hasExplicitWuCd ||
+      !isEasyRunWalk ||
+      (remainingSec != null && remainingSec >= 240);
+
+    const isHighZoneInterval = resolvedZone >= 4 || borderlineZ4Z5;
+    let recoverTargetStep: SingleStep;
+    if (isHighZoneInterval) {
+      const hasValidMax = maxHr != null && Number.isFinite(maxHr) && maxHr > 0;
+      const [z1Lo] = hasValidMax ? getZoneBpm(1, maxHr, restingHr ?? null) : [0];
+      const [, z2Hi] = hasValidMax ? getZoneBpm(2, maxHr, restingHr ?? null) : [0, 0];
+      recoverTargetStep = {
+        id: `${idPrefix}-r`,
+        type: 'step',
+        kind: 'recover',
+        durationType: 'time',
+        durationValue: recSec,
+        targetType: hasValidMax ? 'custom_hr' : 'hr_zone',
+        ...(hasValidMax ? { hrRange: [z1Lo, z2Hi] } : { hrZone: 2 }),
+        note: 'Jalan aktif Z1–Z2 (tanpa alarm HR ketat di 30 dtk awal saat HR turun).',
+      };
+    } else {
+      recoverTargetStep = {
+        id: `${idPrefix}-r`,
+        type: 'step',
+        kind: 'recover',
+        durationType: 'time',
+        durationValue: recSec,
+        targetType: 'hr_zone',
+        hrZone: 1,
+      };
+    }
+
+    const repeatBlock: WorkoutBlock = {
+      id: `${idPrefix}-rep`,
+      type: 'repeat',
+      count: day.repeatCount!,
+      steps: [
+        {
+          id: `${idPrefix}-w`,
+          type: 'step',
+          kind: 'run',
+          durationType: 'time',
+          durationValue: workSec,
+          targetType,
+          ...(targetType === 'hr_zone' ? { hrZone: resolvedZone } : {}),
+          ...(hr ? { hrRange: hr } : {}),
+          ...(pace ? { paceRange: pace } : {}),
+        },
+        recoverTargetStep,
+      ],
+    };
+
+    if (!includeWarmCooldown) {
+      return normalizeStructuredSteps([repeatBlock]) ?? [];
+    }
+
+    // Hitung durasi & zona Warm Up / Cool Down secara dinamis
+    let wuSec: number;
+    let wuZone: HrZoneNumber;
+    let cdSec: number;
+    let cdZone: HrZoneNumber;
+
+    if (isHighIntensity) {
+      cdSec = explicitCdSec ?? 300; // 5 menit default untuk intensitas tinggi
+      cdZone = explicitCdZone ?? 1;
+      if (explicitWuSec != null) {
+        wuSec = explicitWuSec;
+      } else if (remainingSec != null && remainingSec < 900) {
+        // Kalibrasi di rentang 8–10 menit (480–600 detik) menyesuaikan sisa durasi
+        wuSec = Math.min(600, Math.max(480, remainingSec - cdSec));
+      } else {
+        wuSec = 600; // 10 menit default di Zona 2
+      }
+      wuZone = explicitWuZone ?? 2;
+    } else {
+      wuSec = explicitWuSec ?? 300; // 5 menit default untuk Easy / Long Run Run-Walk
+      wuZone = explicitWuZone ?? (day.sessionType === 'run_walk' ? 1 : 2);
+      if (explicitCdSec != null) {
+        cdSec = explicitCdSec;
+      } else if (remainingSec != null) {
+        const afterWu = remainingSec - wuSec;
+        cdSec = afterWu >= 270 ? 300 : afterWu >= 210 ? 240 : 180; // 3–5 menit
+      } else {
+        cdSec = 300; // 5 menit default bila durasi total tidak ditentukan
+      }
+      cdZone = explicitCdZone ?? 1;
+    }
+
     const blocks: WorkoutBlock[] = [
       {
         id: `${idPrefix}-wu`,
         type: 'step',
         kind: 'warmup',
         durationType: 'time',
-        durationValue: 180,
+        durationValue: wuSec,
         targetType: 'hr_zone',
-        hrZone: 1,
+        hrZone: wuZone,
       },
-      {
-        id: `${idPrefix}-rep`,
-        type: 'repeat',
-        count: day.repeatCount!,
-        steps: [
-          {
-            id: `${idPrefix}-w`,
-            type: 'step',
-            kind: 'run',
-            durationType: 'time',
-            durationValue: workSec,
-            targetType,
-            ...(targetType === 'hr_zone' ? { hrZone: 2 as const } : {}),
-            ...(hr ? { hrRange: hr } : {}),
-            ...(pace ? { paceRange: pace } : {}),
-          },
-          {
-            id: `${idPrefix}-r`,
-            type: 'step',
-            kind: 'recover',
-            durationType: 'time',
-            durationValue: recSec,
-            targetType: 'hr_zone',
-            hrZone: 1,
-          },
-        ],
-      },
+      repeatBlock,
       {
         id: `${idPrefix}-cd`,
         type: 'step',
         kind: 'cooldown',
         durationType: 'time',
-        durationValue: 180,
+        durationValue: cdSec,
         targetType: 'hr_zone',
-        hrZone: 1,
+        hrZone: cdZone,
       },
     ];
+    return normalizeStructuredSteps(blocks) ?? [];
+  }
+
+  const shouldWrapContinuousHighIntensity =
+    isHighIntensity && day.durationMin != null && day.durationMin >= 30;
+  if (hasExplicitWuCd || shouldWrapContinuousHighIntensity) {
+    const wuSec = explicitWuSec ?? (isHighIntensity ? 600 : 300);
+    const wuZone: HrZoneNumber = explicitWuZone ?? (isHighIntensity ? 2 : 1);
+    const cdSec = explicitCdSec ?? 300;
+    const cdZone: HrZoneNumber = explicitCdZone ?? 1;
+    const includeWu = explicitWuSec != null || shouldWrapContinuousHighIntensity;
+    const includeCd = explicitCdSec != null || shouldWrapContinuousHighIntensity;
+
+    const totalSec = day.durationMin != null ? day.durationMin * 60 : null;
+    const overhead = (includeWu ? wuSec : 0) + (includeCd ? cdSec : 0);
+    const mainTimeSec =
+      totalSec != null
+        ? totalSec - overhead >= 300
+          ? totalSec - overhead
+          : totalSec
+        : null;
+
+    const blocks: WorkoutBlock[] = [];
+    if (includeWu) {
+      blocks.push({
+        id: `${idPrefix}-wu`,
+        type: 'step',
+        kind: 'warmup',
+        durationType: 'time',
+        durationValue: wuSec,
+        targetType: 'hr_zone',
+        hrZone: wuZone,
+      });
+    }
+    blocks.push({
+      id: `${idPrefix}-main`,
+      type: 'step',
+      kind: day.sessionType === 'recovery' ? 'recover' : 'run',
+      durationType: mainTimeSec != null ? 'time' : 'distance',
+      durationValue: mainTimeSec != null ? mainTimeSec : Math.round((day.distanceKm ?? 4) * 1000),
+      targetType,
+      ...(targetType === 'hr_zone' ? { hrZone: resolvedZone } : {}),
+      ...(hr ? { hrRange: hr } : {}),
+      ...(pace ? { paceRange: pace } : {}),
+      ...(day.notes ? { note: day.notes } : {}),
+    });
+    if (includeCd) {
+      blocks.push({
+        id: `${idPrefix}-cd`,
+        type: 'step',
+        kind: 'cooldown',
+        durationType: 'time',
+        durationValue: cdSec,
+        targetType: 'hr_zone',
+        hrZone: cdZone,
+      });
+    }
     return normalizeStructuredSteps(blocks) ?? [];
   }
 
@@ -432,7 +778,7 @@ export function customDayToWorkoutBlocks(day: CustomDaySession, idPrefix: string
     durationType: day.durationMin != null ? 'time' : 'distance',
     durationValue: day.durationMin != null ? day.durationMin * 60 : Math.round((day.distanceKm ?? 4) * 1000),
     targetType,
-    ...(targetType === 'hr_zone' ? { hrZone: 2 as const } : {}),
+    ...(targetType === 'hr_zone' ? { hrZone: resolvedZone } : {}),
     ...(hr ? { hrRange: hr } : {}),
     ...(pace ? { paceRange: pace } : {}),
     ...(day.notes ? { note: day.notes } : {}),
@@ -444,9 +790,11 @@ export function customDayToWorkoutBlocks(day: CustomDaySession, idPrefix: string
 export function customProgramToPlanSessions(
   program: CustomProgram,
   maxHr?: number | null,
+  restingHr?: number | null,
 ): PlanSession[] {
   const week0Monday = getMondayIso(program.startDate);
   const startDayNum = dayNum(program.startDate);
+  const isImported = program.id.startsWith('imp-');
   const sessions: PlanSession[] = [];
 
   for (const week of program.weeks) {
@@ -459,10 +807,18 @@ export function customProgramToPlanSessions(
 
       const kind = customDayTypeToSessionKind(day.sessionType);
       const zone: Zone = kind === 'speed' ? 'interval' : 'easy';
-      const hr: [number, number] | null =
-        day.targetHrMin != null && day.targetHrMax != null
-          ? [day.targetHrMin, day.targetHrMax]
-          : hrRange(zone, maxHr);
+      const resolvedZone = resolveCustomDayHrZone(day);
+      const borderlineZ4Z5 = isBorderlineZ4Z5ShortInterval(day, maxHr, restingHr ?? null);
+      const preferHrZone = isImported || day.hrZone != null;
+      const hr: [number, number] | null = borderlineZ4Z5
+        ? resolveBorderlineZ4Z5Range(day, maxHr, restingHr ?? null)
+        : preferHrZone && maxHr != null && maxHr > 0
+          ? getZoneBpm(resolvedZone, maxHr, restingHr ?? null)
+          : day.targetHrMin != null && day.targetHrMax != null
+            ? [day.targetHrMin, day.targetHrMax]
+            : maxHr != null && maxHr > 0
+              ? getZoneBpm(resolvedZone, maxHr, restingHr ?? null)
+              : hrRange(zone, maxHr);
       const pace: [number, number] | null =
         day.targetPaceMinSecPerKm != null && day.targetPaceMaxSecPerKm != null
           ? [day.targetPaceMinSecPerKm, day.targetPaceMaxSecPerKm]
@@ -481,6 +837,23 @@ export function customProgramToPlanSessions(
       if (day.notes) steps.push(day.notes);
 
       const id = `cp-${program.id}-w${week.weekNumber}-d${day.dayOfWeek}-${date}`;
+      const structuredSteps = customDayToWorkoutBlocks(day, id, preferHrZone, maxHr, restingHr ?? null);
+      const paceForEstimate = pace ? Math.round((pace[0] + pace[1]) / 2) : 390;
+      const blocksSummary =
+        structuredSteps.length > 0
+          ? summarizeWorkout(structuredSteps, maxHr ?? 195, restingHr ?? null, paceForEstimate)
+          : null;
+      const hasMultiOrRepeat =
+        structuredSteps.length > 1 || structuredSteps[0]?.type === 'repeat';
+      const effectiveDurationMin =
+        day.durationMin == null || hasMultiOrRepeat
+          ? (blocksSummary?.durationMin ?? day.durationMin)
+          : day.durationMin;
+      const effectiveDistanceKm =
+        day.distanceKm != null && day.distanceKm > 0
+          ? day.distanceKm
+          : (blocksSummary?.distanceKm ?? null);
+
       sessions.push(
         buildCustomSessionRecord(
           {
@@ -489,13 +862,13 @@ export function customProgramToPlanSessions(
             date,
             kind,
             name: day.title,
-            distanceKm: day.distanceKm,
-            durationMin: day.durationMin,
+            distanceKm: effectiveDistanceKm,
+            durationMin: effectiveDurationMin,
             zone,
             hr,
             pace,
             steps,
-            structuredSteps: customDayToWorkoutBlocks(day, id),
+            structuredSteps,
             note: day.notes,
           },
           id,
@@ -511,13 +884,14 @@ export function applyCustomProgramToSchedule(
   state: ScheduleState,
   program: CustomProgram,
   maxHr?: number | null,
+  restingHr?: number | null,
 ): ScheduleState {
   const activeDays = [0, 1, 2, 3, 4, 5, 6]
     .filter((d) => !program.restDays.includes(d))
     .sort((a, b) => a - b);
 
-  const customSessions = customProgramToPlanSessions(program, maxHr);
-  const { aiSessions: _ai, aiSummary: _as, clearedByUser: _cl, deletedIds: _del, ...rest } = state;
+  const customSessions = customProgramToPlanSessions(program, maxHr, restingHr);
+  const { clearedByUser: _cl, deletedIds: _del, ...rest } = state;
 
   return {
     ...rest,
@@ -545,7 +919,15 @@ export function exportCustomProgramJson(program: CustomProgram): string {
   );
 }
 
-export function importCustomProgramJson(json: string): CustomProgram {
+export interface ImportProgramHrProfile {
+  maxHr?: number | null;
+  restingHr?: number | null;
+}
+
+export function importCustomProgramJson(
+  json: string,
+  hrProfile?: ImportProgramHrProfile,
+): CustomProgram {
   let raw: unknown;
   try {
     raw = JSON.parse(json);
@@ -571,8 +953,54 @@ export function importCustomProgramJson(json: string): CustomProgram {
   if (!parsed) {
     throw new Error('Struktur JSON program kustom tidak lengkap atau tidak valid.');
   }
+
+  const maxHr = hrProfile?.maxHr;
+  const restingHr = hrProfile?.restingHr ?? null;
+  const hasMaxHr = maxHr != null && Number.isFinite(maxHr) && maxHr > 0;
+
+  const weeks = parsed.weeks.map((week) => ({
+    ...week,
+    days: week.days.map((day) => {
+      if (day.sessionType === 'rest') return day;
+      const parsedCue = extractWarmupCooldownFromNotes(day.notes);
+      const wuFields = {
+        ...(day.warmupSec == null && parsedCue.warmupSec != null ? { warmupSec: parsedCue.warmupSec } : {}),
+        ...(day.warmupZone == null && parsedCue.warmupZone != null ? { warmupZone: parsedCue.warmupZone } : {}),
+        ...(day.cooldownSec == null && parsedCue.cooldownSec != null ? { cooldownSec: parsedCue.cooldownSec } : {}),
+        ...(day.cooldownZone == null && parsedCue.cooldownZone != null ? { cooldownZone: parsedCue.cooldownZone } : {}),
+      };
+      const hrZone = resolveCustomDayHrZone(day);
+      if (isBorderlineZ4Z5ShortInterval(day, hasMaxHr ? maxHr : null, restingHr)) {
+        const [targetHrMin, targetHrMax] = resolveBorderlineZ4Z5Range(
+          day,
+          hasMaxHr ? maxHr : null,
+          restingHr,
+        );
+        return {
+          ...day,
+          ...wuFields,
+          hrZone,
+          targetHrMin,
+          targetHrMax,
+        };
+      }
+      if (!hasMaxHr) {
+        return { ...day, ...wuFields, hrZone };
+      }
+      const [targetHrMin, targetHrMax] = getZoneBpm(hrZone, maxHr, restingHr);
+      return {
+        ...day,
+        ...wuFields,
+        hrZone,
+        targetHrMin,
+        targetHrMax,
+      };
+    }),
+  }));
+
   return {
     ...parsed,
+    weeks,
     createdAt: parsed.createdAt ?? Date.now(),
     updatedAt: Date.now(),
   };

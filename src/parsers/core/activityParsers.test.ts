@@ -7,6 +7,7 @@ import { gpxPointsToActivity, gpxToActivity, parseGpxXmlPoints, type GpxPointInp
 import { toDraft } from './toDraft.ts';
 import { parseFit } from '../fitParser.ts';
 import { analyzeGpxPointsLegacy } from '../gpxParser.ts';
+import { analyzeGpxImport } from '../analyzeImport.ts';
 
 const T0 = 1_100_000_000;
 
@@ -262,6 +263,28 @@ describe('GPX parser XML murni, noise/spike filter, parameter ambang, dan lap in
     assert.equal(act.cadenceUnit, 'spm');
     assert.equal(act.avgCadenceSpm, 172);
     assert.equal(act.elevationGainM, 4);
+    assert.equal(act.sportKind, 'running');
+  });
+
+  it('mendeteksi GPX dengan <type>walking</type> atau hiking sebagai sportKind walking dan merekomendasikan tipe walk', () => {
+    const walkXml = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1">
+  <trk>
+    <type>Walking</type>
+    <trkseg>
+      <trkpt lat="-6.2000" lon="106.8"><time>2026-11-20T06:00:00Z</time><extensions><ns3:TrackPointExtension><ns3:hr>112</ns3:hr></ns3:TrackPointExtension></extensions></trkpt>
+      <trkpt lat="-6.1995" lon="106.8"><time>2026-11-20T06:00:40Z</time><extensions><ns3:TrackPointExtension><ns3:hr>114</ns3:hr></ns3:TrackPointExtension></extensions></trkpt>
+      <trkpt lat="-6.1990" lon="106.8"><time>2026-11-20T06:01:20Z</time><extensions><ns3:TrackPointExtension><ns3:hr>116</ns3:hr></ns3:TrackPointExtension></extensions></trkpt>
+    </trkseg>
+  </trk>
+</gpx>`;
+    const act = gpxToActivity(walkXml);
+    assert.equal(act.sportKind, 'walking');
+    const analyzed = analyzeGpxImport(walkXml, 190);
+    assert.equal(analyzed.recommendedWorkoutType, 'walk');
+
+    const hikeXml = walkXml.replace('<type>Walking</type>', '<type>hiking</type>');
+    assert.equal(gpxToActivity(hikeXml).sportKind, 'walking');
   });
 
   it('memfilter noise GPS saat berhenti (< 0.5 m/s && < 2 m) dan lonjakan GPS (> 9 m/s)', () => {

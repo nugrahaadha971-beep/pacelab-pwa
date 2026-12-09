@@ -13,6 +13,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import type { AchievementStatus } from '../analytics/achievements';
 import type { UserProfile, Workout } from '../analytics/types';
 import {
   ACWR_SWEET_SPOT_MAX,
@@ -25,10 +26,12 @@ import { compareProgress } from '../analytics/progressSummary';
 import { resolveMaxHr } from '../plans/hrZones';
 import { fmtPace } from '../plans/pace';
 import { weeklyKm } from './historyFilter';
+import AchievementsSection from './AchievementsSection';
 import AcwrGauge from './AcwrGauge';
 import HrZoneDistributionCard from './HrZoneDistributionCard';
 import PaceHrChartCard from './PaceHrChartCard';
 import ProgramEvaluationCard from './ProgramEvaluationCard';
+import RacePredictorCard from './RacePredictorCard';
 import { ScreenHeader, StatusPill, type Tone } from './ui';
 
 const RANGES = [7, 28, 90] as const;
@@ -86,10 +89,12 @@ function EmptyChart({ message }: { message: string }) {
 export default function Analitik({
   profile,
   workouts,
+  achievements = [],
   embedded = false,
 }: {
   profile: UserProfile;
   workouts: Workout[];
+  achievements?: ReadonlyArray<AchievementStatus>;
   embedded?: boolean;
 }) {
   const [days, setDays] = useState<Range>(28);
@@ -101,7 +106,9 @@ export default function Analitik({
   const gauge = acwr(workouts, profile, now);
   const acwrMeta = ACWR_PILL[gauge.status];
 
-  const inRange = workouts.filter((w) => w.date <= now && now - w.date <= days * DAY_MS);
+  const inRange = workouts.filter(
+    (w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= days * DAY_MS,
+  );
   const efData = progress.series
     .filter((p) => p.ef != null)
     .map((p) => ({ d: short(p.date), ef: p.ef }));
@@ -110,7 +117,11 @@ export default function Analitik({
     .filter((p) => p.easyPaceSec != null)
     .map((p) => ({ d: short(p.date), pace: p.easyPaceSec }));
 
-  const weekly = weeklyKm(workouts, now, Math.max(2, Math.round(days / 7)));
+  const weekly = weeklyKm(
+    workouts.filter((w) => w.workoutType !== 'walk'),
+    now,
+    Math.max(2, Math.round(days / 7)),
+  );
   const hasWeekly = weekly.some((w) => w.km > 0);
   const maxHr = resolveMaxHr(profile, workouts);
   const effectiveMaxHr = maxHr ?? (profile.age > 0 ? tanakaMaxHr(profile.age) : null);
@@ -386,8 +397,16 @@ export default function Analitik({
           className="lg:col-span-12"
         />
 
-        {/* Evaluasi AI Hasil Program (dipindah dari tab Program) */}
+        {/* Prediksi Waktu Lomba Lokal */}
+        <RacePredictorCard profile={profile} workouts={workouts} className="lg:col-span-12" />
+
+        {/* Evaluasi Progres & Auto-Progression */}
         <ProgramEvaluationCard profile={profile} workouts={workouts} className="lg:col-span-12" />
+
+        {/* Pencapaian & Badge */}
+        {achievements.length > 0 && (
+          <AchievementsSection statuses={achievements} className="lg:col-span-12" />
+        )}
       </div>
     </div>
   );

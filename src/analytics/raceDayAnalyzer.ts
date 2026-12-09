@@ -74,7 +74,7 @@ export interface RaceDayAnalysis {
   estimatedFinishSec: number;
   targetPacePerKm: string;
   daysToRace: number | null;
-  source: 'gemini' | 'offline';
+  source: 'offline';
   generatedAt: number;
   healthWarnings: string[];
   pacingStrategy: RaceDayPacingSegment[];
@@ -141,7 +141,13 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
   const vd = currentVdot(input.workouts, now);
 
   const last28 = input.workouts.filter(
-    (w) => Number.isFinite(w.date) && w.date <= now && now - w.date <= 28 * DAY_MS && Number.isFinite(w.distanceKm) && w.distanceKm > 0,
+    (w) =>
+      w.workoutType !== 'walk' &&
+      Number.isFinite(w.date) &&
+      w.date <= now &&
+      now - w.date <= 28 * DAY_MS &&
+      Number.isFinite(w.distanceKm) &&
+      w.distanceKm > 0,
   );
   const weeklyKm28 = safeDivide(last28.reduce((s, w) => s + w.distanceKm, 0), 4, 0);
   const longestRunKm28 = last28.reduce((m, w) => Math.max(m, w.distanceKm), 0);
@@ -209,7 +215,7 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
     longestRunKm28,
     primaryShoe,
     primaryShoeSummary,
-    sessionsCount: input.workouts.filter((w) => w.date <= now).length,
+    sessionsCount: input.workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now).length,
     hasPredictionBasis: Boolean(pred),
   };
 }
@@ -401,150 +407,4 @@ export function buildLocalRaceDayAnalysis(input: RaceDayAnalyzerInput): RaceDayA
     })),
     tacticalTips: tacticalTips.map(stripMarkdown),
   };
-}
-
-function isReadinessStatus(val: unknown): val is ReadinessStatus {
-  return val === 'aman' || val === 'waspada' || val === 'risiko_tinggi';
-}
-
-export function parseRaceDayServerResponse(
-  raw: unknown,
-  snapshot: RaceDaySnapshot,
-  now = Date.now(),
-): RaceDayAnalysis {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new Error('Respons analisa D-Day tidak valid.');
-  }
-  const obj = raw as Record<string, unknown>;
-  const readinessStatus: ReadinessStatus = isReadinessStatus(obj.readinessStatus)
-    ? obj.readinessStatus
-    : 'aman';
-  const readinessHeadline =
-    typeof obj.readinessHeadline === 'string' && obj.readinessHeadline.trim()
-      ? stripMarkdown(obj.readinessHeadline)
-      : `Kesiapan lomba ${snapshot.targetDistance} telah dianalisis.`;
-
-  const healthWarnings = Array.isArray(obj.healthWarnings)
-    ? obj.healthWarnings
-        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
-        .map(stripMarkdown)
-        .slice(0, 4)
-    : [];
-
-  const pacingStrategy: RaceDayPacingSegment[] = Array.isArray(obj.pacingStrategy)
-    ? obj.pacingStrategy
-        .filter((x): x is Record<string, unknown> => typeof x === 'object' && x !== null)
-        .map((seg) => ({
-          phase: typeof seg.phase === 'string' ? stripMarkdown(seg.phase) : '',
-          targetPace: typeof seg.targetPace === 'string' ? stripMarkdown(seg.targetPace) : '',
-          targetHr: typeof seg.targetHr === 'string' ? stripMarkdown(seg.targetHr) : '',
-          cue: typeof seg.cue === 'string' ? stripMarkdown(seg.cue) : '',
-        }))
-        .filter((seg) => seg.phase && seg.targetPace && seg.cue)
-        .slice(0, 3)
-    : [];
-
-  const tacticalTips = Array.isArray(obj.tacticalTips)
-    ? obj.tacticalTips
-        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
-        .map(stripMarkdown)
-        .slice(0, 4)
-    : [];
-
-  if (healthWarnings.length === 0 || pacingStrategy.length === 0 || tacticalTips.length === 0) {
-    throw new Error('Struktur JSON D-Day dari server belum lengkap.');
-  }
-
-  return {
-    readinessStatus,
-    readinessLabel: READINESS_LABEL[readinessStatus],
-    readinessHeadline,
-    estimatedFinishTime: snapshot.estimatedFinishTime,
-    estimatedFinishSec: snapshot.estimatedFinishSec,
-    targetPacePerKm: snapshot.targetPacePerKm,
-    daysToRace: snapshot.daysToRace,
-    source: 'gemini',
-    generatedAt: now,
-    healthWarnings,
-    pacingStrategy,
-    tacticalTips,
-  };
-}
-
-export interface RequestRaceDayOptions {
-  fetchImpl?: typeof fetch;
-  isOnline?: boolean;
-  timeoutMs?: number;
-}
-
-export async function requestRaceDayAnalysis(
-  input: RaceDayAnalyzerInput,
-  opts: RequestRaceDayOptions = {},
-): Promise<{ analysis: RaceDayAnalysis; fallbackReason?: string }> {
-  const now = input.now ?? Date.now();
-  const snapshot = buildRaceDaySnapshot({ ...input, now });
-  const online = opts.isOnline ?? (typeof navigator !== 'undefined' ? navigator.onLine : true);
-
-  if (!online) {
-    return {
-      analysis: buildLocalRaceDayAnalysis({ ...input, now }),
-      fallbackReason: 'Mode offline aktif: menggunakan kalkulasi fisiologi lokal.',
-    };
-  }
-
-  const fetchFn = opts.fetchImpl ?? fetch;
-  const timeoutMs = opts.timeoutMs ?? 45_000;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-
-  try {
-    const res = await fetchFn('api/race-day-analyze', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        snapshot: {
-          targetDistance: snapshot.targetDistance,
-          raceDateIso: snapshot.raceDateIso,
-          daysToRace: snapshot.daysToRace,
-          estimatedFinishTime: snapshot.estimatedFinishTime,
-          estimatedFinishSec: snapshot.estimatedFinishSec,
-          targetPacePerKm: snapshot.targetPacePerKm,
-          acwrRatio: snapshot.acwrRatio,
-          acwrStatus: snapshot.acwrStatus,
-          avgDriftPct: snapshot.avgDriftPct,
-          efRecent: snapshot.efRecent,
-          efChangePct: snapshot.efChangePct,
-          mafHr: snapshot.mafHr,
-          mafPacePerKm: snapshot.mafPacePerKm,
-          raceHrRange: snapshot.raceHrRange,
-          weeklyKm28: snapshot.weeklyKm28,
-          longestRunKm28: snapshot.longestRunKm28,
-          primaryShoeSummary: snapshot.primaryShoeSummary,
-          sessionsCount: snapshot.sessionsCount,
-        },
-      }),
-      signal: controller.signal,
-    });
-
-    if (!res.ok) {
-      const errBody = (await res.json().catch(() => null)) as { error?: string } | null;
-      return {
-        analysis: buildLocalRaceDayAnalysis({ ...input, now }),
-        fallbackReason: errBody?.error
-          ? `Kalkulasi lokal aktif (${errBody.error})`
-          : 'Kalkulasi lokal aktif (layanan AI belum tersedia).',
-      };
-    }
-
-    const data = (await res.json().catch(() => null)) as { analysis?: unknown } | null;
-    const analysis = parseRaceDayServerResponse(data?.analysis, snapshot, now);
-    return { analysis };
-  } catch {
-    return {
-      analysis: buildLocalRaceDayAnalysis({ ...input, now }),
-      fallbackReason: 'Kalkulasi lokal aktif (koneksi ke server AI tidak terjangkau).',
-    };
-  } finally {
-    clearTimeout(timer);
-  }
 }

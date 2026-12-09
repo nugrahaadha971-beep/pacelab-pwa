@@ -22,6 +22,7 @@ const TYPE_LABEL: Record<WorkoutType, string> = {
   tempo: 'Tempo',
   interval: 'Interval',
   race: 'Race',
+  walk: 'Jalan Kaki',
 };
 
 const shortDate = (ts: number) =>
@@ -136,6 +137,7 @@ export default function PaceHrChartCard({ workouts, days, className = '' }: Prop
 
   const filtered = [...workouts]
     .filter((w) => {
+      if (w.workoutType === 'walk') return false;
       if (!Number.isFinite(w.date) || !Number.isFinite(w.distanceKm) || w.distanceKm <= 0) return false;
       if (w.avgPaceSecPerKm <= 0 || !Number.isFinite(w.avgPaceSecPerKm)) return false;
       if (w.avgHr == null || w.avgHr <= 0 || !Number.isFinite(w.avgHr)) return false;

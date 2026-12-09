@@ -4,28 +4,24 @@
   "version": "2.4.0",
   "type": "module",
   "scripts": {
-    "dev": "tsx server.ts --dev",
-    "start": "tsx server.ts",
+    "dev": "vite --port 3000 --host 0.0.0.0",
+    "preview": "vite preview --port 3000 --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
     "lint": "tsc --noEmit",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
-    "test": "node --experimental-strip-types --test src/analytics/analytics.test.ts src/analytics/workload.test.ts src/analytics/predictor.test.ts src/analytics/coach.test.ts src/analytics/aiCoach.test.ts src/analytics/raceDayAnalyzer.test.ts src/analytics/activityInsights.test.ts src/plans/pace.test.ts src/parsers/fitParser.test.ts src/parsers/gpxParser.test.ts src/parsers/core/activityParsers.test.ts src/components/historyFilter.test.ts src/components/workoutBuilderUtils.test.ts src/db/validate.test.ts src/db/database.test.ts src/plans/schedule.test.ts src/plans/scheduleStore.test.ts src/plans/adaptiveEngine.test.ts src/plans/planSelector.test.ts src/plans/beginner8020Template.test.ts src/plans/customProgramStore.test.ts src/plans/programProgressionEngine.test.ts src/analytics/progressSummary.test.ts src/plans/maf.test.ts src/components/nextSession.test.ts src/analytics/sessionAnalysis.test.ts src/plans/shoeStore.test.ts src/components/hrZoneDistribution.test.ts src/plans/hrZones.test.ts src/components/weekDays.test.ts src/server/raceDayAi.test.ts src/db/localKeys.test.ts"
+    "test": "node --experimental-strip-types --test src/analytics/analytics.test.ts src/analytics/workload.test.ts src/analytics/predictor.test.ts src/analytics/achievements.test.ts src/analytics/coach.test.ts src/analytics/raceDayAnalyzer.test.ts src/analytics/activityInsights.test.ts src/plans/pace.test.ts src/parsers/fitParser.test.ts src/parsers/gpxParser.test.ts src/parsers/detectActivityCategory.test.ts src/parsers/core/activityParsers.test.ts src/components/historyFilter.test.ts src/components/workoutBuilderUtils.test.ts src/db/validate.test.ts src/db/database.test.ts src/plans/schedule.test.ts src/plans/scheduleStore.test.ts src/plans/adaptiveEngine.test.ts src/plans/planSelector.test.ts src/plans/beginner8020Template.test.ts src/plans/customProgramStore.test.ts src/plans/programProgressionEngine.test.ts src/analytics/progressSummary.test.ts src/plans/maf.test.ts src/components/nextSession.test.ts src/analytics/sessionAnalysis.test.ts src/plans/shoeStore.test.ts src/components/hrZoneDistribution.test.ts src/plans/hrZones.test.ts src/components/weekDays.test.ts src/db/localKeys.test.ts"
   },
   "dependencies": {
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/inter": "^5.0.0",
     "@fontsource/jetbrains-mono": "^5.3.0",
     "@fontsource/plus-jakarta-sans": "^5.0.0",
-    "@google/genai": "^3.6.1",
-    "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",
     "dexie": "^4.0.8",
-    "express": "^5.3.0",
     "lucide-react": "^0.383.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "recharts": "^2.12.7",
-    "tsx": "^4.23.15"
+    "recharts": "^2.12.7"
   },
   "devDependencies": {
     "@types/react": "^18.3.3",

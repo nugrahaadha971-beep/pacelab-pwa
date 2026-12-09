@@ -5,7 +5,6 @@ import type { ShoeItem } from '../plans/shoeStore.ts';
 import {
   buildLocalRaceDayAnalysis,
   buildRaceDaySnapshot,
-  requestRaceDayAnalysis,
   stripMarkdown,
 } from './raceDayAnalyzer.ts';
 
@@ -85,53 +84,6 @@ test('buildLocalRaceDayAnalysis mendeteksi Risiko Tinggi saat ACWR melonjak > 1.
   assert.equal(analysis.readinessStatus, 'risiko_tinggi');
   assert.equal(analysis.readinessLabel, 'Risiko Tinggi');
   assert.ok(analysis.healthWarnings.some((w) => w.includes('ACWR')));
-});
-
-test('requestRaceDayAnalysis memakai Structured JSON dari server saat online dan fallback ke offline saat gagal', async () => {
-  const workouts = Array.from({ length: 6 }, (_, i) => makeWorkout(i + 1, i * 3 + 1));
-
-  const okFetch = (async () =>
-    new Response(
-      JSON.stringify({
-        analysis: {
-          readinessStatus: 'aman',
-          readinessHeadline: 'Tubuh siap *optimal* menuju lomba.',
-          healthWarnings: ['ACWR **stabil** di zona aman.', 'Minum 200 ml tiap 20 menit.'],
-          pacingStrategy: [
-            { phase: 'Awal', targetPace: '5:25 /km', targetHr: '160 bpm', cue: 'Mulai tenang.' },
-            { phase: 'Pertengahan', targetPace: '5:15 /km', targetHr: '168 bpm', cue: 'Jaga ritme.' },
-            { phase: 'Akhir', targetPace: '5:05 /km', targetHr: '175 bpm', cue: '*Negative split*.' },
-          ],
-          tacticalTips: ['Ambil gel di menit ke-40.', 'Cek **Novablast 4** sebelum start.'],
-        },
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } },
-    )) as typeof fetch;
-
-  const okRes = await requestRaceDayAnalysis(
-    { profile, workouts, shoes, now: NOW },
-    { fetchImpl: okFetch, isOnline: true },
-  );
-  assert.equal(okRes.analysis.source, 'gemini');
-  assert.equal(okRes.fallbackReason, undefined);
-  assert.equal(okRes.analysis.readinessHeadline, 'Tubuh siap optimal menuju lomba.');
-  assert.equal(okRes.analysis.pacingStrategy[2].cue, 'Negative split.');
-
-  const offlineRes = await requestRaceDayAnalysis(
-    { profile, workouts, shoes, now: NOW },
-    { isOnline: false },
-  );
-  assert.equal(offlineRes.analysis.source, 'offline');
-  assert.ok(offlineRes.fallbackReason);
-
-  const failFetch = (async () =>
-    new Response(JSON.stringify({ error: 'GEMINI_API_KEY missing' }), { status: 503 })) as typeof fetch;
-  const fallbackRes = await requestRaceDayAnalysis(
-    { profile, workouts, shoes, now: NOW },
-    { fetchImpl: failFetch, isOnline: true },
-  );
-  assert.equal(fallbackRes.analysis.source, 'offline');
-  assert.match(fallbackRes.fallbackReason ?? '', /GEMINI_API_KEY/);
 });
 
 test('buildRaceDaySnapshot dan buildLocalRaceDayAnalysis mendukung jarak kustom 7.7K', () => {

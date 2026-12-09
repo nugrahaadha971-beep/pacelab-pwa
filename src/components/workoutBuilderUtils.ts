@@ -30,6 +30,7 @@ export interface WorkoutBuilderInitialData {
   hr?: [number, number] | null;
   pace?: [number, number] | null;
   structuredSteps?: WorkoutBlock[];
+  notes?: string | null;
 }
 
 export interface WorkoutBuilderSavePayload {
@@ -42,6 +43,7 @@ export interface WorkoutBuilderSavePayload {
   paceRange: [number, number] | null;
   steps: string[];
   structuredSteps: WorkoutBlock[];
+  notes?: string;
 }
 
 export const KIND_STYLE: Record<StepKind, { label: string; dot: string; fill: string }> = {

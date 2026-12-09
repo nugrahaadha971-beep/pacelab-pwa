@@ -363,112 +363,6 @@ test('Nike tetap tidak berubah secara struktur: id n*, 8 minggu puncak, tanpa te
   assert.ok(all(p).every((s) => !s.test));
 });
 
-test('AI schedule: normalizeScheduleState, resetSchedule, clearAiSchedule, dan parseBackup kompatibel', async () => {
-  const { clearAiSchedule } = await import('./schedule.ts');
-  const aiSession: PlanSession = {
-    id: 'ai-2026-11-17-0',
-    weekNo: 1,
-    phase: 'build',
-    kind: 'recovery',
-    name: 'AI Easy Run',
-    steps: ['Pemanasan 5 menit', 'Lari santai 25 menit'],
-    date: '2026-11-17',
-    baseDate: '2026-11-17',
-    distanceKm: 4.5,
-    durationMin: 30,
-    zone: 'easy',
-    hr: [130, 148],
-    note: 'Jaga napas santai',
-  };
-
-  const normalized = normalizeScheduleState({
-    days: [2, 4, 6, 0],
-    shift: 0,
-    overrides: {},
-    done: { 'ai-2026-11-17-0': true },
-    aiSummary: 'Fokus pemulihan aerobik',
-    aiSessions: [
-      aiSession,
-      { id: 'bad-race', kind: 'race', name: 'Invalid', date: '2026-11-18', steps: [] },
-      { id: 'bad-date', kind: 'speed', name: 'Invalid', date: '2026-02-31', steps: [] },
-    ],
-  });
-  assert.ok(normalized);
-  assert.equal(normalized.aiSummary, 'Fokus pemulihan aerobik');
-  assert.equal(normalized.aiSessions?.length, 1);
-  assert.deepEqual(normalized.aiSessions?.[0], aiSession);
-
-  const backup = parseBackup({ app: 'LAJU', workouts: [], schedule: normalized });
-  assert.deepEqual(backup.schedule, normalized);
-
-  const cleared = clearAiSchedule({ ...normalized, overrides: { 'ai-2026-11-17-0': '2026-11-18', 'n0-1': '2026-11-24' } });
-  assert.equal('aiSessions' in cleared, false);
-  assert.equal('aiSummary' in cleared, false);
-  assert.deepEqual(cleared.overrides, { 'n0-1': '2026-11-24' });
-  assert.deepEqual(cleared.done, { 'ai-2026-11-17-0': true });
-
-  const reset = resetSchedule(normalized);
-  assert.equal('aiSessions' in reset, false);
-  assert.equal('aiSummary' in reset, false);
-  assert.equal(reset.shift, 0);
-  assert.deepEqual(reset.overrides, {});
-  assert.deepEqual(reset.done, { 'ai-2026-11-17-0': true });
-});
-
-test('AI schedule: applyScheduleState mengganti sesi pada tanggal yang dicakup dan tetap menjaga sesi race', () => {
-  const o = opts({ raceIso: '2026-12-20' });
-  const p = buildPlan(o);
-  const firstNonRace = all(p).find((s) => s.kind !== 'race') as PlanSession;
-  const coveredDate = firstNonRace.date;
-
-  const aiSessions: PlanSession[] = [
-    {
-      id: `ai-${coveredDate}-0`,
-      weekNo: 1,
-      phase: 'build',
-      kind: 'speed',
-      name: 'AI Tempo Terkontrol',
-      steps: ['10 menit pemanasan', '15 menit tempo', '5 menit pendinginan'],
-      date: coveredDate,
-      baseDate: coveredDate,
-      distanceKm: null,
-      durationMin: 30,
-      zone: 'interval',
-      hr: [158, 170],
-      note: 'Pertahankan ritme stabil',
-    },
-    {
-      id: 'ai-2026-12-20-1',
-      weekNo: 5,
-      phase: 'taper',
-      kind: 'recovery',
-      name: 'AI Shakeout',
-      steps: [],
-      date: '2026-12-20',
-      baseDate: '2026-12-20',
-      distanceKm: 3,
-      durationMin: 20,
-      zone: 'easy',
-      hr: [125, 140],
-    },
-  ];
-
-  const merged = applyScheduleState(p, { ...DEFAULT_SCHEDULE_STATE, aiSessions, aiSummary: 'Ringkasan AI' }, o.raceIso);
-  const mergedFlat = all(merged);
-  assert.equal(mergedFlat.some((s) => s.id === firstNonRace.id), false, 'sesi standar pada tanggal yang sama diganti AI');
-  const aiInserted = mergedFlat.find((s) => s.id === `ai-${coveredDate}-0`);
-  assert.ok(aiInserted);
-  assert.equal(aiInserted.name, 'AI Tempo Terkontrol');
-  assert.equal(aiInserted.weekNo, firstNonRace.weekNo);
-
-  const race = mergedFlat.find((s) => s.kind === 'race');
-  assert.ok(race, 'sesi race tetap dipertahankan');
-  assert.equal(race.date, '2026-12-20');
-  const clampedAi = mergedFlat.find((s) => s.id === 'ai-2026-12-20-1');
-  assert.ok(clampedAi);
-  assert.equal(clampedAi.date, '2026-12-19', 'sesi non-race tidak boleh jatuh pada hari lomba');
-});
-
 test('Custom schedule: CRUD addCustomSession, updateCustomSession, deleteCustomSession, dan normalizeScheduleState', async () => {
   const { addCustomSession, updateCustomSession, deleteCustomSession, setProgramTitle, formatDayMonthYear } = await import('./schedule.ts');
   assert.equal(formatDayMonthYear('2026-11-26'), '26 Nov 2026');
@@ -548,34 +442,13 @@ test('Custom schedule: applyPresetTemplate base5k, base10k, empty dan prioritas 
     'customOnly kosong hanya mempertahankan sesi lomba',
   );
 
-  const withCustomOverAi = addCustomSession(
-    {
-      ...DEFAULT_SCHEDULE_STATE,
-      aiSessions: [
-        {
-          id: 'ai-2026-11-17-0',
-          weekNo: 1,
-          phase: 'build',
-          kind: 'recovery',
-          name: 'AI Easy',
-          steps: [],
-          date: '2026-11-17',
-          baseDate: '2026-11-17',
-          distanceKm: 4,
-          durationMin: 25,
-          zone: 'easy',
-          hr: [130, 145],
-        },
-      ],
-    },
-    {
-      date: '2026-11-17',
-      kind: 'speed',
-      name: 'Kustom Prioritas',
-      durationMin: 35,
-    },
-  );
-  const merged = applyScheduleState(p, withCustomOverAi, o.raceIso);
+  const withCustomPriority = addCustomSession(DEFAULT_SCHEDULE_STATE, {
+    date: '2026-11-17',
+    kind: 'speed',
+    name: 'Kustom Prioritas',
+    durationMin: 35,
+  });
+  const merged = applyScheduleState(p, withCustomPriority, o.raceIso);
   const nov17 = all(merged).filter((s) => s.date === '2026-11-17');
   assert.equal(nov17.length, 1);
   assert.equal(nov17[0].name, 'Kustom Prioritas');
@@ -747,7 +620,6 @@ test('Schedule persistence: setelah semua sesi dihapus (sessions = []), loadSche
     assert.equal(reloaded.initialized, true);
     assert.equal(reloaded.clearedByUser, true);
     assert.deepEqual(reloaded.customSessions ?? [], []);
-    assert.deepEqual(reloaded.aiSessions ?? [], []);
 
     const appliedEmpty = applyScheduleState(basePlan, reloaded, '2026-12-20');
     assert.deepEqual(flattenPlan(appliedEmpty), []);
@@ -799,8 +671,8 @@ test('upsertEditedSession memperbarui sesi bawaan maupun AI ke customSessions ta
   assert.equal(editedItem.kind, 'speed');
 });
 
-test('Sleep Score & upsertAiSessionForDate: simpan skor per tanggal dan perbarui 1 hari AI tanpa menghapus hari lain', async () => {
-  const { setSleepScore, upsertAiSessionForDate } = await import('./schedule.ts');
+test('Sleep Score: simpan skor per tanggal dan normalisasi batas nilai 1–100', async () => {
+  const { setSleepScore } = await import('./schedule.ts');
   const { getSleepScoreForDate, setSleepScoreState, loadScheduleState } = await import('./scheduleStore.ts');
 
   const store = new Map<string, string>();
@@ -831,54 +703,32 @@ test('Sleep Score & upsertAiSessionForDate: simpan skor per tanggal dan perbarui
     assert.equal(getSleepScoreForDate(persisted, '2026-11-25'), 52);
     assert.equal(getSleepScoreForDate(persisted, '2026-11-26'), null);
     assert.equal(getSleepScoreForDate(loadScheduleState(), '2026-11-25'), 52);
-
-    // Upsert AI session per tanggal: hari lain tetap utuh, tanggal target diganti
-    const day1: PlanSession = {
-      id: 'ai-2026-11-24-daily',
-      weekNo: 1,
-      phase: 'build',
-      kind: 'recovery',
-      name: 'Easy Recovery',
-      steps: ['Lari santai 25 menit'],
-      date: '2026-11-24',
-      baseDate: '2026-11-24',
-      distanceKm: 3.5,
-      durationMin: 25,
-      zone: 'easy',
-      hr: [120, 140],
-    };
-    const day2: PlanSession = {
-      id: 'ai-2026-11-25-daily',
-      weekNo: 1,
-      phase: 'build',
-      kind: 'speed',
-      name: 'Norwegian 4×4',
-      steps: ['4×4 mnt Z4–Z5'],
-      date: '2026-11-25',
-      baseDate: '2026-11-25',
-      distanceKm: 7,
-      durationMin: 43,
-      zone: 'interval',
-      hr: [168, 185],
-    };
-    const day2Updated: PlanSession = {
-      ...day2,
-      kind: 'recovery',
-      name: 'Pemulihan Z1–Z2',
-      durationMin: 28,
-      zone: 'easy',
-      hr: [125, 142],
-    };
-
-    let sAi = upsertAiSessionForDate(DEFAULT_SCHEDULE_STATE, day1, 'Ringkasan hari 1');
-    sAi = upsertAiSessionForDate(sAi, day2, 'Ringkasan hari 2');
-    sAi = upsertAiSessionForDate(sAi, day2Updated, 'Diubah ke pemulihan');
-    assert.equal(sAi.aiSessions?.length, 2);
-    assert.equal(sAi.aiSessions?.[0].name, 'Easy Recovery');
-    assert.equal(sAi.aiSessions?.[1].name, 'Pemulihan Z1–Z2');
-    assert.equal(sAi.aiSummary, 'Diubah ke pemulihan');
   } finally {
     if (prevStorage === undefined) delete (globalThis as { localStorage?: Storage }).localStorage;
     else (globalThis as { localStorage: Storage }).localStorage = prevStorage;
   }
 });
+
+test('konvensi tanggal: isoFromRaceTs (UTC) tidak bergeser dari input form di UTC+7, dan todayStr mengikuti kalender lokal', async () => {
+  const { todayStr } = await import('../components/format.ts');
+  const prevTz = process.env.TZ;
+  process.env.TZ = 'Asia/Jakarta'; // UTC+7
+  try {
+    // Tanggal lomba dari <input type="date"> disimpan dengan Date.parse('YYYY-MM-DD') = UTC 00:00
+    const savedRaceTs = Date.parse('2026-12-20');
+    assert.equal(isoFromRaceTs(savedRaceTs), '2026-12-20');
+    assert.equal(isoFromRaceTs(Date.parse('2027-01-01')), '2027-01-01');
+
+    // Jam 00:30 WIB (2026-12-20 00:30 UTC+7 = 2026-12-19 17:30 UTC): todayStr harus membaca 2026-12-20
+    const wibHalfPastMidnight = Date.UTC(2026, 11, 19, 17, 30, 0);
+    assert.equal(todayStr(wibHalfPastMidnight), '2026-12-20');
+    assert.deepEqual(remaining(isoFromRaceTs(savedRaceTs), todayStr(wibHalfPastMidnight)), {
+      daysRemaining: 0,
+      weeksRemaining: 0,
+    });
+  } finally {
+    if (prevTz === undefined) delete process.env.TZ;
+    else process.env.TZ = prevTz;
+  }
+});
+

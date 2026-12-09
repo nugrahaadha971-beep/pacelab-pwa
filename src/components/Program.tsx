@@ -24,6 +24,7 @@ import {
   deleteCustomProgram,
   duplicateProgramForEdit,
   exportCustomProgramJson,
+  extractWarmupCooldownFromNotes,
   getActiveCustomProgramId,
   importCustomProgramJson,
   loadCustomPrograms,
@@ -78,10 +79,12 @@ export default function Program({
   profile,
   workouts,
   onProfileChange,
+  onScheduleChanged,
 }: {
   profile: UserProfile;
   workouts: Workout[];
   onProfileChange: () => void;
+  onScheduleChanged?: () => void;
 }) {
   const now = Date.now();
   const todayIso = todayStr();
@@ -124,6 +127,7 @@ export default function Program({
   const updateSchedule = (next: ScheduleState) => {
     saveScheduleState(next);
     setSt(next);
+    onScheduleChanged?.();
   };
 
   const profileRaceIso = profile.targetRaceDate > 0 ? isoFromRaceTs(profile.targetRaceDate) : '';
@@ -136,7 +140,7 @@ export default function Program({
   const currentPace = pred
     ? pred.finalSec / distanceToKm(profile.targetDistance, profile.customDistanceKm)
     : null;
-  const last28 = workouts.filter((w) => w.date <= now && now - w.date <= 28 * DAY_MS);
+  const last28 = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= 28 * DAY_MS);
   const weeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
   const vd = currentVdot(workouts, now);
   const easyPace = vd != null ? 60000 / velocityFor(vd, ZONE_FRACTION.easy) : 360;
@@ -159,7 +163,7 @@ export default function Program({
     const saved = await saveCustomProgram({ ...prog, status: 'active' });
     setActiveCustomProgramId(saved.id);
     setActiveProgramIdState(saved.id);
-    const nextSchedule = applyCustomProgramToSchedule(st, saved, maxHr);
+    const nextSchedule = applyCustomProgramToSchedule(st, saved, maxHr, restingHr);
     updateSchedule(nextSchedule);
     setWeekStartIso(getMondayIso(saved.startDate));
     setSelectedDate(null);
@@ -216,7 +220,7 @@ export default function Program({
     setProgramError(null);
     try {
       const text = await file.text();
-      const imported = importCustomProgramJson(text);
+      const imported = importCustomProgramJson(text, { maxHr, restingHr });
       await activateAndApplyProgram(
         imported,
         `Program "${imported.name}" berhasil diimpor dan diaktifkan.`,
@@ -226,7 +230,7 @@ export default function Program({
     }
   };
 
-  const handleSaveBuilder = (payload: {
+  const handleSaveBuilder = async (payload: {
     date: string;
     category: SessionCategory;
     title: string;
@@ -236,13 +240,15 @@ export default function Program({
     paceRange: [number, number] | null;
     steps: string[];
     structuredSteps: WorkoutBlock[];
+    notes?: string;
   }) => {
     const kind = categoryToKind(payload.category);
     if (builderState?.mode === 'edit' && builderState.session) {
+      const editedSession = builderState.session;
       updateSchedule(
         upsertEditedSession(
           st,
-          builderState.session,
+          editedSession,
           {
             date: payload.date,
             kind,
@@ -253,10 +259,49 @@ export default function Program({
             pace: payload.paceRange,
             steps: payload.steps,
             structuredSteps: payload.structuredSteps,
+            note: payload.notes,
           },
           builderState.baseIdsOnDate ?? [],
         ),
       );
+
+      if (activeProgram) {
+        const prefix = `cp-${activeProgram.id}-`;
+        if (editedSession.id.startsWith(prefix)) {
+          const suffix = editedSession.id.slice(prefix.length);
+          const match = /^w(\d+)-d(\d+)-/.exec(suffix);
+          if (match) {
+            const weekNum = Number(match[1]);
+            const dow = Number(match[2]);
+            const parsedCue = extractWarmupCooldownFromNotes(payload.notes);
+            const nextProg = structuredClone(activeProgram);
+            let changed = false;
+            for (const week of nextProg.weeks) {
+              if (week.weekNumber !== weekNum) continue;
+              const day = week.days.find((d) => d.dayOfWeek === dow);
+              if (day && day.sessionType !== 'rest') {
+                day.title = payload.title;
+                day.durationMin = payload.durationMin;
+                day.distanceKm = payload.distanceKm;
+                if (payload.notes?.trim()) {
+                  day.notes = payload.notes.trim();
+                } else {
+                  delete day.notes;
+                }
+                if (parsedCue.warmupSec !== undefined) day.warmupSec = parsedCue.warmupSec;
+                if (parsedCue.warmupZone !== undefined) day.warmupZone = parsedCue.warmupZone;
+                if (parsedCue.cooldownSec !== undefined) day.cooldownSec = parsedCue.cooldownSec;
+                if (parsedCue.cooldownZone !== undefined) day.cooldownZone = parsedCue.cooldownZone;
+                changed = true;
+              }
+            }
+            if (changed) {
+              await saveCustomProgram(nextProg);
+              await refreshCustomPrograms();
+            }
+          }
+        }
+      }
     } else {
       updateSchedule(
         addCustomSession(st, {
@@ -269,6 +314,7 @@ export default function Program({
           pace: payload.paceRange,
           steps: payload.steps,
           structuredSteps: payload.structuredSteps,
+          note: payload.notes,
         }),
       );
     }
@@ -645,6 +691,7 @@ export default function Program({
                   hr: builderState.session.hr,
                   pace: builderState.session.pace,
                   structuredSteps: builderState.session.structuredSteps,
+                  notes: builderState.session.note,
                 }
               : undefined
           }

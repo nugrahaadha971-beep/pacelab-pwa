@@ -1,18 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ClipboardCheck, Sparkles, TrendingUp, X } from 'lucide-react';
+import { Check, ClipboardCheck, TrendingUp, X } from 'lucide-react';
 import type { UserProfile, Workout } from '../analytics/types';
-import {
-  evaluateProgramResultsWithAi,
-  loadGeminiApiKey,
-  type ProgramEvaluationResult,
-  type ProgramSessionSnapshot,
-} from '../analytics/aiCoach';
 import { type CycleDecisionStatus } from '../analytics/progressSummary';
 import { ACWR_SWEET_SPOT_MAX, COMPLIANCE_PASS_PCT, EASY_RATIO_RANGE } from '../analytics/thresholds';
-import { stripMarkdown } from '../analytics/raceDayAnalyzer';
 import { currentVdot, defaultWeeklyKmFor, velocityFor, ZONE_FRACTION } from '../analytics/predictor';
 import { DAY_MS } from '../analytics/workload';
-import { resolveMaxHr } from '../plans/hrZones';
+import { resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
 import {
   applyCustomProgramToSchedule,
   customProgramToPlanSessions,
@@ -37,7 +30,6 @@ import {
 } from '../plans/schedule';
 import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
 import { todayStr } from './format';
-import AiLoader from './AiLoader';
 
 const CYCLE_BADGE_STYLE: Record<CycleDecisionStatus, string> = {
   deload: 'border-rose-500/40 bg-rose-500/15 text-rose-300',
@@ -60,15 +52,9 @@ export default function ProgramEvaluationCard({
   onProgramApplied?: () => void;
   className?: string;
 }) {
-  const [hasApiKey, setHasApiKey] = useState(() => Boolean(loadGeminiApiKey()));
-  const [isOnline, setIsOnline] = useState(() =>
-    typeof navigator !== 'undefined' ? navigator.onLine : true,
-  );
   const [loadedProgram, setLoadedProgram] = useState<CustomProgram | null>(null);
   const [levelUpVar, setLevelUpVar] = useState<LevelUpOption>('volume');
-  const [evalLoading, setEvalLoading] = useState(false);
-  const [evalError, setEvalError] = useState<string | null>(null);
-  const [evalResult, setEvalResult] = useState<ProgramEvaluationResult | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [decisionBusy, setDecisionBusy] = useState(false);
   const [decisionNotice, setDecisionNotice] = useState<string | null>(null);
   const [rejectedProgramId, setRejectedProgramId] = useState<string | null>(null);
@@ -91,21 +77,6 @@ export default function ProgramEvaluationCard({
     };
   }, [propActiveProgram, scheduleVersion]);
 
-  useEffect(() => {
-    const syncOnline = () => setIsOnline(navigator.onLine);
-    const syncKey = () => setHasApiKey(Boolean(loadGeminiApiKey()));
-    window.addEventListener('online', syncOnline);
-    window.addEventListener('offline', syncOnline);
-    window.addEventListener('storage', syncKey);
-    window.addEventListener('focus', syncKey);
-    return () => {
-      window.removeEventListener('online', syncOnline);
-      window.removeEventListener('offline', syncOnline);
-      window.removeEventListener('storage', syncKey);
-      window.removeEventListener('focus', syncKey);
-    };
-  }, []);
-
   const activeProgram = propActiveProgram !== undefined ? propActiveProgram : loadedProgram;
   const todayIso = todayStr();
 
@@ -114,7 +85,8 @@ export default function ProgramEvaluationCard({
     const st = loadScheduleState();
     const raceIso = profile.targetRaceDate > 0 ? isoFromRaceTs(profile.targetRaceDate) : null;
     const maxHr = resolveMaxHr(profile, workouts);
-    const last28 = workouts.filter((w) => w.date <= now && now - w.date <= 28 * DAY_MS);
+    const restingHr = zoneRestingHr(profile);
+    const last28 = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= 28 * DAY_MS);
     const weeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
     const vd = currentVdot(workouts, now);
     const easyPace = vd != null ? 60000 / velocityFor(vd, ZONE_FRACTION.easy) : 360;
@@ -123,11 +95,11 @@ export default function ProgramEvaluationCard({
 
     let flat: PlanSession[] = [];
     if (st.customOnly && (st.customSessions?.length ?? 0) > 0) {
-      flat = [...(st.customSessions ?? []), ...(st.aiSessions ?? [])]
+      flat = [...(st.customSessions ?? [])]
         .map((item) => ({ ...item, date: st.overrides[item.id] ?? item.date }))
         .sort((a, b) => dayNum(a.date) - dayNum(b.date));
     } else if (activeProgram && activeProgram.weeks.length > 0) {
-      flat = customProgramToPlanSessions(activeProgram, maxHr);
+      flat = customProgramToPlanSessions(activeProgram, maxHr, restingHr);
     } else if (raceIso) {
       const base = buildPlan({
         raceIso,
@@ -143,7 +115,7 @@ export default function ProgramEvaluationCard({
       const applied = applyScheduleState(base, st, raceIso);
       flat = flattenPlan(applied);
     } else {
-      flat = [...(st.aiSessions ?? []), ...(st.customSessions ?? [])]
+      flat = [...(st.customSessions ?? [])]
         .map((item) => ({ ...item, date: st.overrides[item.id] ?? item.date }))
         .sort((a, b) => dayNum(a.date) - dayNum(b.date));
     }
@@ -159,27 +131,17 @@ export default function ProgramEvaluationCard({
     });
 
     const targets = flat.filter((s) => s.kind !== 'race');
-    const plannedSessions: ProgramSessionSnapshot[] = adherence.matches.map((m) => ({
-      date: m.session.date,
-      kind: m.session.kind,
-      name: m.session.name,
-      status: m.status,
-      targetDistanceKm: m.session.distanceKm,
-      targetDurationMin: m.session.adjDurationMin ?? m.session.durationMin,
-      targetHr: m.session.hr ?? null,
-    }));
 
     return {
-      st,
       maxHr,
+      restingHr,
       targets,
-      plannedSessions,
       adherence,
       evaluation,
     };
   }, [profile, workouts, activeProgram, todayIso, scheduleVersion]);
 
-  const { st, maxHr, targets, plannedSessions, adherence, evaluation } = scheduleContext;
+  const { maxHr, restingHr, targets, adherence, evaluation } = scheduleContext;
   const compliancePct = evaluation.adherencePct;
 
   useEffect(() => {
@@ -188,69 +150,11 @@ export default function ProgramEvaluationCard({
     }
   }, [levelUpVar, evaluation.canPromoteTier]);
 
-  const canEvaluateProgram = hasApiKey && isOnline && !evalLoading && targets.length > 0;
-
-  const handleEvaluateProgram = async () => {
-    const key = loadGeminiApiKey();
-    setHasApiKey(Boolean(key));
-    setEvalLoading(true);
-    setEvalError(null);
-    try {
-      const now = Date.now();
-      const result = await evaluateProgramResultsWithAi(
-        {
-          profile,
-          programTitle: activeProgram?.name ?? st.programTitle,
-          plannedSessions,
-          workouts,
-          todayIso,
-          now,
-          deterministicComplianceScore: compliancePct,
-          cycleEvaluation: {
-            status: evaluation.status,
-            label: evaluation.label,
-            compliancePct: evaluation.adherencePct,
-            compliancePassThreshold: COMPLIANCE_PASS_PCT,
-            acwrRatio: evaluation.acwrRatio,
-            acwrLimit: ACWR_SWEET_SPOT_MAX,
-            efDeltaPct: evaluation.efDeltaPct,
-            efComparableCount: evaluation.efComparableCount,
-            deloadVolumeCutPct:
-              evaluation.status === 'deload' ? evaluation.deloadVolumeCutPct : null,
-            levelUpVariable:
-              evaluation.status === 'level_up'
-                ? levelUpVar === 'pace'
-                  ? 'pace'
-                  : 'volume'
-                : null,
-            volumeChangePct:
-              evaluation.status === 'level_up' && levelUpVar !== 'pace'
-                ? evaluation.recommendedVolumePct
-                : null,
-            paceDeltaSecPerKm:
-              evaluation.status === 'level_up' && levelUpVar === 'pace'
-                ? evaluation.recommendedPaceDeltaSec
-                : null,
-            reasons: evaluation.reasons,
-            recommendation: evaluation.recommendation,
-          },
-        },
-        { apiKey: key, isOnline: navigator.onLine },
-      );
-      setEvalResult(result);
-    } catch (err) {
-      setEvalError(
-        err instanceof Error ? err.message : 'Gagal mengevaluasi hasil program dengan AI.',
-      );
-    } finally {
-      setEvalLoading(false);
-    }
-  };
-
   const handleDecision = async (action: 'accept' | 'reject') => {
     if (!activeProgram) return;
     setDecisionBusy(true);
     setDecisionNotice(null);
+    setActionError(null);
     try {
       const nextStartDate = suggestNextCycleStartDate(activeProgram, todayIso);
       const outcome = applyProgramProgressionDecision(activeProgram, evaluation, {
@@ -271,7 +175,7 @@ export default function ProgramEvaluationCard({
       const savedNext = await saveCustomProgram(outcome.nextProgram);
       setActiveCustomProgramId(savedNext.id);
 
-      const nextSchedule = applyCustomProgramToSchedule(loadScheduleState(), savedNext, maxHr);
+      const nextSchedule = applyCustomProgramToSchedule(loadScheduleState(), savedNext, maxHr, restingHr);
       saveScheduleState(nextSchedule);
 
       setLoadedProgram(savedNext);
@@ -281,7 +185,7 @@ export default function ProgramEvaluationCard({
       );
       onProgramApplied?.();
     } catch (err) {
-      setEvalError(
+      setActionError(
         err instanceof Error ? err.message : 'Gagal menerapkan keputusan progresi siklus.',
       );
     } finally {
@@ -289,7 +193,7 @@ export default function ProgramEvaluationCard({
     }
   };
 
-  const displayScore = compliancePct ?? evalResult?.complianceScore ?? null;
+  const displayScore = compliancePct;
   const scoreTone =
     displayScore == null
       ? 'text-white'
@@ -302,7 +206,7 @@ export default function ProgramEvaluationCard({
   const isRejectedCurrent = activeProgram != null && rejectedProgramId === activeProgram.id;
 
   return (
-    <section aria-label="Evaluasi Siklus dan AI Coach" className={`sport-card p-5 ${className}`}>
+    <section aria-label="Evaluasi Progres dan Auto-Progression" className={`sport-card p-5 ${className}`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5">
@@ -317,16 +221,6 @@ export default function ProgramEvaluationCard({
               : 'Keputusan akhir siklus dihitung deterministik dari kepatuhan, rasio 80:20, ACWR, dan tren EF GAP-setara.'}
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={handleEvaluateProgram}
-          disabled={!canEvaluateProgram}
-          className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-4 text-xs font-bold text-[#BEF264] transition hover:bg-[#BEF264]/15 disabled:cursor-not-allowed disabled:opacity-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-        >
-          <Sparkles size={14} aria-hidden />
-          <span>{evalLoading ? 'Menjelaskan…' : 'Penjelasan AI Coach'}</span>
-        </button>
       </div>
 
       {/* Ringkasan Deterministik Siklus */}
@@ -494,75 +388,19 @@ export default function ProgramEvaluationCard({
         </p>
       )}
 
-      {!hasApiKey && (
-        <p className="mt-2.5 text-xs text-zinc-400">
-          Tambahkan Gemini API Key di Profil bila ingin menampilkan penjelasan naratif AI Coach atas keputusan di atas.
-        </p>
-      )}
-
       {targets.length === 0 && (
         <p className="mt-2.5 text-xs text-zinc-400">
-          Tambahkan minimal 1 sesi di tab Program agar skor kepatuhan jadwal dan penjelasan AI Coach dapat dihitung.
+          Tambahkan minimal 1 sesi di tab Jadwal agar skor kepatuhan jadwal dapat dihitung.
         </p>
       )}
 
-      {evalLoading && (
-        <div className="mt-3">
-          <AiLoader />
-        </div>
-      )}
-
-      {evalError && (
+      {actionError && (
         <p
           role="alert"
           className="mt-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400"
         >
-          {evalError}
+          {actionError}
         </p>
-      )}
-
-      {evalResult && !evalLoading && (
-        <div className="mt-4 space-y-3 border-t border-white/[0.08] pt-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-[#18181D] px-3.5 py-3">
-            <div>
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-                Penjelasan AI Coach (Kepatuhan {displayScore ?? evalResult.complianceScore}%)
-              </div>
-              <p className="mt-0.5 text-xs leading-relaxed text-zinc-200">
-                {stripMarkdown(evalResult.summary)}
-              </p>
-            </div>
-            <div className={`font-mono text-2xl font-extrabold tabular-nums ${scoreTone}`}>
-              {displayScore ?? evalResult.complianceScore}%
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div className="sport-subcard p-3">
-              <div className="text-xs font-bold text-white">Poin Evaluasi</div>
-              <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-zinc-300">
-                {evalResult.analysisPoints.map((pt, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-sky-400" aria-hidden />
-                    <span>{stripMarkdown(pt)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="sport-subcard p-3">
-              <div className="text-xs font-bold text-[#BEF264]">Penyesuaian Berikutnya</div>
-              <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-zinc-300">
-                {evalResult.nextAdjustments.map((adj, idx) => (
-                  <li key={idx} className="flex items-start gap-2">
-                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#BEF264]" aria-hidden />
-                    <span>{stripMarkdown(adj)}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
-        </div>
       )}
     </section>
   );

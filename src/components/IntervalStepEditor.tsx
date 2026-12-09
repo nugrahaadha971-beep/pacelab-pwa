@@ -236,6 +236,9 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                 {formatTarget(step, maxHr, restingHr)}
               </span>
             </div>
+            {step.note && (
+              <p className="mt-1 text-[11px] leading-snug text-zinc-400">{step.note}</p>
+            )}
           </div>
           <span className="text-xs font-semibold text-zinc-400">
             {isEditing ? 'Tutup' : 'Ubah'}

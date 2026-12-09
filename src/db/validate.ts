@@ -1,10 +1,19 @@
 import type { Source, UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
+import {
+  ACHIEVEMENT_DEFINITIONS,
+  mergeAchievementRecords,
+  type AchievementId,
+  type AchievementRecord,
+  type AchievementTierLevel,
+  type AchievementUnlockedLevel,
+} from '../analytics/achievements.ts';
 import { normalizeRaceDistance, parseCustomDistanceKm } from '../analytics/predictor.ts';
 import { normalizeScheduleState } from '../plans/schedule.ts';
 import type { ScheduleState } from '../plans/schedule.ts';
+import { normalizeCustomProgram, type CustomProgram } from '../plans/customProgramModel.ts';
 
 const SOURCES: readonly string[] = ['fit', 'gpx', 'manual'];
-const TYPES: readonly string[] = ['easy', 'tempo', 'interval', 'long_run', 'race'];
+const TYPES: readonly string[] = ['easy', 'tempo', 'interval', 'long_run', 'race', 'walk'];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const pos = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -82,7 +91,7 @@ export function normalizeProfile(raw: unknown): UserProfile | null {
   };
 }
 
-/** Preferensi localStorage yang ikut cadangan. API key Gemini sengaja TIDAK ikut. */
+/** Preferensi localStorage yang ikut cadangan. Kunci asing di luar daftar putih diabaikan. */
 export const PREF_KEYS = [
   'laju_shoes_v1',
   'laju_plan_mode_v1',
@@ -113,12 +122,85 @@ export function normalizePrefs(raw: unknown): Record<string, string> | null {
   return Object.keys(out).length > 0 ? out : null;
 }
 
+const VALID_ACHIEVEMENT_IDS = new Set<string>(ACHIEVEMENT_DEFINITIONS.map((d) => d.id));
+
+const LEGACY_ACHIEVEMENT_MAP: Record<
+  string,
+  { id: AchievementId; defaultLevel: AchievementUnlockedLevel }
+> = {
+  '5k_club': { id: 'single_distance', defaultLevel: 2 },
+  '100km_total': { id: 'total_distance', defaultLevel: 3 },
+  z2_master: { id: 'z2_discipline', defaultLevel: 1 },
+  streak: { id: 'consistency_streak', defaultLevel: 1 },
+  vo2_max: { id: 'vo2_max', defaultLevel: 2 },
+  run_economy: { id: 'run_economy', defaultLevel: 2 },
+};
+
+export function normalizeAchievements(raw: unknown): AchievementRecord[] | null {
+  if (!Array.isArray(raw)) return null;
+  const parsed: AchievementRecord[] = [];
+  for (const item of raw) {
+    if (!isObj(item) || typeof item.id !== 'string') continue;
+
+    let id: AchievementId | null = null;
+    let fallbackLevel: AchievementUnlockedLevel = 1;
+    if (VALID_ACHIEVEMENT_IDS.has(item.id)) {
+      id = item.id as AchievementId;
+      fallbackLevel = LEGACY_ACHIEVEMENT_MAP[item.id]?.defaultLevel ?? 1;
+    } else if (LEGACY_ACHIEVEMENT_MAP[item.id]) {
+      id = LEGACY_ACHIEVEMENT_MAP[item.id].id;
+      fallbackLevel = LEGACY_ACHIEVEMENT_MAP[item.id].defaultLevel;
+    }
+    if (!id) continue;
+
+    const hasExplicitLevel = typeof item.level === 'number' && Number.isFinite(item.level);
+    const rawLevel = hasExplicitLevel ? Math.floor(item.level as number) : fallbackLevel;
+    const level = Math.max(1, Math.min(4, rawLevel)) as AchievementUnlockedLevel;
+
+    const unlockedAt =
+      typeof item.unlockedAt === 'number' && Number.isFinite(item.unlockedAt) && item.unlockedAt > 0
+        ? item.unlockedAt
+        : Date.now();
+
+    const levelUnlockedAt: Partial<Record<AchievementUnlockedLevel, number>> = {};
+    if (isObj(item.levelUnlockedAt)) {
+      for (const lvl of [1, 2, 3, 4] as const) {
+        const ts = item.levelUnlockedAt[String(lvl)];
+        if (lvl <= level && typeof ts === 'number' && Number.isFinite(ts) && ts > 0) {
+          levelUnlockedAt[lvl] = ts;
+        }
+      }
+    }
+    if (levelUnlockedAt[level] === undefined) {
+      levelUnlockedAt[level] = unlockedAt;
+    }
+
+    let notifiedLevel: AchievementTierLevel = 0;
+    if (typeof item.notifiedLevel === 'number' && Number.isFinite(item.notifiedLevel)) {
+      notifiedLevel = Math.max(0, Math.min(level, Math.floor(item.notifiedLevel))) as AchievementTierLevel;
+    } else if (item.notified === true) {
+      notifiedLevel = level;
+    }
+
+    parsed.push({
+      id,
+      level,
+      unlockedAt,
+      levelUnlockedAt,
+      notifiedLevel,
+    });
+  }
+  return mergeAchievementRecords([], parsed);
+}
+
 export interface ParsedBackup {
   workouts: Workout[];
   profile: UserProfile | null;
   skipped: number;
   schedule: ScheduleState | null;
   prefs: Record<string, string> | null;
+  achievements: AchievementRecord[] | null;
+  customPrograms: CustomProgram[] | null;
 }
 
 export function parseBackup(data: unknown): ParsedBackup {
@@ -134,12 +216,19 @@ export function parseBackup(data: unknown): ParsedBackup {
     else skipped++;
   }
   const rawProfile = Array.isArray(data.userProfile) ? data.userProfile[0] : data.userProfile;
+  const customPrograms = Array.isArray(data.customPrograms)
+    ? data.customPrograms
+        .map((p) => normalizeCustomProgram(p))
+        .filter((p): p is CustomProgram => p !== null)
+    : null;
   return {
     workouts,
     profile: normalizeProfile(rawProfile),
     skipped,
     schedule: normalizeScheduleState(data.schedule),
     prefs: normalizePrefs(data.prefs),
+    achievements: normalizeAchievements(data.achievements),
+    customPrograms,
   };
 }
 

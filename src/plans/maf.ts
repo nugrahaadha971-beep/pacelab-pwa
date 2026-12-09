@@ -75,7 +75,7 @@ export interface MafPoint {
 export function mafTests(workouts: Workout[], maf: number | null): MafPoint[] {
   if (maf == null) return [];
   return workouts
-    .filter((w) => w.workoutType !== 'race'
+    .filter((w) => w.workoutType !== 'race' && w.workoutType !== 'walk'
       && w.distanceKm >= MAF_MIN_KM && w.durationSec > 0 && w.avgHr != null
       && w.avgHr >= maf - MAF_TOL_LOW && w.avgHr <= maf + MAF_TOL_HIGH)
     .sort((a, b) => a.date - b.date)

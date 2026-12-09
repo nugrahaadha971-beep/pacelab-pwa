@@ -3,7 +3,7 @@ export type RaceDistance = StandardRaceDistance | `${number}K`;
 export type Source = 'fit' | 'gpx' | 'manual';
 /** Cara menghitung zona HR: Karvonen (% HRR, default) atau % HRmaks. */
 export type HrMethod = 'hrr' | 'hrmax';
-export type WorkoutType = 'easy' | 'tempo' | 'interval' | 'long_run' | 'race';
+export type WorkoutType = 'easy' | 'tempo' | 'interval' | 'long_run' | 'race' | 'walk';
 
 export interface LapSplit { km: number; paceSec: number; avgHr: number | null }
 

@@ -90,6 +90,8 @@ export const FIT_SUB_SPORT: Readonly<Record<number, string>> = {
   18: 'virtual_activity',
   26: 'yoga',
   27: 'pilates',
+  29: 'speed_walking',
+  30: 'casual_walking',
   45: 'ultra_run',
   46: 'indoor_running',
   47: 'gravel_cycling',
@@ -102,8 +104,17 @@ const num = (msg: FitMessage | undefined, field: number): number | null => {
 };
 
 export function sportKindOf(sportCode: number | null, subSportCode: number | null): SportKind {
-  // sub_sport 0x0F (15) = hiking atau sport 11/17 = walking/hiking masuk kategori jalan kaki
-  if (sportCode === 11 || sportCode === 17 || subSportCode === 15 || sportCode === 67) return 'walking';
+  // sub_sport 0x0F (15) = hiking, 29/30 = speed/casual walking, atau sport 11/17 = walking/hiking masuk kategori jalan kaki
+  if (
+    sportCode === 11 ||
+    sportCode === 17 ||
+    subSportCode === 15 ||
+    subSportCode === 29 ||
+    subSportCode === 30 ||
+    sportCode === 67
+  ) {
+    return 'walking';
+  }
   if (sportCode === 1 || sportCode === 68) return 'running';
   if (sportCode === 2 || sportCode === 21) return 'cycling';
   if (sportCode === 5) return 'swimming';
@@ -138,6 +149,9 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
         : (FIT_SPORT[sportCode] ?? `sport${sportCode}`)
       : 'generic';
   const sportKind = sportKindOf(sportCode, subSportCode);
+  const explicitSportMeta =
+    (sportCode != null && sportCode !== 0 && sportCode !== 255) ||
+    (sportCode === 0 && subSportCode != null && subSportCode !== 0 && subSportCode !== 255);
 
   const startedAtMs = fitStartMs(sess, records[0]);
   if (startedAtMs == null) throw new Error('Berkas FIT tanpa waktu.');
@@ -244,6 +258,7 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
     source: 'fit',
     sport,
     sportKind,
+    explicitSportMeta,
     deviceName: formatFitDeviceName(num(fileId, 1), num(fileId, 2)),
     startedAtMs,
     distanceM,

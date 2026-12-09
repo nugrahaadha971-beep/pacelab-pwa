@@ -70,14 +70,12 @@ export {
   toggleDay,
   shiftAll,
   resetSchedule,
-  clearAiSchedule,
   setSessionDate,
   toggleDone,
   clampSleepScore,
   setSleepScore,
   acceptAdaptationSuggestion,
   rejectAdaptationSuggestion,
-  upsertAiSessionForDate,
   swapSessions,
   addCustomSession,
   updateCustomSession,
@@ -405,7 +403,7 @@ export function buildPlan(o: PlanOptions): Plan {
   return { weeks, daysRemaining, weeksRemaining, baseWeeks: baseCount, totalWeeks: total };
 }
 
-/** Terapkan geser global, tanggal manual, serta prioritaskan sesi kustom dan sesi AI di atas jadwal kalender dasar. */
+/** Terapkan geser global, tanggal manual, serta prioritaskan sesi kustom di atas jadwal kalender dasar. */
 export function applyScheduleState(plan: Plan, state: ScheduleState, raceIso: IsoDate): Plan {
   const lastAllowed = addDays(raceIso, -1);
   const deletedSet = new Set(state.deletedIds ?? []);
@@ -455,17 +453,6 @@ export function applyScheduleState(plan: Plan, state: ScheduleState, raceIso: Is
       ),
     }));
   };
-
-  if (state.aiSessions && state.aiSessions.length > 0 && weeks.length > 0) {
-    const aiMapped: PlanSession[] = [];
-    for (const s of state.aiSessions) {
-      if (s.kind === 'race') continue;
-      let date = state.overrides[s.id] ?? s.date;
-      if (dayNum(date) > dayNum(lastAllowed)) date = lastAllowed;
-      aiMapped.push({ ...s, date });
-    }
-    insertOverlay(aiMapped, false);
-  }
 
   if (state.customSessions && state.customSessions.length > 0 && weeks.length > 0) {
     const customMapped: PlanSession[] = state.customSessions.map((s) => {

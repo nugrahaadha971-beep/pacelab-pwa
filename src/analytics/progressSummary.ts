@@ -271,7 +271,7 @@ export function summarizeWindow(
   windowDays: number,
   refElevPerKm?: number | null,
 ): PeriodStats {
-  const list = workouts.filter((w) => w.date > startMs && w.date <= endMs);
+  const list = workouts.filter((w) => w.workoutType !== 'walk' && w.date > startMs && w.date <= endMs);
   const easyRuns = list.filter((w) => LOW_INTENSITY_TYPES.has(w.workoutType));
 
   const totalKm = list.reduce((s, w) => s + w.distanceKm, 0);
@@ -407,7 +407,7 @@ export function compareProgress(
 
   // Deret data titik per sesi pada periode aktif untuk grafik tren
   const series: ProgressSeriesPoint[] = workouts
-    .filter((w) => w.date > curStart && w.date <= now)
+    .filter((w) => w.workoutType !== 'walk' && w.date > curStart && w.date <= now)
     .sort((a, b) => a.date - b.date)
     .map((w) => {
       const isLow = LOW_INTENSITY_TYPES.has(w.workoutType);

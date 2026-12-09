@@ -1,5 +1,5 @@
-import type { Workout, RaceDistance, StandardRaceDistance } from './types.ts';
-import { ACWR_MIN_HISTORY_DAYS, safeDivide } from './workload.ts';
+import type { Workout, RaceDistance, StandardRaceDistance, UserProfile } from './types.ts';
+import { ACWR_MIN_HISTORY_DAYS, safeDivide, tanakaMaxHr } from './workload.ts';
 
 export const RACE_KM: Record<StandardRaceDistance, number> = {
   '5K': 5,
@@ -138,7 +138,14 @@ function penaltyRuleFor(target: RaceDistance | string, customDistanceKm?: number
 export function penaltyPct(target: RaceDistance | string, workouts: Workout[], now: number, customDistanceKm?: number): number {
   const rule = penaltyRuleFor(target, customDistanceKm);
   if (!rule) return 0;
-  const past = workouts.filter((w) => Number.isFinite(w.date) && w.date <= now && Number.isFinite(w.distanceKm) && w.distanceKm > 0);
+  const past = workouts.filter(
+    (w) =>
+      w.workoutType !== 'walk' &&
+      Number.isFinite(w.date) &&
+      w.date <= now &&
+      Number.isFinite(w.distanceKm) &&
+      w.distanceKm > 0,
+  );
   const firstDate = past.reduce((m, w) => Math.min(m, w.date), Infinity);
   // +1: hari pertama dihitung (28 hari = 4 minggu); minimal ACWR_MIN_HISTORY_DAYS (14 hari / 2 minggu) agar riwayat singkat tidak melebih-lebihkan volume mingguan.
   const historyDays = Number.isFinite(firstDate) ? (now - firstDate) / DAY_MS + 1 : 0;
@@ -173,6 +180,7 @@ export interface Prediction {
 export function predictAll(workouts: Workout[], now: number): Record<StandardRaceDistance, Prediction | null> {
   const basis = workouts.filter(
     (w) =>
+      w.workoutType !== 'walk' &&
       Number.isFinite(w.date) &&
       w.date > now - BEST_WINDOW_DAYS * DAY_MS &&
       w.date <= now &&
@@ -212,6 +220,7 @@ export function predictForDistance(
   }
   const basis = workouts.filter(
     (w) =>
+      w.workoutType !== 'walk' &&
       Number.isFinite(w.date) &&
       w.date > now - BEST_WINDOW_DAYS * DAY_MS &&
       w.date <= now &&
@@ -265,11 +274,12 @@ export function velocityFor(V: number, fraction: number): number {
   return Number.isFinite(speed) && speed > 0 ? speed : 0;
 }
 
-/** VDOT terbaik dari sesi ≥ 3 km dalam 42 hari terakhir. */
+/** VDOT terbaik dari sesi lari ≥ 3 km dalam 42 hari terakhir. */
 export function currentVdot(workouts: Workout[], now: number): number | null {
   const vals = workouts
     .filter(
       (w) =>
+        w.workoutType !== 'walk' &&
         Number.isFinite(w.date) &&
         w.date > now - BEST_WINDOW_DAYS * DAY_MS &&
         w.date <= now &&
@@ -281,4 +291,195 @@ export function currentVdot(workouts: Workout[], now: number): number | null {
     .map((w) => vdot(w.distanceKm * 1000, w.durationSec))
     .filter((v) => Number.isFinite(v) && v > 0);
   return vals.length ? Math.max(...vals) : null;
+}
+
+export const RACE_SUITE_WINDOW_DAYS = 90;
+const SUITE_MIN_KM = 3;
+
+export interface RaceSuiteItem {
+  distance: StandardRaceDistance;
+  label: string;
+  distanceKm: number;
+  baseSec: number;
+  penaltyPct: number;
+  estimatedSec: number;
+  paceSecPerKm: number;
+}
+
+export type PredictionConfidence = 'rendah' | 'sedang' | 'tinggi';
+
+export interface RaceSuitePrediction {
+  basisWorkout: {
+    date: number;
+    distanceKm: number;
+    durationSec: number;
+    paceSecPerKm: number;
+    avgHr: number | null;
+    hrPct: number | null;
+    vdotScore: number;
+    workoutType: Workout['workoutType'];
+    isSubmaximal: boolean;
+  } | null;
+  predictions: RaceSuiteItem[];
+  confidence: PredictionConfidence;
+  confidenceLabel: 'Rendah' | 'Sedang' | 'Tinggi';
+  confidenceReason: string;
+  weeklyKm: number;
+  longestRunKm: number;
+  candidateCount: number;
+}
+
+const SUITE_META: ReadonlyArray<{ distance: StandardRaceDistance; label: string }> = [
+  { distance: '5K', label: '5K' },
+  { distance: '10K', label: '10K' },
+  { distance: '21.1K', label: 'Half Marathon' },
+  { distance: '42.2K', label: 'Full Marathon' },
+];
+
+/**
+ * Prediksi waktu lomba lokal 60–90 hari terakhir (eksklusif non-walk, min 3 km).
+ * Memprioritaskan sesi dengan upaya HR terkalibrasi (≥ 78% HRmax) / sesi kualitas / lomba
+ * agar lari santai Zone 2 tidak mengalahkan upaya keras terukur saat memilih best effort.
+ */
+export function predictRaceSuite(
+  workouts: Workout[],
+  profile?: Pick<UserProfile, 'age' | 'maxHr'> | null,
+  now = Date.now(),
+): RaceSuitePrediction {
+  const maxHr =
+    profile?.maxHr && Number.isFinite(profile.maxHr) && profile.maxHr > 0
+      ? profile.maxHr
+      : profile?.age && profile.age > 0
+        ? tanakaMaxHr(profile.age)
+        : null;
+
+  const runningRecent = workouts.filter(
+    (w) =>
+      w.workoutType !== 'walk' &&
+      Number.isFinite(w.date) &&
+      w.date > now - RACE_SUITE_WINDOW_DAYS * DAY_MS &&
+      w.date <= now &&
+      Number.isFinite(w.distanceKm) &&
+      w.distanceKm > 0 &&
+      Number.isFinite(w.durationSec) &&
+      w.durationSec > 0,
+  );
+
+  const load28 = runningRecent.filter((w) => w.date > now - LOAD_WINDOW_DAYS * DAY_MS);
+  const first28 = load28.reduce((m, w) => Math.min(m, w.date), Infinity);
+  const historyDays28 = Number.isFinite(first28) ? (now - first28) / DAY_MS + 1 : 0;
+  const weeks28 = Math.min(4, Math.max(ACWR_MIN_HISTORY_DAYS, historyDays28) / 7);
+  const weeklyKm = safeDivide(
+    load28.reduce((s, w) => s + w.distanceKm, 0),
+    weeks28,
+    0,
+  );
+  const longestRunKm = runningRecent.reduce((m, w) => Math.max(m, w.distanceKm), 0);
+
+  const candidates = runningRecent
+    .filter((w) => w.distanceKm >= SUITE_MIN_KM)
+    .map((w) => {
+      const score = vdot(w.distanceKm * 1000, w.durationSec);
+      const hrPct =
+        w.avgHr != null && Number.isFinite(w.avgHr) && w.avgHr > 0 && maxHr != null && maxHr > 0
+          ? w.avgHr / maxHr
+          : null;
+      const isLowHrZ2 = hrPct != null && hrPct < 0.78 && w.workoutType !== 'race';
+      const isQualityType =
+        w.workoutType === 'race' || w.workoutType === 'tempo' || w.workoutType === 'interval';
+      const effortWeight =
+        w.workoutType === 'race'
+          ? 1.05
+          : hrPct != null
+            ? hrPct >= 0.85
+              ? 1.02
+              : hrPct >= 0.78
+                ? 0.98
+                : 0.86
+            : isQualityType
+              ? 1.0
+              : 0.92;
+      const isSubmaximal =
+        isLowHrZ2 || (hrPct == null && (w.workoutType === 'easy' || w.workoutType === 'long_run'));
+      return {
+        workout: w,
+        vdotScore: score,
+        hrPct,
+        isSubmaximal,
+        selectionScore: score * effortWeight,
+      };
+    })
+    .filter((c) => Number.isFinite(c.vdotScore) && c.vdotScore > 0);
+
+  if (candidates.length === 0) {
+    return {
+      basisWorkout: null,
+      predictions: [],
+      confidence: 'rendah',
+      confidenceLabel: 'Rendah',
+      confidenceReason: 'Belum ada sesi lari minimal 3 km dalam 90 hari terakhir.',
+      weeklyKm,
+      longestRunKm,
+      candidateCount: 0,
+    };
+  }
+
+  candidates.sort((a, b) => b.selectionScore - a.selectionScore);
+  const best = candidates[0];
+  const bw = best.workout;
+
+  const predictions: RaceSuiteItem[] = SUITE_META.map(({ distance, label }) => {
+    const distanceKm = RACE_KM[distance];
+    const baseSec = riegelProject(bw.durationSec, bw.distanceKm, distanceKm);
+    const pen = penaltyPct(distance, workouts, now);
+    const estimatedSec = Math.round(baseSec * (1 + pen));
+    return {
+      distance,
+      label,
+      distanceKm,
+      baseSec,
+      penaltyPct: pen,
+      estimatedSec,
+      paceSecPerKm: safeDivide(estimatedSec, distanceKm, 0),
+    };
+  });
+
+  let confidence: PredictionConfidence = 'rendah';
+  let confidenceLabel: 'Rendah' | 'Sedang' | 'Tinggi' = 'Rendah';
+  let confidenceReason = 'Riwayat lari masih terbatas; tingkatkan jarak dan volume mingguan untuk akurasi lebih baik.';
+
+  if (!best.isSubmaximal && candidates.length >= 3 && weeklyKm >= 30 && longestRunKm >= 12) {
+    confidence = 'tinggi';
+    confidenceLabel = 'Tinggi';
+    confidenceReason = `Didukung volume ${weeklyKm.toFixed(1)} km/minggu, lari terpanjang ${longestRunKm.toFixed(1)} km, dan acuan upaya terkalibrasi.`;
+  } else if (candidates.length >= 2 && (weeklyKm >= 15 || longestRunKm >= 8)) {
+    confidence = 'sedang';
+    confidenceLabel = 'Sedang';
+    confidenceReason = best.isSubmaximal
+      ? 'Volume cukup baik, namun acuan terbaik berasal dari lari santai (Zone 2); catat sesi Tempo/Race untuk akurasi tinggi.'
+      : `Volume rata-rata ${weeklyKm.toFixed(1)} km/minggu dengan lari terpanjang ${longestRunKm.toFixed(1)} km.`;
+  } else if (best.isSubmaximal) {
+    confidenceReason = 'Sesi acuan berasal dari lari santai (Zone 2) — hasil prediksi bersifat konservatif.';
+  }
+
+  return {
+    basisWorkout: {
+      date: bw.date,
+      distanceKm: bw.distanceKm,
+      durationSec: bw.durationSec,
+      paceSecPerKm: safeDivide(bw.durationSec, bw.distanceKm, bw.avgPaceSecPerKm),
+      avgHr: bw.avgHr,
+      hrPct: best.hrPct,
+      vdotScore: best.vdotScore,
+      workoutType: bw.workoutType,
+      isSubmaximal: best.isSubmaximal,
+    },
+    predictions,
+    confidence,
+    confidenceLabel,
+    confidenceReason,
+    weeklyKm,
+    longestRunKm,
+    candidateCount: candidates.length,
+  };
 }

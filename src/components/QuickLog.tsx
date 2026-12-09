@@ -8,6 +8,11 @@ import { analyzeFitImport, analyzeGpxImport } from '../parsers/analyzeImport';
 import { parseDuration } from '../parsers/manual';
 import { getDefaultShoeId, loadShoes } from '../plans/shoeStore';
 import ActivityInsightsCard from './ActivityInsightsCard';
+import ImportConfirmationModal, {
+  type ImportSkippedItem,
+  type PendingImportItem,
+  type RunningWorkoutType,
+} from './ImportConfirmationModal';
 import { todayStr } from './format';
 import { Field, PrimaryButton, SegmentedTabs, SelectField } from './ui';
 
@@ -17,6 +22,7 @@ const TYPES: { id: WorkoutType; label: string; desc: string }[] = [
   { id: 'tempo', label: 'Tempo', desc: 'Cepat stabil' },
   { id: 'interval', label: 'Interval', desc: 'Ulangan cepat' },
   { id: 'race', label: 'Race', desc: 'Hari lomba' },
+  { id: 'walk', label: 'Jalan Kaki', desc: 'Jalan santai / recovery' },
 ];
 const RPE_VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const CLOSE_DELAY_MS = 1200;
@@ -42,9 +48,9 @@ function rpeFeedback(v: number): { title: string; tone: string } {
 function TypePicker({ value, onChange }: { value: WorkoutType; onChange: (t: WorkoutType) => void }) {
   return (
     <div>
-      <div className="text-sm font-semibold text-zinc-200">Jenis lari</div>
-      <div role="radiogroup" aria-label="Jenis lari" className="mt-1.5 grid grid-cols-2 gap-2">
-        {TYPES.map((t, idx) => {
+      <div className="text-sm font-semibold text-zinc-200">Jenis aktivitas</div>
+      <div role="radiogroup" aria-label="Jenis aktivitas" className="mt-1.5 grid grid-cols-2 gap-2">
+        {TYPES.map((t) => {
           const on = value === t.id;
           return (
             <button
@@ -53,7 +59,7 @@ function TypePicker({ value, onChange }: { value: WorkoutType; onChange: (t: Wor
               role="radio"
               aria-checked={on}
               onClick={() => onChange(t.id)}
-              className={`${chip(on)} ${idx === TYPES.length - 1 ? 'col-span-2' : ''}`}
+              className={chip(on)}
             >
               <span className={`font-display text-sm font-bold ${on ? 'text-[#BEF264]' : 'text-white'}`}>{t.label}</span>
               <span className={`text-[11px] leading-snug ${on ? 'text-zinc-200' : 'text-zinc-400'}`}>{t.desc}</span>
@@ -147,9 +153,14 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
 
   const [impType, setImpType] = useState<WorkoutType>('easy');
   const [impRpe, setImpRpe] = useState<number | null>(null);
-  const [impWarn, setImpWarn] = useState(false);
   const [impInsights, setImpInsights] = useState<ActivityInsights | null>(null);
   const [impFileName, setImpFileName] = useState<string>('');
+  const [parsingFiles, setParsingFiles] = useState(false);
+  const [savingImport, setSavingImport] = useState(false);
+  const [pendingImport, setPendingImport] = useState<{
+    items: PendingImportItem[];
+    skipped: ImportSkippedItem[];
+  } | null>(null);
 
   const [date, setDate] = useState(todayStr());
   const [duration, setDuration] = useState('');
@@ -161,54 +172,153 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
   const fail = (text: string) => setMsg({ text, ok: false });
 
   useEffect(() => {
-    if (!msg?.ok || impInsights != null) return;
+    if (!msg?.ok || impInsights != null || pendingImport != null) return;
     const id = setTimeout(() => doneRef.current?.(), CLOSE_DELAY_MS);
     return () => clearTimeout(id);
-  }, [msg, impInsights]);
+  }, [msg, impInsights, pendingImport]);
 
   const switchTab = (next: Tab) => {
     setTab(next);
     setMsg(null);
     setErrs({});
-    setImpWarn(false);
     setImpInsights(null);
     setImpFileName('');
+    setPendingImport(null);
   };
 
   const onImport = async (e: ChangeEvent<HTMLInputElement>) => {
     const input = e.target;
-    const file = input.files?.[0];
-    if (!file) return;
+    const files = Array.from(input.files ?? []);
+    if (files.length === 0) return;
+
+    setParsingFiles(true);
+    setMsg(null);
+    setImpInsights(null);
+    setImpFileName('');
+
     try {
-      const { draft, insights } = /\.fit$/i.test(file.name)
-        ? analyzeFitImport(await file.arrayBuffer(), profile.maxHr)
-        : analyzeGpxImport(await file.text(), profile.maxHr);
-      if (draft.avgHr == null && impRpe == null) {
-        setImpWarn(true);
-        setImpInsights(null);
-        setImpFileName('');
-        return fail('File tidak memiliki data HR. Pilih RPE di atas lalu pilih file lagi.');
+      const existing = await db.workouts.toArray();
+      const pool = existing.map((w) => ({ date: w.date, distanceKm: w.distanceKm }));
+      const items: PendingImportItem[] = [];
+      const skipped: ImportSkippedItem[] = [];
+
+      for (let idx = 0; idx < files.length; idx++) {
+        const file = files[idx];
+        try {
+          const analyzed = /\.fit$/i.test(file.name)
+            ? analyzeFitImport(await file.arrayBuffer(), profile.maxHr)
+            : analyzeGpxImport(await file.text(), profile.maxHr);
+
+          if (isDuplicate(pool, analyzed.draft)) {
+            skipped.push({ fileName: file.name, reason: 'Sesi sudah tercatat' });
+            continue;
+          }
+
+          pool.push({ date: analyzed.draft.date, distanceKm: analyzed.draft.distanceKm });
+          const defaultRunSubType: RunningWorkoutType = impType !== 'walk' ? impType : 'easy';
+          const selectedType: WorkoutType =
+            analyzed.detection.category === 'walk'
+              ? 'walk'
+              : impType !== 'easy'
+                ? impType
+                : analyzed.detection.recommendedWorkoutType;
+
+          items.push({
+            id: `${Date.now()}-${idx}-${file.name}`,
+            fileName: file.name,
+            analyzed,
+            selectedType,
+            lastRunType: selectedType !== 'walk' ? selectedType : defaultRunSubType,
+            rpe: impRpe,
+          });
+        } catch (err) {
+          skipped.push({
+            fileName: file.name,
+            reason: err instanceof Error ? err.message : 'Gagal membaca berkas.',
+          });
+        }
       }
-      if (isDuplicate(await db.workouts.toArray(), draft)) {
-        return fail('Sesi ini sudah tercatat.');
+
+      if (items.length === 0) {
+        if (skipped.length === 1) {
+          fail(skipped[0].reason === 'Sesi sudah tercatat' ? 'Sesi ini sudah tercatat.' : skipped[0].reason);
+        } else {
+          fail(`Tidak ada berkas yang dapat diimpor (${skipped.length} berkas dilewati: ${skipped[0]?.reason ?? 'format tidak valid'}).`);
+        }
+        return;
       }
-      await db.workouts.add(finalizeWorkout({
-        ...draft,
-        workoutType: impType,
-        rpe: impRpe,
-        ...(shoeId ? { shoeId } : {}),
-      }, profile));
-      setImpWarn(false);
-      setImpInsights(insights);
-      setImpFileName(file.name);
-      setMsg({ text: `Sesi ${draft.source.toUpperCase()} tersimpan (${draft.distanceKm.toFixed(2)} km).`, ok: true });
-      onSaved();
+
+      setPendingImport({ items, skipped });
     } catch (err) {
-      setImpInsights(null);
-      setImpFileName('');
       fail(err instanceof Error ? err.message : 'Gagal membaca berkas.');
     } finally {
+      setParsingFiles(false);
       input.value = '';
+    }
+  };
+
+  const onUpdatePendingItem = (
+    id: string,
+    next: Partial<Pick<PendingImportItem, 'selectedType' | 'lastRunType' | 'rpe'>>,
+  ) => {
+    setPendingImport((prev) => {
+      if (!prev) return prev;
+      return {
+        ...prev,
+        items: prev.items.map((item) => (item.id === id ? { ...item, ...next } : item)),
+      };
+    });
+  };
+
+  const onConfirmImport = async () => {
+    if (!pendingImport || pendingImport.items.length === 0) return;
+    setSavingImport(true);
+    try {
+      const toSave = pendingImport.items.map((item) =>
+        finalizeWorkout(
+          {
+            ...item.analyzed.draft,
+            workoutType: item.selectedType,
+            rpe: item.rpe,
+            ...(shoeId ? { shoeId } : {}),
+          },
+          profile,
+        ),
+      );
+
+      if (toSave.length === 1) {
+        await db.workouts.add(toSave[0]);
+        const only = pendingImport.items[0];
+        setImpType(only.selectedType);
+        setImpInsights(only.analyzed.insights);
+        setImpFileName(only.fileName);
+        setMsg({
+          text: `Sesi ${only.analyzed.draft.source.toUpperCase()}${only.selectedType === 'walk' ? ' (Jalan Kaki)' : ''} tersimpan (${only.analyzed.draft.distanceKm.toFixed(2)} km).`,
+          ok: true,
+        });
+      } else {
+        await db.workouts.bulkAdd(toSave);
+        const walkCount = pendingImport.items.filter((it) => it.selectedType === 'walk').length;
+        const runCount = pendingImport.items.length - walkCount;
+        const parts: string[] = [];
+        if (runCount > 0) parts.push(`${runCount} lari`);
+        if (walkCount > 0) parts.push(`${walkCount} jalan kaki`);
+        const skipNote =
+          pendingImport.skipped.length > 0 ? ` · ${pendingImport.skipped.length} dilewati` : '';
+        setImpInsights(null);
+        setImpFileName('');
+        setMsg({
+          text: `${pendingImport.items.length} sesi tersimpan (${parts.join(', ')}${skipNote}).`,
+          ok: true,
+        });
+      }
+
+      setPendingImport(null);
+      onSaved();
+    } catch (err) {
+      fail(err instanceof Error ? err.message : 'Gagal menyimpan sesi.');
+    } finally {
+      setSavingImport(false);
     }
   };
 
@@ -248,7 +358,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
       return fail(err instanceof Error ? err.message : 'Gagal menyimpan sesi.');
     }
     setDuration(''); setDistance(''); setRpe(null); setDate(todayStr());
-    setMsg({ text: 'Sesi lari tersimpan.', ok: true });
+    setMsg({ text: manType === 'walk' ? 'Sesi jalan kaki tersimpan.' : 'Sesi lari tersimpan.', ok: true });
     onSaved();
   };
 
@@ -304,14 +414,25 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
           {shoePicker}
           <RpeScale
             value={impRpe}
-            onChange={(v) => { setImpRpe(v); if (v != null) setImpWarn(false); }}
-            hint="Wajib diisi bila file tidak memiliki data HR."
-            warn={impWarn ? 'Pilih RPE di atas lalu pilih file lagi.' : undefined}
+            onChange={setImpRpe}
+            hint="Opsional di awal — bisa juga diisi langsung di layar konfirmasi bila file tanpa HR."
           />
-          <label className="flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-2xl bg-[#BEF264] px-4 py-2 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_20px_rgba(190,242,100,0.2)] transition hover:bg-[#d4fc82] focus-within:ring-2 focus-within:ring-[#BEF264] focus-within:ring-offset-2 focus-within:ring-offset-[#09090B]">
-            Pilih berkas .FIT / .GPX
-            <input type="file" accept=".fit,.gpx" onChange={onImport} className="sr-only" />
-          </label>
+          <div className="space-y-1.5">
+            <label className="flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-2xl bg-[#BEF264] px-4 py-2 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_20px_rgba(190,242,100,0.2)] transition hover:bg-[#d4fc82] focus-within:ring-2 focus-within:ring-[#BEF264] focus-within:ring-offset-2 focus-within:ring-offset-[#09090B]">
+              {parsingFiles ? 'Membaca berkas...' : 'Pilih berkas .FIT / .GPX'}
+              <input
+                type="file"
+                accept=".fit,.gpx"
+                multiple
+                disabled={parsingFiles}
+                onChange={onImport}
+                className="sr-only"
+              />
+            </label>
+            <p className="text-center text-[11px] text-zinc-400">
+              Mendukung pilih 1 atau banyak berkas sekaligus · konfirmasi sebelum simpan
+            </p>
+          </div>
           {msg && <Notice msg={msg} />}
           {impInsights && (
             <div className="space-y-3">
@@ -324,6 +445,17 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
             </div>
           )}
         </div>
+      )}
+
+      {pendingImport && (
+        <ImportConfirmationModal
+          items={pendingImport.items}
+          skipped={pendingImport.skipped}
+          saving={savingImport}
+          onChangeItem={onUpdatePendingItem}
+          onConfirm={onConfirmImport}
+          onCancel={() => setPendingImport(null)}
+        />
       )}
     </div>
   );

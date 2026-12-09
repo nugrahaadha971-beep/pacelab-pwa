@@ -2,11 +2,6 @@ import { SCHEDULE_KEY, SLEEP_SCORE_KEY, PLAN_MODE_KEY, MAF_ADJ_KEY } from '../pl
 import { SHOES_KEY, SHOE_KEY } from '../plans/shoeStore.ts';
 import { K5_KEY } from '../plans/k5Store.ts';
 import { BACKUP_KEY } from './backupReminder.ts';
-import {
-  AI_COACH_CACHE_STORAGE_KEY,
-  GEMINI_API_KEY_STORAGE_KEY,
-  GEMINI_MODEL_STORAGE_KEY,
-} from '../analytics/aiCoach.ts';
 
 /** Semua kunci localStorage milik LAJU. Dihapus oleh "Hapus semua data lokal". */
 export const ALL_LOCAL_KEYS: readonly string[] = [
@@ -18,18 +13,13 @@ export const ALL_LOCAL_KEYS: readonly string[] = [
   MAF_ADJ_KEY,
   K5_KEY,
   BACKUP_KEY,
-  GEMINI_API_KEY_STORAGE_KEY,
-  GEMINI_MODEL_STORAGE_KEY,
-  AI_COACH_CACHE_STORAGE_KEY,
   'laju_custom_programs_v1',
   'laju_active_custom_program_v1',
+  'laju_achievements_v1',
 ];
 
 /** Pemetaan kunci lama PACELAB ke kunci baru LAJU untuk migrasi otomatis tanpa kehilangan data. */
 export const LEGACY_LOCAL_KEY_MAP: ReadonlyArray<readonly [legacyKey: string, nextKey: string]> = [
-  ['pacelab_gemini_api_key', GEMINI_API_KEY_STORAGE_KEY],
-  ['pacelab_gemini_model', GEMINI_MODEL_STORAGE_KEY],
-  ['pacelab_ai_coach_cache', AI_COACH_CACHE_STORAGE_KEY],
   ['pacelab.schedule', SCHEDULE_KEY],
   ['pacelab_shoes', SHOES_KEY],
   ['pacelab_shoe', SHOE_KEY],

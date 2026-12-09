@@ -56,6 +56,7 @@ const TYPE_LABEL: Record<WorkoutType, string> = {
   interval: 'Interval',
   long_run: 'Long Run',
   race: 'Race',
+  walk: 'Jalan Kaki',
 };
 
 export const STATUS_PILL_TONE: Record<SessionVerdictStatus, Exclude<Tone, 'neutral'>> = {

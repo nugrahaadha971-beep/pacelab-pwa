@@ -1,5 +1,5 @@
 import type { LapSplit } from '../../analytics/types.ts';
-import type { Activity, ActivityPoint, CadenceUnit } from './activityModel.ts';
+import type { Activity, ActivityPoint, CadenceUnit, SportKind } from './activityModel.ts';
 
 /**
  * ASUMSI (Item 3): Nilai bawaan ambang histeresis elevasi adalah 3 m (berasal dari data datar Pontianak).
@@ -404,10 +404,18 @@ export function gpxPointsToActivity(
     throw new Error('Jejak GPS tidak berisi jarak yang valid.');
   }
 
+  const rawType = (opts.trkType ?? '').trim();
+  const isWalkMeta = /walk|hik(?:e|ing)|trek|jalan/i.test(rawType);
+  const isRunMeta = /run|jog|trail|marathon|treadmill|lari/i.test(rawType);
+  const explicitSportMeta = isWalkMeta || isRunMeta;
+  const detectedType = rawType || 'running';
+  const sportKind: SportKind = isWalkMeta ? 'walking' : 'running';
+
   return {
     source: 'gpx',
-    sport: opts.trkType || 'running',
-    sportKind: 'running',
+    sport: detectedType,
+    sportKind,
+    explicitSportMeta,
     deviceName: null,
     startedAtMs: pts[0].t,
     distanceM: distM,

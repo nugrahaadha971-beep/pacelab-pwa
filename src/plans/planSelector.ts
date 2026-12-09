@@ -50,7 +50,7 @@ const dec1 = (x: number) => x.toFixed(1).replace('.', ',');
 /** 5K terbaik: yang lebih cepat antara proyeksi Riegel (dari pemanggil) dan catatan 5K aktual (4,9–5,2 km, dinormalkan ke 5 km). */
 export function best5kSec(workouts: Workout[], projectedSec: number | null | undefined): number | null {
   const actual = workouts
-    .filter((w) => w.distanceKm >= 4.9 && w.distanceKm <= 5.2 && w.durationSec > 0)
+    .filter((w) => w.workoutType !== 'walk' && w.distanceKm >= 4.9 && w.distanceKm <= 5.2 && w.durationSec > 0)
     .map((w) => (w.durationSec * 5) / w.distanceKm);
   const all = [...actual, ...(projectedSec != null && projectedSec > 0 ? [projectedSec] : [])];
   return all.length ? Math.min(...all) : null;
@@ -67,11 +67,12 @@ export function selectBestPlan(
   opts: { now?: number; projected5kSec?: number | null } = {},
 ): PlanSelection {
   const now = opts.now ?? Date.now();
-  const fiveKSec = best5kSec(workouts.filter((w) => w.date <= now), opts.projected5kSec);
-  const recent = workouts.filter((w) => w.date <= now && now - w.date < FREQ_WINDOW_DAYS * DAY_MS);
+  const runs = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now);
+  const fiveKSec = best5kSec(runs, opts.projected5kSec);
+  const recent = runs.filter((w) => now - w.date < FREQ_WINDOW_DAYS * DAY_MS);
   const weeklyFreq = recent.length / (FREQ_WINDOW_DAYS / 7);
 
-  const past = workouts.filter((w) => w.date <= now).sort((a, b) => b.date - a.date);
+  const past = [...runs].sort((a, b) => b.date - a.date);
   const lastEasyTyped = past.find((w) => w.workoutType === 'easy');
   const easy = lastEasyTyped ?? past[0] ?? null;
   const easyHrPct = easy && easy.avgHr != null && profile.maxHr > 0 ? easy.avgHr / profile.maxHr : null;
@@ -114,7 +115,7 @@ export function recommend8020PresetId(
   workouts: Workout[],
   now = Date.now(),
 ): 'beginner_80_20' | 'intermediate_80_20' | 'advanced_80_20' {
-  const recent = workouts.filter((w) => w.date <= now && now - w.date <= FREQ_WINDOW_DAYS * DAY_MS);
+  const recent = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= FREQ_WINDOW_DAYS * DAY_MS);
   const weeklyKm = recent.reduce((s, w) => s + w.distanceKm, 0) / 4;
   if (weeklyKm >= 34 && recent.length >= 14) return 'advanced_80_20';
   if (weeklyKm >= 20 && recent.length >= 10) return 'intermediate_80_20';

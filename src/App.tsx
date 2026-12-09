@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react';
 import { BarChart3, CalendarDays, Home, Plus, User } from 'lucide-react';
 import { db, migrateLegacyDatabase } from './db/database';
+import { evaluateAchievements, markAchievementsNotified } from './db/achievementStore';
+import type { AchievementStatus } from './analytics/achievements';
 import type { UserProfile, Workout } from './analytics/types';
+import AchievementToastModal from './components/AchievementToastModal';
 import Beranda from './components/Beranda';
 import Program from './components/Program';
 import Statistik, { type StatistikSubTab } from './components/Statistik';
@@ -25,8 +28,39 @@ export default function App() {
   const [catatOpen, setCatatOpen] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null | undefined>(undefined);
   const [workouts, setWorkouts] = useState<Workout[]>([]);
+  const [achievements, setAchievements] = useState<AchievementStatus[]>([]);
+  const [newlyUnlocked, setNewlyUnlocked] = useState<AchievementStatus[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [swUpdateFn, setSwUpdateFn] = useState<(() => void) | null>(null);
+
+  const refreshAchievements = async (w: Workout[], p: UserProfile | null) => {
+    try {
+      const res = await evaluateAchievements({ workouts: w, profile: p });
+      setAchievements(res.statuses);
+      if (res.newlyUnlocked.length > 0) {
+        setNewlyUnlocked(res.newlyUnlocked);
+      }
+    } catch {
+      /* abaikan jika evaluasi pencapaian gagal */
+    }
+  };
+
+  const dismissNewlyUnlocked = async (openBadges = false) => {
+    const ids = newlyUnlocked.map((b) => b.id);
+    setNewlyUnlocked([]);
+    if (ids.length > 0) {
+      await markAchievementsNotified(ids);
+      setAchievements((prev) =>
+        prev.map((a) =>
+          ids.includes(a.id) ? { ...a, notifiedLevel: a.level, notified: true } : a,
+        ),
+      );
+    }
+    if (openBadges) {
+      setStatistikTab('analitik');
+      setTab('statistik');
+    }
+  };
 
   const reload = async () => {
     try {
@@ -35,6 +69,7 @@ export default function App() {
       setProfile(p ?? null);
       setWorkouts(w);
       setLoadError(null);
+      void refreshAchievements(w, p ?? null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Penyimpanan lokal tidak dapat dibuka.');
     }
@@ -214,13 +249,19 @@ export default function App() {
           )}
           {tab === 'program' && (
             <div className="mx-auto max-w-4xl">
-              <Program profile={profile} workouts={workouts} onProfileChange={reload} />
+              <Program
+                profile={profile}
+                workouts={workouts}
+                onProfileChange={reload}
+                onScheduleChanged={() => void refreshAchievements(workouts, profile)}
+              />
             </div>
           )}
           {tab === 'statistik' && (
             <Statistik
               profile={profile}
               workouts={workouts}
+              achievements={achievements}
               reload={reload}
               subTab={statistikTab}
               onSubTabChange={setStatistikTab}
@@ -228,7 +269,12 @@ export default function App() {
           )}
           {tab === 'profil' && (
             <div className="mx-auto max-w-3xl">
-              <Profil profile={profile} workouts={workouts} onSaved={reload} />
+              <Profil
+                profile={profile}
+                workouts={workouts}
+                achievements={achievements}
+                onSaved={reload}
+              />
             </div>
           )}
         </main>
@@ -236,6 +282,14 @@ export default function App() {
 
       {catatOpen && (
         <CatatSheet profile={profile} open onClose={() => setCatatOpen(false)} onSaved={reload} />
+      )}
+
+      {newlyUnlocked.length > 0 && (
+        <AchievementToastModal
+          badges={newlyUnlocked}
+          onClose={() => void dismissNewlyUnlocked(false)}
+          onViewAll={() => void dismissNewlyUnlocked(true)}
+        />
       )}
 
       {/* Mobile Fixed Bottom Navigation Bar (< 768px): 3 Tab Utama */}

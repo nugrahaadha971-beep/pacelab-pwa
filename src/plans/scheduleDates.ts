@@ -35,13 +35,13 @@ export const weekdayOf = (iso: IsoDate): number => new Date(dayNum(iso) * DAY).g
 /** Senin minggu yang memuat `iso`. */
 export const getMondayIso = (iso: IsoDate): IsoDate => addDays(iso, -((weekdayOf(iso) + 6) % 7));
 
-/** Tanggal lomba tersimpan sebagai UTC tengah malam (Date.parse('YYYY-MM-DD') di Profil.tsx). */
+/** Konvensi tanggal lomba: WAJIB UTC (`getUTC*`) karena `<input type="date">` via `Date.parse('YYYY-MM-DD')` menyimpan UTC tengah malam; memakai getter lokal dapat menggeser tanggal di zona UTC+7/UTC-x. */
 export const isoFromRaceTs = (ts: number): IsoDate => {
   const d = new Date(ts);
   return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
 };
 
-/** Tanggal kalender lokal dari timestamp (untuk hari ini dan tanggal sesi lari). */
+/** Konvensi "hari ini" & tanggal sesi lari: WAJIB lokal (`getFullYear`/`getMonth`/`getDate`) agar sesuai tanggal kalender perangkat pengguna. */
 export function isoFromLocal(ts: number): IsoDate {
   const d = new Date(ts);
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;

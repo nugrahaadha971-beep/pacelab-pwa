@@ -1,4 +1,4 @@
-// Mutasi murni (immutable) untuk ScheduleState: geser tanggal, centang selesai, sleep score, sesi kustom/AI, dan reset.
+// Mutasi murni (immutable) untuk ScheduleState: geser tanggal, centang selesai, sleep score, sesi kustom, dan reset.
 import type { SessionKind } from './nike5k.ts';
 import { hrRange } from './hrZones.ts';
 import type { Zone } from './hrZones.ts';
@@ -35,7 +35,7 @@ export interface ScheduleState {
   customSessions?: PlanSession[];
   /** Nama program latihan aktif milik pengguna. */
   programTitle?: string;
-  /** Jika true, kalender hanya menampilkan sesi kustom/AI (+ hari lomba) tanpa sesi kurikulum bawaan. */
+  /** Jika true, kalender hanya menampilkan sesi kustom (+ hari lomba) tanpa sesi kurikulum bawaan. */
   customOnly?: boolean;
   /** Menandai jadwal sudah pernah diinisialisasi/disimpan pengguna. */
   initialized?: boolean;
@@ -43,10 +43,6 @@ export interface ScheduleState {
   clearedByUser?: boolean;
   /** Daftar id sesi bawaan yang dihapus secara individual oleh pengguna. */
   deletedIds?: string[];
-  /** Sesi latihan terstruktur hasil penyusunan AI. */
-  aiSessions?: PlanSession[];
-  /** Ringkasan analisis program hasil AI. */
-  aiSummary?: string;
   /** Riwayat Sleep Score (1–100) per tanggal lokal YYYY-MM-DD. */
   sleepScores?: Record<IsoDate, number>;
   /** Keputusan pengguna (diterima/ditolak) atas saran adaptasi mesin per id saran. */
@@ -60,19 +56,17 @@ export const SHIFT_LIMIT = 60;
 export const MIN_TRAINING_DAYS = 3;
 export const DEFAULT_SLEEP_SCORE: number | null = null;
 
-const AI_KINDS: readonly SessionKind[] = ['recovery', 'long', 'speed'];
 const CUSTOM_KINDS: readonly SessionKind[] = ['recovery', 'long', 'speed', 'race'];
 const VALID_PHASES: readonly Phase[] = ['base', 'build', 'taper', 'race'];
 const VALID_ZONES: readonly Zone[] = ['easy', 'interval', 'race', 'test', 'maf'];
 
-function normalizeStoredSession(raw: unknown, allowRace: boolean): PlanSession | null {
+function normalizeStoredSession(raw: unknown): PlanSession | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
   const id = typeof r.id === 'string' ? r.id.trim() : '';
   const name = typeof r.name === 'string' ? r.name.trim() : '';
   if (!id || !name) return null;
-  const allowedKinds = allowRace ? CUSTOM_KINDS : AI_KINDS;
-  if (typeof r.kind !== 'string' || !allowedKinds.includes(r.kind as SessionKind)) return null;
+  if (typeof r.kind !== 'string' || !CUSTOM_KINDS.includes(r.kind as SessionKind)) return null;
   const kind = r.kind as SessionKind;
   if (!isValidIso(r.date)) return null;
   const date = r.date;
@@ -127,7 +121,12 @@ function normalizeStoredSession(raw: unknown, allowRace: boolean): PlanSession |
       : kind === 'race'
         ? 'race'
         : 'easy';
-  const note = typeof r.note === 'string' && r.note.trim() ? r.note.trim() : undefined;
+  const note =
+    typeof r.note === 'string' && r.note.trim()
+      ? r.note.trim()
+      : typeof r.notes === 'string' && r.notes.trim()
+        ? r.notes.trim()
+        : undefined;
   const structuredSteps = normalizeStructuredSteps(r.structuredSteps);
 
   return {
@@ -165,13 +164,9 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
     for (const [k, v] of Object.entries(r.done)) if (v === true) done[k] = true;
   }
   const customSessions = Array.isArray(r.customSessions)
-    ? r.customSessions.map((s) => normalizeStoredSession(s, true)).filter((s): s is PlanSession => s !== null)
+    ? r.customSessions.map((s) => normalizeStoredSession(s)).filter((s): s is PlanSession => s !== null)
     : [];
   const programTitle = typeof r.programTitle === 'string' && r.programTitle.trim() ? r.programTitle.trim() : '';
-  const aiSessions = Array.isArray(r.aiSessions)
-    ? r.aiSessions.map((s) => normalizeStoredSession(s, false)).filter((s): s is PlanSession => s !== null)
-    : [];
-  const aiSummary = typeof r.aiSummary === 'string' && r.aiSummary.trim() ? r.aiSummary.trim() : '';
 
   const deletedIds = Array.isArray(r.deletedIds)
     ? [...new Set(r.deletedIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).map((id) => id.trim()))]
@@ -202,8 +197,6 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
   if (r.initialized === true) out.initialized = true;
   if (r.clearedByUser === true) out.clearedByUser = true;
   if (deletedIds.length > 0) out.deletedIds = deletedIds;
-  if (aiSessions.length > 0) out.aiSessions = aiSessions;
-  if (aiSummary) out.aiSummary = aiSummary;
   if (Object.keys(sleepScores).length > 0) out.sleepScores = sleepScores;
   if (Object.keys(adaptationDecisions).length > 0) out.adaptationDecisions = adaptationDecisions;
   return out;
@@ -221,8 +214,6 @@ export const shiftAll = (state: ScheduleState, delta: number): ScheduleState =>
 
 export function resetSchedule(state: ScheduleState): ScheduleState {
   const {
-    aiSessions: _aiSessions,
-    aiSummary: _aiSummary,
     clearedByUser: _clearedByUser,
     customOnly: _customOnly,
     deletedIds: _deletedIds,
@@ -230,15 +221,6 @@ export function resetSchedule(state: ScheduleState): ScheduleState {
     ...rest
   } = state;
   return { ...rest, shift: 0, overrides: {} };
-}
-
-export function clearAiSchedule(state: ScheduleState): ScheduleState {
-  const { aiSessions: _aiSessions, aiSummary: _aiSummary, ...rest } = state;
-  const overrides: Record<string, IsoDate> = {};
-  for (const [k, v] of Object.entries(rest.overrides)) {
-    if (!k.startsWith('ai-')) overrides[k] = v;
-  }
-  return { ...rest, overrides };
 }
 
 export const setSessionDate = (state: ScheduleState, id: string, iso: IsoDate): ScheduleState =>
@@ -302,52 +284,6 @@ export function rejectAdaptationSuggestion(state: ScheduleState, suggestionId: s
       ...(state.adaptationDecisions ?? {}),
       [key]: 'rejected',
     },
-  };
-}
-
-/** Simpan atau perbarui 1 sesi AI untuk tanggal spesifik tanpa menghapus AI sesi di hari lain. */
-export function upsertAiSessionForDate(
-  state: ScheduleState,
-  session: PlanSession,
-  aiSummary?: string,
-): ScheduleState {
-  const effDate = (s: PlanSession) => state.overrides[s.id] ?? s.date;
-  const existingAi = state.aiSessions ?? [];
-  const existingCustom = state.customSessions ?? [];
-
-  const removedIds = new Set<string>();
-  for (const s of existingAi) {
-    if (effDate(s) === session.date || s.id === session.id) removedIds.add(s.id);
-  }
-  for (const s of existingCustom) {
-    if (effDate(s) === session.date) removedIds.add(s.id);
-  }
-
-  const nextAi = [...existingAi.filter((s) => effDate(s) !== session.date && s.id !== session.id), session].sort(
-    (a, b) => dayNum(a.date) - dayNum(b.date),
-  );
-  const nextCustom = existingCustom.filter((s) => effDate(s) !== session.date);
-
-  const overrides = { ...state.overrides };
-  const done = { ...state.done };
-  for (const id of removedIds) {
-    delete overrides[id];
-    delete done[id];
-  }
-
-  const deletedIds = (state.deletedIds ?? []).filter((id) => id !== session.id);
-  const { customSessions: _oldC, aiSessions: _oldA, aiSummary: _oldS, deletedIds: _oldD, ...rest } = state;
-  const summary = aiSummary?.trim() || state.aiSummary;
-
-  return {
-    ...rest,
-    initialized: true,
-    overrides,
-    done,
-    ...(nextCustom.length > 0 ? { customSessions: nextCustom } : {}),
-    aiSessions: nextAi,
-    ...(summary ? { aiSummary: summary } : {}),
-    ...(deletedIds.length > 0 ? { deletedIds } : {}),
   };
 }
 
@@ -424,7 +360,7 @@ export function deleteCustomSession(state: ScheduleState, id: string): ScheduleS
   };
 }
 
-/** Simpan hasil edit untuk sesi apa pun (kustom, AI, atau bawaan) tanpa memunculkan duplikat bawaan. */
+/** Simpan hasil edit untuk sesi apa pun (kustom atau bawaan) tanpa memunculkan duplikat bawaan. */
 export function upsertEditedSession(
   state: ScheduleState,
   original: Pick<PlanSession, 'id' | 'date'>,
@@ -436,10 +372,6 @@ export function upsertEditedSession(
     return updateCustomSession({ ...state, initialized: true }, original.id, input);
   }
 
-  const existingAi = state.aiSessions ?? [];
-  const wasAi = existingAi.some((s) => s.id === original.id);
-  const nextAi = existingAi.filter((s) => s.id !== original.id);
-
   const overrides = { ...state.overrides };
   delete overrides[original.id];
 
@@ -448,17 +380,13 @@ export function upsertEditedSession(
   delete done[original.id];
 
   const deletedSet = new Set(state.deletedIds ?? []);
-  if (!wasAi) {
-    deletedSet.add(original.id);
-  }
+  deletedSet.add(original.id);
   for (const extra of extraSuppressedIds) {
     if (extra.trim()) deletedSet.add(extra.trim());
   }
   const deletedIds = [...deletedSet];
 
-  const nextId = wasAi
-    ? original.id
-    : `custom-${input.date}-${Date.now().toString(36)}-${existingCustom.length}`;
+  const nextId = `custom-${input.date}-${Date.now().toString(36)}-${existingCustom.length}`;
   if (wasDone) done[nextId] = true;
 
   const updatedRecord = buildCustomSessionRecord({ ...input, id: nextId }, nextId);
@@ -466,8 +394,7 @@ export function upsertEditedSession(
     (a, b) => dayNum(a.date) - dayNum(b.date),
   );
 
-  const { aiSessions: _oldAi, aiSummary: _oldSummary, deletedIds: _oldDel, ...rest } = state;
-  const keepSummary = nextAi.length > 0 ? state.aiSummary : undefined;
+  const { deletedIds: _oldDel, ...rest } = state;
 
   return {
     ...rest,
@@ -475,26 +402,20 @@ export function upsertEditedSession(
     overrides,
     done,
     customSessions,
-    ...(nextAi.length > 0 ? { aiSessions: nextAi } : {}),
-    ...(keepSummary ? { aiSummary: keepSummary } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
     ...(state.programTitle ? {} : { programTitle: 'Program Latihan Saya' }),
   };
 }
 
-/** Hapus satu sesi (kustom, AI, atau bawaan) berdasarkan id; opsional menandai jadwal kosong oleh pengguna. */
+/** Hapus satu sesi (kustom atau bawaan) berdasarkan id; opsional menandai jadwal kosong oleh pengguna. */
 export function deleteSession(
   state: ScheduleState,
   targetId: string,
   opts?: { extraDeletedIds?: string[]; markClearedIfEmpty?: boolean },
 ): ScheduleState {
   const existingCustom = state.customSessions ?? [];
-  const existingAi = state.aiSessions ?? [];
   const wasCustom = existingCustom.some((s) => s.id === targetId);
-  const wasAi = existingAi.some((s) => s.id === targetId);
-
   const nextCustom = existingCustom.filter((s) => s.id !== targetId);
-  const nextAi = existingAi.filter((s) => s.id !== targetId);
 
   const overrides = { ...state.overrides };
   delete overrides[targetId];
@@ -502,14 +423,13 @@ export function deleteSession(
   delete done[targetId];
 
   const deletedSet = new Set(state.deletedIds ?? []);
-  if (!wasCustom && !wasAi) deletedSet.add(targetId);
+  if (!wasCustom) deletedSet.add(targetId);
   for (const extra of opts?.extraDeletedIds ?? []) {
     if (extra.trim()) deletedSet.add(extra.trim());
   }
   const deletedIds = [...deletedSet];
 
-  const { customSessions: _oldC, aiSessions: _oldA, aiSummary: _oldS, deletedIds: _oldD, ...rest } = state;
-  const keepSummary = nextAi.length > 0 ? state.aiSummary : undefined;
+  const { customSessions: _oldC, deletedIds: _oldD, ...rest } = state;
 
   return {
     ...rest,
@@ -518,8 +438,6 @@ export function deleteSession(
     overrides,
     done,
     ...(nextCustom.length > 0 ? { customSessions: nextCustom } : {}),
-    ...(nextAi.length > 0 ? { aiSessions: nextAi } : {}),
-    ...(keepSummary ? { aiSummary: keepSummary } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
   };
 }
@@ -533,14 +451,11 @@ export function deleteSessionsOnDate(
 ): ScheduleState {
   const effDate = (s: PlanSession) => state.overrides[s.id] ?? s.date;
   const existingCustom = state.customSessions ?? [];
-  const existingAi = state.aiSessions ?? [];
 
   const removedIds = new Set<string>(baseIdsOnDate);
   for (const s of existingCustom) if (effDate(s) === dateIso) removedIds.add(s.id);
-  for (const s of existingAi) if (effDate(s) === dateIso) removedIds.add(s.id);
 
   const nextCustom = existingCustom.filter((s) => effDate(s) !== dateIso);
-  const nextAi = existingAi.filter((s) => effDate(s) !== dateIso);
 
   const overrides = { ...state.overrides };
   const done = { ...state.done };
@@ -555,8 +470,7 @@ export function deleteSessionsOnDate(
   }
   const deletedIds = [...deletedSet];
 
-  const { customSessions: _oldC, aiSessions: _oldA, aiSummary: _oldS, deletedIds: _oldD, ...rest } = state;
-  const keepSummary = nextAi.length > 0 ? state.aiSummary : undefined;
+  const { customSessions: _oldC, deletedIds: _oldD, ...rest } = state;
 
   return {
     ...rest,
@@ -565,8 +479,6 @@ export function deleteSessionsOnDate(
     overrides,
     done,
     ...(nextCustom.length > 0 ? { customSessions: nextCustom } : {}),
-    ...(nextAi.length > 0 ? { aiSessions: nextAi } : {}),
-    ...(keepSummary ? { aiSummary: keepSummary } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
   };
 }
@@ -575,8 +487,6 @@ export function deleteSessionsOnDate(
 export function clearAllSessions(state: ScheduleState): ScheduleState {
   const {
     customSessions: _oldC,
-    aiSessions: _oldA,
-    aiSummary: _oldS,
     deletedIds: _oldD,
     ...rest
   } = state;
@@ -606,15 +516,13 @@ export function applyPresetTemplate(
 ): ScheduleState {
   const {
     customSessions: _cs,
-    aiSessions: _ai,
-    aiSummary: _as,
     clearedByUser: _cleared,
     deletedIds: _deleted,
     ...rest
   } = state;
   const overrides: Record<string, IsoDate> = {};
   for (const [k, v] of Object.entries(rest.overrides)) {
-    if (!k.startsWith('custom-') && !k.startsWith('tpl-') && !k.startsWith('ai-')) overrides[k] = v;
+    if (!k.startsWith('custom-') && !k.startsWith('tpl-')) overrides[k] = v;
   }
 
   if (templateId === 'empty') {

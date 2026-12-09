@@ -207,7 +207,16 @@ export const WORKOUT_PRESETS: Record<
         count: 5,
         steps: [
           { id: 's1', type: 'step', kind: 'run', durationType: 'time', durationValue: 60, targetType: 'hr_zone', hrZone: 4 },
-          { id: 's2', type: 'step', kind: 'recover', durationType: 'time', durationValue: 120, targetType: 'hr_zone', hrZone: 1 },
+          {
+            id: 's2',
+            type: 'step',
+            kind: 'recover',
+            durationType: 'time',
+            durationValue: 120,
+            targetType: 'hr_zone',
+            hrZone: 2,
+            note: 'Jalan aktif Z1–Z2 (tanpa alarm HR ketat di 30 dtk awal saat HR turun).',
+          },
         ],
       },
       { id: 'c1', type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 300, targetType: 'hr_zone', hrZone: 1 },

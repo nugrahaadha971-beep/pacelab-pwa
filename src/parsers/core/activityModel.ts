@@ -26,6 +26,7 @@ export interface Activity {
   source: 'fit' | 'gpx';
   sport: string;
   sportKind: SportKind;
+  explicitSportMeta?: boolean;
   deviceName: string | null;
   startedAtMs: number;
   distanceM: number;

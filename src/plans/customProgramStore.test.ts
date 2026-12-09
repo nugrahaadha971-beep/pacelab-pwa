@@ -6,11 +6,15 @@ import {
   deleteCustomProgram,
   duplicateProgramForEdit,
   exportCustomProgramJson,
+  extractWarmupCooldownFromNotes,
+  extractZoneFromTitle,
   getActiveCustomProgram,
   getActiveCustomProgramId,
   importCustomProgramJson,
+  isBorderlineZ4Z5ShortInterval,
   loadCustomPrograms,
   normalizeCustomProgram,
+  resolveCustomDayHrZone,
   saveCustomProgram,
   setActiveCustomProgramId,
 } from './customProgramStore.ts';
@@ -24,6 +28,7 @@ import {
 } from './preset8020Templates.ts';
 import { AVAILABLE_PROGRAM_TEMPLATES, recommend8020PresetId } from './planSelector.ts';
 import { DEFAULT_SCHEDULE_STATE, weekdayOf } from './schedule.ts';
+import { getZoneBpm, summarizeWorkout } from './workoutTypes.ts';
 
 function createMemoryStorage(): Storage {
   const store = new Map<string, string>();
@@ -197,4 +202,476 @@ test('normalizeCustomProgram melakukan clamping & rekomendasi tier 80:20 sesuai 
 
   const now = Date.UTC(2026, 10, 20);
   assert.equal(recommend8020PresetId([], now), 'beginner_80_20');
+});
+
+test('importCustomProgramJson: pemetaan Zona HR Karvonen akurat (RHR 59, MaxHR 191) & tidak turun ke Z1', () => {
+  const maxHr = 191;
+  const restingHr = 59;
+  // Verifikasi rentang Karvonen profil acuan
+  assert.deepEqual(getZoneBpm(1, maxHr, restingHr), [125, 138]);
+  assert.deepEqual(getZoneBpm(2, maxHr, restingHr), [138, 151]);
+  assert.deepEqual(getZoneBpm(3, maxHr, restingHr), [151, 165]);
+  assert.deepEqual(getZoneBpm(4, maxHr, restingHr), [165, 178]);
+  assert.deepEqual(getZoneBpm(5, maxHr, restingHr), [178, 191]);
+
+  assert.equal(extractZoneFromTitle('Easy Run Z2'), 2);
+  assert.equal(extractZoneFromTitle('Tempo Zone 3'), 3);
+  assert.equal(extractZoneFromTitle('Threshold Zona 4'), 4);
+  assert.equal(extractZoneFromTitle('VO2Max Z5'), 5);
+  assert.equal(extractZoneFromTitle('Recovery Z1'), 1);
+
+  const payload = {
+    app: 'LAJU',
+    kind: 'custom_program',
+    version: 1,
+    program: {
+      id: 'uji-karvonen',
+      name: 'Program Uji Karvonen',
+      level: 'beginner',
+      goalType: '10k',
+      totalWeeks: 1,
+      restDays: [1, 4],
+      startDate: '2026-12-07',
+      weeks: [
+        {
+          weekNumber: 1,
+          theme: 'Minggu 1',
+          isDeload: false,
+          days: [
+            { dayOfWeek: 1, sessionType: 'rest', title: 'Rest' },
+            {
+              dayOfWeek: 2,
+              sessionType: 'easy_z2',
+              title: 'Easy Aerobic Run (Z2)',
+              durationMin: 35,
+              distanceKm: 5,
+              targetHrMin: 120,
+              targetHrMax: 142,
+            },
+            {
+              dayOfWeek: 3,
+              sessionType: 'recovery',
+              title: 'Recovery Shakeout',
+              durationMin: 25,
+              distanceKm: 3,
+              targetHrMin: 115,
+              targetHrMax: 135,
+            },
+            { dayOfWeek: 4, sessionType: 'rest', title: 'Rest' },
+            {
+              dayOfWeek: 5,
+              sessionType: 'recovery',
+              title: 'Recovery Zone 2',
+              durationMin: 30,
+              distanceKm: 4,
+              targetHrMin: 120,
+              targetHrMax: 140,
+            },
+            {
+              dayOfWeek: 6,
+              sessionType: 'tempo',
+              title: 'Cruise Tempo Z3',
+              durationMin: 40,
+              distanceKm: 6,
+              targetHrMin: 148,
+              targetHrMax: 162,
+            },
+            {
+              dayOfWeek: 0,
+              sessionType: 'long_run',
+              title: 'Long Run',
+              durationMin: 60,
+              distanceKm: 8,
+              targetHrMin: 120,
+              targetHrMax: 142,
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  const imported = importCustomProgramJson(JSON.stringify(payload), { maxHr, restingHr });
+  const days = imported.weeks[0].days;
+
+  const tue = days.find((d) => d.dayOfWeek === 2)!;
+  assert.equal(tue.hrZone, 2);
+  assert.equal(tue.targetHrMin, 138);
+  assert.equal(tue.targetHrMax, 151);
+
+  const wed = days.find((d) => d.dayOfWeek === 3)!;
+  assert.equal(wed.hrZone, 1);
+  assert.equal(wed.targetHrMin, 125);
+  assert.equal(wed.targetHrMax, 138);
+
+  const fri = days.find((d) => d.dayOfWeek === 5)!;
+  assert.equal(fri.hrZone, 2);
+  assert.equal(fri.targetHrMin, 138);
+  assert.equal(fri.targetHrMax, 151);
+
+  const sat = days.find((d) => d.dayOfWeek === 6)!;
+  assert.equal(sat.hrZone, 3);
+  assert.equal(sat.targetHrMin, 151);
+  assert.equal(sat.targetHrMax, 165);
+
+  const sun = days.find((d) => d.dayOfWeek === 0)!;
+  assert.equal(sun.hrZone, 2);
+  assert.equal(sun.targetHrMin, 138);
+  assert.equal(sun.targetHrMax, 151);
+
+  assert.equal(
+    resolveCustomDayHrZone({ sessionType: 'quality_8020', title: 'Interval Zone 5' }),
+    5,
+  );
+
+  // Verifikasi konversi ke PlanSession & structuredSteps mengikuti Karvonen aktif
+  const sessions = customProgramToPlanSessions(imported, maxHr, restingHr);
+  assert.equal(sessions.length, 5);
+
+  const tueSession = sessions.find((s) => weekdayOf(s.date) === 2)!;
+  assert.equal(tueSession.kind, 'recovery');
+  assert.deepEqual(tueSession.hr, [138, 151]);
+  assert.equal(tueSession.structuredSteps?.[0]?.type, 'step');
+  if (tueSession.structuredSteps?.[0]?.type === 'step') {
+    assert.equal(tueSession.structuredSteps[0].targetType, 'hr_zone');
+    assert.equal(tueSession.structuredSteps[0].hrZone, 2);
+  }
+
+  const wedSession = sessions.find((s) => weekdayOf(s.date) === 3)!;
+  assert.deepEqual(wedSession.hr, [125, 138]);
+  if (wedSession.structuredSteps?.[0]?.type === 'step') {
+    assert.equal(wedSession.structuredSteps[0].targetType, 'hr_zone');
+    assert.equal(wedSession.structuredSteps[0].hrZone, 1);
+  }
+
+  const sunSession = sessions.find((s) => weekdayOf(s.date) === 0)!;
+  assert.equal(sunSession.kind, 'long');
+  assert.deepEqual(sunSession.hr, [138, 151]);
+});
+
+test('importCustomProgramJson: pola Run-Walk pada easy_z2 & long_run tetap berkategori Easy/Long Run dengan target Z2', () => {
+  const maxHr = 191;
+  const restingHr = 59;
+
+  const payload = {
+    id: 'run-walk-import',
+    name: 'Program Run-Walk Z2',
+    level: 'beginner',
+    goalType: 'fitness',
+    totalWeeks: 1,
+    restDays: [1, 4],
+    startDate: '2026-12-07',
+    weeks: [
+      {
+        weekNumber: 1,
+        theme: 'Minggu 1',
+        isDeload: false,
+        days: [
+          { dayOfWeek: 1, sessionType: 'rest', title: 'Rest' },
+          {
+            dayOfWeek: 2,
+            sessionType: 'easy_z2',
+            title: 'Easy Run-Walk 4m/1m',
+            durationMin: 30,
+            distanceKm: 4.0,
+            repeatCount: 6,
+            workSec: 240,
+            recoverSec: 60,
+            targetHrMin: 120,
+            targetHrMax: 142,
+          },
+          { dayOfWeek: 3, sessionType: 'rest', title: 'Rest' },
+          { dayOfWeek: 4, sessionType: 'rest', title: 'Rest' },
+          { dayOfWeek: 5, sessionType: 'rest', title: 'Rest' },
+          { dayOfWeek: 6, sessionType: 'rest', title: 'Rest' },
+          {
+            dayOfWeek: 0,
+            sessionType: 'long_run',
+            title: 'Long Run-Walk Z2',
+            durationMin: 50,
+            distanceKm: 6.5,
+            repeatCount: 10,
+            workSec: 240,
+            recoverSec: 60,
+            targetHrMin: 118,
+            targetHrMax: 140,
+          },
+        ],
+      },
+    ],
+  };
+
+  const imported = importCustomProgramJson(JSON.stringify(payload), { maxHr, restingHr });
+  const schedule = applyCustomProgramToSchedule(DEFAULT_SCHEDULE_STATE, imported, maxHr, restingHr);
+  const sessions = schedule.customSessions ?? [];
+  assert.equal(sessions.length, 2);
+
+  const easyRw = sessions.find((s) => weekdayOf(s.date) === 2)!;
+  assert.equal(easyRw.kind, 'recovery');
+  assert.deepEqual(easyRw.hr, [138, 151]);
+  assert.equal(easyRw.structuredSteps?.length, 1);
+  assert.equal(easyRw.structuredSteps?.[0]?.type, 'repeat');
+  if (easyRw.structuredSteps?.[0]?.type === 'repeat') {
+    assert.equal(easyRw.structuredSteps[0].count, 6);
+    const [runStep, recStep] = easyRw.structuredSteps[0].steps;
+    assert.equal(runStep.kind, 'run');
+    assert.equal(runStep.durationValue, 240);
+    assert.equal(runStep.targetType, 'hr_zone');
+    assert.equal(runStep.hrZone, 2);
+    assert.equal(recStep.kind, 'recover');
+    assert.equal(recStep.durationValue, 60);
+    assert.equal(recStep.targetType, 'hr_zone');
+    assert.equal(recStep.hrZone, 1);
+  }
+
+  const longRw = sessions.find((s) => weekdayOf(s.date) === 0)!;
+  assert.equal(longRw.kind, 'long');
+  assert.deepEqual(longRw.hr, [138, 151]);
+  assert.equal(longRw.structuredSteps?.[0]?.type, 'repeat');
+  if (longRw.structuredSteps?.[0]?.type === 'repeat') {
+    assert.equal(longRw.structuredSteps[0].count, 10);
+    assert.equal(longRw.structuredSteps[0].steps[0].hrZone, 2);
+  }
+});
+
+test('structuredSteps: parsing WU/CD dari notes, fallback dinamis (bukan 3:00 Z1), kalibrasi Z4-Z5 interval pendek, & hitung ulang durasi', () => {
+  const maxHr = 191;
+  const restingHr = 59;
+
+  // 1. Uji parser notes langsung
+  assert.deepEqual(extractWarmupCooldownFromNotes('WU 8m Z2, CD 4m'), {
+    warmupSec: 480,
+    warmupZone: 2,
+    cooldownSec: 240,
+  });
+  assert.deepEqual(extractWarmupCooldownFromNotes('WU 10m Z2; CD 6m'), {
+    warmupSec: 600,
+    warmupZone: 2,
+    cooldownSec: 360,
+  });
+  assert.deepEqual(extractWarmupCooldownFromNotes('Pemanasan 12m Z2, pendinginan 8m'), {
+    warmupSec: 720,
+    warmupZone: 2,
+    cooldownSec: 480,
+  });
+
+  // 2. Uji deteksi borderline Z4–Z5 interval pendek (<= 90 dtk)
+  assert.equal(
+    isBorderlineZ4Z5ShortInterval(
+      {
+        sessionType: 'quality_8020',
+        title: 'Interval 8×60s',
+        workSec: 60,
+        targetHrMin: 168,
+        targetHrMax: 182,
+      },
+      maxHr,
+      restingHr,
+    ),
+    true,
+  );
+  assert.equal(
+    isBorderlineZ4Z5ShortInterval(
+      {
+        sessionType: 'quality_8020',
+        title: 'VO2max 4×4m',
+        workSec: 240,
+        targetHrMin: 168,
+        targetHrMax: 182,
+      },
+      maxHr,
+      restingHr,
+    ),
+    false,
+  );
+
+  const payload = {
+    app: 'LAJU',
+    kind: 'custom_program',
+    version: 1,
+    program: {
+      id: 'uji-wu-cd-interval',
+      name: 'Program Uji Interval Dinamis',
+      level: 'intermediate',
+      goalType: '10k',
+      totalWeeks: 1,
+      restDays: [1, 4],
+      startDate: '2026-12-07',
+      weeks: [
+        {
+          weekNumber: 1,
+          theme: 'Minggu 1',
+          isDeload: false,
+          days: [
+            { dayOfWeek: 1, sessionType: 'rest', title: 'Rest' },
+            // Selasa: Interval pendek <= 90s dengan notes WU 8m Z2 + CD 4m + HR perbatasan Z4-Z5 (168-182)
+            {
+              dayOfWeek: 2,
+              sessionType: 'quality_8020',
+              title: 'Interval 6×60dtk Z5',
+              durationMin: null,
+              distanceKm: null,
+              repeatCount: 6,
+              workSec: 60,
+              recoverSec: 90,
+              targetHrMin: 168,
+              targetHrMax: 182,
+              notes: 'WU 8m Z2, 6x(60s/90s), CD 4m',
+            },
+            // Rabu: Run-Walk tanpa notes (fallback WU 5m Z1-Z2, CD 3-5m Z1)
+            {
+              dayOfWeek: 3,
+              sessionType: 'run_walk',
+              title: 'Easy Run-Walk Z2',
+              durationMin: 28,
+              distanceKm: 3.5,
+              repeatCount: 6,
+              workSec: 90,
+              recoverSec: 90,
+              targetHrMin: 138,
+              targetHrMax: 151,
+            },
+            { dayOfWeek: 4, sessionType: 'rest', title: 'Rest' },
+            // Jumat: Interval Z4 tanpa WU/CD di notes -> fallback WU 8-10m Z2 + CD 5m Z1 (bukan 3:00 Z1!)
+            {
+              dayOfWeek: 5,
+              sessionType: 'quality_8020',
+              title: 'Interval 5×3m Z4',
+              durationMin: 40,
+              distanceKm: 6.0,
+              repeatCount: 5,
+              workSec: 180,
+              recoverSec: 120,
+              targetHrMin: 165,
+              targetHrMax: 178,
+            },
+            // Sabtu: Tempo dengan field eksplisit warmupMin & cooldownMin
+            {
+              dayOfWeek: 6,
+              sessionType: 'tempo',
+              title: 'Cruise Tempo Z3',
+              durationMin: 35,
+              distanceKm: 5.5,
+              repeatCount: 2,
+              workSec: 480,
+              recoverSec: 120,
+              warmupMin: 10,
+              warmupZone: 2,
+              cooldownMin: 6,
+              targetHrMin: 151,
+              targetHrMax: 165,
+            },
+            // Minggu: Long Run-Walk dengan sisa waktu >= 240s -> fallback WU 5m Z1-2 + CD 3-5m Z1
+            {
+              dayOfWeek: 0,
+              sessionType: 'long_run',
+              title: 'Long Run-Walk Z2',
+              durationMin: 45,
+              distanceKm: 6.0,
+              repeatCount: 7,
+              workSec: 240,
+              recoverSec: 60,
+              targetHrMin: 138,
+              targetHrMax: 151,
+            },
+          ],
+        },
+      ],
+    },
+  };
+
+  const imported = importCustomProgramJson(JSON.stringify(payload), { maxHr, restingHr });
+  const sessions = customProgramToPlanSessions(imported, maxHr, restingHr);
+  assert.equal(sessions.length, 5);
+
+  // Selasa: WU 8m Z2 (480s), Repeat 6x(60s custom_hr 168-182 + 90s Z1), CD 4m Z1 (240s) -> total 480 + 900 + 240 = 1620s = 27 mnt
+  const tue = sessions.find((s) => weekdayOf(s.date) === 2)!;
+  assert.deepEqual(tue.hr, [168, 182]);
+  assert.equal(tue.durationMin, 27);
+  assert.ok((tue.distanceKm ?? 0) > 0);
+  assert.equal(tue.structuredSteps?.length, 3);
+  const [tueWu, tueRep, tueCd] = tue.structuredSteps!;
+  assert.equal(tueWu.type, 'step');
+  if (tueWu.type === 'step') {
+    assert.equal(tueWu.kind, 'warmup');
+    assert.equal(tueWu.durationValue, 480);
+    assert.equal(tueWu.hrZone, 2);
+  }
+  assert.equal(tueRep.type, 'repeat');
+  if (tueRep.type === 'repeat') {
+    const [runStep, recStep] = tueRep.steps;
+    assert.equal(runStep.targetType, 'custom_hr');
+    assert.deepEqual(runStep.hrRange, [168, 182]);
+    assert.equal(recStep.kind, 'recover');
+    assert.equal(recStep.targetType, 'custom_hr');
+    assert.deepEqual(recStep.hrRange, [125, 151]);
+    assert.match(recStep.note ?? '', /Jalan aktif Z1–Z2/);
+  }
+  assert.equal(tueCd.type, 'step');
+  if (tueCd.type === 'step') {
+    assert.equal(tueCd.kind, 'cooldown');
+    assert.equal(tueCd.durationValue, 240);
+    assert.equal(tueCd.hrZone, 1);
+  }
+  const tueSum = summarizeWorkout(tue.structuredSteps!, maxHr, restingHr);
+  assert.equal(tueSum.totalSec, 1620);
+  assert.equal(tueSum.durationMin, 27);
+  assert.deepEqual(tueSum.hrRange, [168, 182]);
+
+  // Rabu (Run-Walk): WU 5m (300s) di Z1–Z2, CD 3–5m (180..300s) di Z1 -> 300 + 1080 + 300 = 1680s = 28 mnt
+  const wed = sessions.find((s) => weekdayOf(s.date) === 3)!;
+  assert.equal(wed.structuredSteps?.length, 3);
+  if (wed.structuredSteps?.[0]?.type === 'step' && wed.structuredSteps?.[2]?.type === 'step') {
+    assert.equal(wed.structuredSteps[0].durationValue, 300);
+    assert.ok(wed.structuredSteps[0].hrZone === 1 || wed.structuredSteps[0].hrZone === 2);
+    assert.ok(
+      (wed.structuredSteps[2].durationValue ?? 0) >= 180 &&
+        (wed.structuredSteps[2].durationValue ?? 0) <= 300,
+    );
+    assert.equal(wed.structuredSteps[2].hrZone, 1);
+  }
+  assert.equal(wed.durationMin, 28);
+
+  // Jumat (Interval Z4 tanpa notes): WU 8–10m Z2 (600s), CD 5m Z1 (300s) -> 600 + 1500 + 300 = 2400s = 40 mnt
+  const fri = sessions.find((s) => weekdayOf(s.date) === 5)!;
+  assert.equal(fri.structuredSteps?.length, 3);
+  if (fri.structuredSteps?.[0]?.type === 'step' && fri.structuredSteps?.[2]?.type === 'step') {
+    assert.ok(
+      (fri.structuredSteps[0].durationValue ?? 0) >= 480 &&
+        (fri.structuredSteps[0].durationValue ?? 0) <= 600,
+    );
+    assert.equal(fri.structuredSteps[0].hrZone, 2);
+    assert.equal(fri.structuredSteps[2].durationValue, 300);
+    assert.equal(fri.structuredSteps[2].hrZone, 1);
+  }
+  if (fri.structuredSteps?.[1]?.type === 'repeat') {
+    const friRec = fri.structuredSteps[1].steps[1];
+    assert.equal(friRec.kind, 'recover');
+    assert.equal(friRec.targetType, 'custom_hr');
+    assert.deepEqual(friRec.hrRange, [125, 151]);
+    assert.match(friRec.note ?? '', /Jalan aktif Z1–Z2/);
+  }
+  assert.equal(fri.durationMin, 40);
+
+  // Sabtu (Tempo field eksplisit): WU 10m (600s) Z2 + 2*(480+120) (1200s) + CD 6m (360s) = 2160s = 36 mnt
+  const sat = sessions.find((s) => weekdayOf(s.date) === 6)!;
+  assert.equal(sat.durationMin, 36);
+  if (sat.structuredSteps?.[0]?.type === 'step' && sat.structuredSteps?.[2]?.type === 'step') {
+    assert.equal(sat.structuredSteps[0].durationValue, 600);
+    assert.equal(sat.structuredSteps[0].hrZone, 2);
+    assert.equal(sat.structuredSteps[2].durationValue, 360);
+    assert.equal(sat.structuredSteps[2].hrZone, 1);
+  }
+
+  // Minggu (Long Run-Walk): repeat = 7*(240+60) = 2100s (35m), sisa 10m -> WU 5m (300s) Z2 + CD 5m (300s) Z1 = 45 mnt
+  const sun = sessions.find((s) => weekdayOf(s.date) === 0)!;
+  assert.equal(sun.kind, 'long');
+  assert.equal(sun.durationMin, 45);
+  assert.equal(sun.structuredSteps?.length, 3);
+  if (sun.structuredSteps?.[0]?.type === 'step' && sun.structuredSteps?.[2]?.type === 'step') {
+    assert.equal(sun.structuredSteps[0].durationValue, 300);
+    assert.ok(sun.structuredSteps[0].hrZone === 1 || sun.structuredSteps[0].hrZone === 2);
+    assert.equal(sun.structuredSteps[2].durationValue, 300);
+    assert.equal(sun.structuredSteps[2].hrZone, 1);
+  }
 });

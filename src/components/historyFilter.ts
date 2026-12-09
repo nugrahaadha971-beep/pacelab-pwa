@@ -4,7 +4,13 @@ const DAY = 86_400_000;
 export type DistFilter = 'all' | StandardRaceDistance;
 export type SourceFilter = 'all' | Source;
 export type TypeFilter = 'all' | WorkoutType;
-export interface HistoryFilter { q: string; dist: DistFilter; source: SourceFilter; type?: TypeFilter }
+export interface HistoryFilter {
+  q: string;
+  dist: DistFilter;
+  source: SourceFilter;
+  type?: TypeFilter;
+  excludeTypes?: ReadonlyArray<WorkoutType>;
+}
 type RaceTable = Record<StandardRaceDistance, number>;
 
 /** Kelompokkan jarak ke jarak lomba terdekat bila selisihnya ≤ 10%. */
@@ -20,6 +26,7 @@ export function filterWorkouts(ws: Workout[], f: HistoryFilter, table: RaceTable
     (f.dist === 'all' || distanceBucket(w.distanceKm, table) === f.dist) &&
     (f.source === 'all' || w.source === f.source) &&
     (f.type === undefined || f.type === 'all' || w.workoutType === f.type) &&
+    (!f.excludeTypes || f.excludeTypes.length === 0 || !f.excludeTypes.includes(w.workoutType)) &&
     (q === '' || `${w.note ?? ''} ${w.workoutType}`.toLowerCase().includes(q)));
 }
 

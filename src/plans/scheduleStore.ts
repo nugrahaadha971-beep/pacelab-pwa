@@ -3,7 +3,6 @@ import {
   addCustomSession,
   applyPresetTemplate,
   clampSleepScore,
-  clearAiSchedule,
   clearAllSessions,
   DEFAULT_SCHEDULE_STATE,
   DEFAULT_SLEEP_SCORE,
@@ -16,12 +15,10 @@ import {
   setProgramTitle,
   setSleepScore,
   updateCustomSession,
-  upsertAiSessionForDate,
 } from './schedule.ts';
 import type {
   CustomSessionInput,
   IsoDate,
-  PlanSession,
   PresetTemplateId,
   PresetTemplateOptions,
   ScheduleState,
@@ -70,23 +67,6 @@ export function saveScheduleState(s: ScheduleState): void {
   } catch { /* penyimpanan tidak tersedia: abaikan */ }
 }
 
-export function saveAiScheduleState(current: ScheduleState, aiSessions: PlanSession[], aiSummary?: string): ScheduleState {
-  const next: ScheduleState = {
-    ...clearAiSchedule(current),
-    initialized: true,
-    ...(aiSessions.length > 0 ? { aiSessions } : {}),
-    ...(aiSummary?.trim() ? { aiSummary: aiSummary.trim() } : {}),
-  };
-  saveScheduleState(next);
-  return next;
-}
-
-export function clearAiScheduleState(current: ScheduleState): ScheduleState {
-  const next = clearAiSchedule(current);
-  saveScheduleState(next);
-  return next;
-}
-
 export function getSleepScoreForDate(state: ScheduleState, dateIso: IsoDate): number | null {
   const raw = state.sleepScores?.[dateIso];
   return typeof raw === 'number' && Number.isFinite(raw) ? clampSleepScore(raw) : DEFAULT_SLEEP_SCORE;
@@ -117,16 +97,6 @@ export function acceptAdaptationSuggestionState(current: ScheduleState, suggesti
 
 export function rejectAdaptationSuggestionState(current: ScheduleState, suggestionId: string): ScheduleState {
   const next = rejectAdaptationSuggestion(current, suggestionId);
-  saveScheduleState(next);
-  return next;
-}
-
-export function upsertAiSessionForDateState(
-  current: ScheduleState,
-  session: PlanSession,
-  aiSummary?: string,
-): ScheduleState {
-  const next = upsertAiSessionForDate(current, session, aiSummary);
   saveScheduleState(next);
   return next;
 }

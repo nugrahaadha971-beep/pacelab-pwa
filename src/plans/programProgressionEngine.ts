@@ -109,8 +109,9 @@ export function matchWorkoutsToSchedule(
     .filter((s) => s.kind !== 'race')
     .sort((a, b) => dayNum(a.date) - dayNum(b.date));
 
+  const runWorkouts = workouts.filter((w) => w.workoutType !== 'walk');
   const byDate = new Map<IsoDate, Workout[]>();
-  for (const w of workouts) {
+  for (const w of runWorkouts) {
     const iso = isoFromLocal(w.date);
     const list = byDate.get(iso) ?? [];
     list.push(w);
@@ -161,7 +162,7 @@ export function matchWorkoutsToSchedule(
   if (poolWorkouts.length === 0 && nonRace.length > 0) {
     const minDn = dayNum(nonRace[0].date);
     const maxDn = dayNum(nonRace[nonRace.length - 1].date);
-    poolWorkouts = workouts.filter((w) => {
+    poolWorkouts = runWorkouts.filter((w) => {
       const dn = dayNum(isoFromLocal(w.date));
       return dn >= minDn && dn <= maxDn;
     });

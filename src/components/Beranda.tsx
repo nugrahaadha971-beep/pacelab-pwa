@@ -10,7 +10,9 @@ import { formatDateId, isoFromRaceTs, remaining } from '../plans/schedule';
 import { calcAllShoesMileage, loadShoes } from '../plans/shoeStore';
 import { fmtHms, todayStr } from './format';
 import { nextSession } from './nextSession';
+import RacePredictorCard from './RacePredictorCard';
 import { KIND_LABEL } from './sessionMeta';
+import SessionNotesCard from './SessionNotesCard';
 import { Button, ScreenHeader } from './ui';
 
 interface BerandaProps {
@@ -37,7 +39,7 @@ export default function Beranda({ profile, workouts, onNavigate, onOpenStatistik
   const raceIso = profile.targetRaceDate > 0 ? isoFromRaceTs(profile.targetRaceDate) : null;
   const raceRemaining = raceIso ? remaining(raceIso, todayStr()) : null;
 
-  const last7Runs = workouts.filter((w) => w.date <= now && now - w.date <= 7 * DAY_MS);
+  const last7Runs = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= 7 * DAY_MS);
   const km7 = last7Runs.reduce((sum, w) => sum + w.distanceKm, 0);
 
   const warningShoes = calcAllShoesMileage(workouts, loadShoes()).filter(
@@ -244,12 +246,17 @@ export default function Beranda({ profile, workouts, onNavigate, onOpenStatistik
                 </dd>
               </div>
             </dl>
+
+            <SessionNotesCard
+              notes={s.note ?? (s as { notes?: string }).notes}
+              className="relative mt-3"
+            />
           </>
         ) : (
           <div className="relative mt-3 rounded-2xl border border-dashed border-white/10 bg-[#18181D]/60 p-4">
             <p className="text-sm font-semibold text-zinc-100">Belum ada jadwal latihan aktif</p>
             <p className="mt-1 text-xs text-zinc-400">
-              Susun jadwal mandiri atau gunakan Susun AI di tab Jadwal.
+              Susun jadwal mandiri atau pilih preset 80:20 di tab Jadwal.
             </p>
           </div>
         )}
@@ -260,6 +267,9 @@ export default function Beranda({ profile, workouts, onNavigate, onOpenStatistik
           </Button>
         </div>
       </section>
+
+      {/* Prediksi Waktu Lomba Lokal */}
+      <RacePredictorCard profile={profile} workouts={workouts} />
 
       {/* 3. Panduan Singkat */}
       <section aria-label="Panduan singkat latihan" className="sport-card p-5">

@@ -10,6 +10,7 @@ import {
   normalizePaceRangeDraft,
   normalizeTimeDurationSec,
 } from './workoutBuilderUtils.ts';
+import { parseStructuredSessionNotes } from './sessionNotesParser.ts';
 
 describe('workoutBuilderUtils numeric draft normalization', () => {
   it('clampCustomHrBpm memvalidasi batas 40–230 bpm dan fallback saat input kosong', () => {
@@ -89,5 +90,55 @@ describe('workoutBuilderUtils numeric draft normalization', () => {
       assert.equal(finalized[1].steps[0].durationValue, 800);
       assert.deepEqual(finalized[1].steps[0].paceRange, [245, 260]);
     }
+  });
+});
+
+describe('parseStructuredSessionNotes', () => {
+  it('memisahkan label panduan terstruktur tanpa memecah rasio 3:3, 2:2, 80:20, atau pace 5:30/km', () => {
+    const raw =
+      'Eksekusi: Lari 80:20 di pace 5:30/km. Teknik Napas: Pola 3:3 saat easy dan 2:2 saat push. Kadens & Postur: Bahu rileks, 174 spm. Latihan Berdiri: 2x12 calf raise. Strategi Pacing 5K: Negatif split. Hidrasi: Minum 200ml.';
+    const parsed = parseStructuredSessionNotes(raw);
+
+    assert.equal(parsed.isLong, true);
+    assert.equal(parsed.items.length, 6);
+    assert.deepEqual(parsed.items[0], {
+      label: 'Eksekusi:',
+      body: 'Lari 80:20 di pace 5:30/km.',
+      tone: 'lime',
+    });
+    assert.deepEqual(parsed.items[1], {
+      label: 'Teknik Napas:',
+      body: 'Pola 3:3 saat easy dan 2:2 saat push.',
+      tone: 'lime',
+    });
+    assert.deepEqual(parsed.items[2], {
+      label: 'Kadens & Postur:',
+      body: 'Bahu rileks, 174 spm.',
+      tone: 'sky',
+    });
+    assert.deepEqual(parsed.items[3], {
+      label: 'Latihan Berdiri:',
+      body: '2x12 calf raise.',
+      tone: 'lime',
+    });
+    assert.deepEqual(parsed.items[4], {
+      label: 'Strategi Pacing 5K:',
+      body: 'Negatif split.',
+      tone: 'lime',
+    });
+    assert.deepEqual(parsed.items[5], {
+      label: 'Hidrasi:',
+      body: 'Minum 200ml.',
+      tone: 'sky',
+    });
+  });
+
+  it('menghitung isLong false untuk catatan pendek <= 3 baris dan mengosongkan catatan kosong', () => {
+    const empty = parseStructuredSessionNotes('   ');
+    assert.deepEqual(empty, { items: [], isLong: false });
+
+    const short = parseStructuredSessionNotes('Teknik Napas: Pola 3:3 rileks.\nKadens: Langkah ringan.');
+    assert.equal(short.items.length, 2);
+    assert.equal(short.isLong, false);
   });
 });
