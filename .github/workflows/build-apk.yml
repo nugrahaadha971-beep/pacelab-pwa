@@ -36,12 +36,22 @@ jobs:
       - name: Build web app
         run: npm run build
 
-      - name: Sync Capacitor Android
+      - name: Add Capacitor Android platform
         run: |
           if [ ! -d "android" ]; then
             npx cap add android
           fi
-          npx cap sync android
+
+      - name: Generate Android icons and splash with @capacitor/assets
+        env:
+          npm_config_yes: 'true'
+        run: |
+          mkdir -p assets
+          cp public/icon.png assets/icon.png
+          npx @capacitor/assets generate --android --iconBackgroundColor '#111315' --splashBackgroundColor '#111315'
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
 
       - name: Build Debug APK
         working-directory: android

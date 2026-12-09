@@ -18,7 +18,7 @@
       content="Analitik performa lari offline-first dan perencana latihan adaptif berbasis detak jantung."
     />
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
-    <link rel="icon" type="image/svg+xml" href="%BASE_URL%icon.svg" />
+    <link rel="icon" type="image/png" sizes="512x512" href="%BASE_URL%pwa-512x512.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="%BASE_URL%pwa-192x192.png" />
     <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
     <title>LAJU</title>
@@ -35,31 +35,22 @@
       }
     </style>
   </head>
-  <body style="margin:0;background:#111312">
+  <body style="margin:0;background:#111315">
     <div
       id="initial-splash"
-      style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#111312;background-image:linear-gradient(to right,rgba(255,255,255,0.025) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,0.025) 1px,transparent 1px);background-size:32px 32px;transition:opacity 300ms ease;opacity:1;padding:24px"
+      style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#111315;background-image:linear-gradient(to right,rgba(255,255,255,0.025) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,0.025) 1px,transparent 1px);background-size:32px 32px;transition:opacity 300ms ease;opacity:1;padding:24px"
     >
       <div style="position:relative;display:flex;align-items:center;justify-content:center;width:120px;height:120px">
         <div
-          style="position:absolute;inset:0;border-radius:9999px;background:#171A18;border:1.5px solid rgba(198,255,0,0.45);box-shadow:0 0 32px rgba(198,255,0,0.16);animation:laju-radar 2s ease-in-out infinite"
+          style="position:absolute;inset:0;border-radius:9999px;background:#171A18;border:1.5px solid rgba(163,230,53,0.45);box-shadow:0 0 32px rgba(163,230,53,0.16);animation:laju-radar 2s ease-in-out infinite"
         ></div>
-        <svg width="76" height="76" viewBox="0 0 512 512" fill="none" style="position:relative;z-index:1">
-          <rect width="512" height="512" rx="112" fill="#111312" />
-          <path d="M108 164 L198 158 L194 170 Z" fill="#FFFFFF" />
-          <path d="M46 212 L185 204 L180 218 Z" fill="#C6FF00" />
-          <path d="M84 260 L172 252 L166 266 Z" fill="#C6FF00" />
-          <path d="M110 304 L159 296 L154 310 Z" fill="#C6FF00" />
-          <path d="M96 346 L146 339 L142 351 Z" fill="#FFFFFF" />
-          <path d="M214 124 L240 216 L212 344 L360 344 L302 404 L132 404 L204 146 Z" fill="#C6FF00" />
-          <path d="M216 124 H288 L240 216 Z" fill="#FFFFFF" />
-          <path d="M368 346 V404 H312 Z" fill="#FFFFFF" />
-          <ellipse cx="412" cy="166" rx="19" ry="17.5" fill="#C6FF00" />
-          <path d="M401 149 L362 147 L395 160 Z" fill="#C6FF00" />
-          <path d="M268 208 C302 162 360 152 396 182 C412 195 423 211 433 218 C445 211 456 195 464 181 C464 214 444 240 420 240 C406 240 394 227 386 214 C377 233 367 250 355 262 C387 258 408 266 402 284 C394 304 354 324 310 340 C335 316 364 293 370 281 C358 278 341 278 329 281 C304 311 273 343 236 369 C262 327 297 284 318 252 C330 234 341 217 350 199 C331 190 302 193 268 208 Z" fill="#C6FF00" />
-          <path d="M326 200 L282 204 L318 211 Z" fill="#C6FF00" />
-          <path d="M318 220 L288 224 L313 230 Z" fill="#C6FF00" />
-        </svg>
+        <img
+          src="%BASE_URL%pwa-192x192.png"
+          alt="LAJU"
+          width="84"
+          height="84"
+          style="position:relative;z-index:1;border-radius:22px;object-fit:cover"
+        />
       </div>
       <div style="margin-top:20px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;font-weight:900;font-style:italic;font-size:28px;letter-spacing:-0.02em;color:#C6FF00">
         LAJU
