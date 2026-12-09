@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <rect width="512" height="512" fill="#111315"/>
+
+  <!-- Subtle outer frame accent -->
+  <rect x="14" y="14" width="484" height="484" rx="96" stroke="#A3E635" stroke-opacity="0.22" stroke-width="4"/>
+
+  <!-- Speed lines (left of L) -->
+  <path d="M148 130 L214 126 L211 134 Z" fill="#FFFFFF"/>
+  <path d="M96 162 L205 156 L201 166 Z" fill="#A3E635"/>
+  <path d="M126 194 L195 188 L191 198 Z" fill="#A3E635"/>
+  <path d="M148 224 L185 218 L181 228 Z" fill="#A3E635"/>
+  <path d="M136 252 L175 247 L172 255 Z" fill="#FFFFFF"/>
+
+  <!-- Forward-leaning geometric L -->
+  <path d="M225 104 L245 166 L225 252 L326 252 L285 294 L166 294 L218 118 Z" fill="#A3E635"/>
+
+  <!-- Sharp white triangle accents -->
+  <path d="M227 104 H277 L245 166 Z" fill="#FFFFFF"/>
+  <path d="M332 254 V294 H293 Z" fill="#FFFFFF"/>
+
+  <!-- Abstract forward-sprinting runner silhouette -->
+  <ellipse cx="362" cy="133" rx="13.5" ry="12.5" fill="#A3E635"/>
+  <path d="M354 121 L326 120 L350 129 Z" fill="#A3E635"/>
+  <path d="M262 162 C286 130 326 123 351 144 C362 153 370 164 377 169 C385 164 393 153 398 143 C398 166 384 184 368 184 C358 184 350 175 344 166 C338 179 331 191 323 199 C345 196 360 202 356 214 C350 228 322 242 292 253 C309 236 329 220 333 212 C325 210 313 210 305 212 C288 233 266 255 240 273 C258 244 282 214 297 192 C305 180 313 168 319 156 C306 150 286 152 262 162 Z" fill="#A3E635"/>
+  <path d="M302 156 L272 159 L297 164 Z" fill="#A3E635"/>
+  <path d="M297 170 L276 173 L293 177 Z" fill="#A3E635"/>
+
+  <!-- Bold slanted LAJU wordmark -->
+  <g transform="translate(256, 370) skewX(-14) translate(-256, -370)" fill="#A3E635">
+    <!-- L -->
+    <path d="M114 334 H137 V388 H165 V407 H114 Z"/>
+    <!-- A -->
+    <path fill-rule="evenodd" d="M198 334 H222 L245 407 H220 L216 392 H195 L191 407 H168 Z M208 354 L200 377 H215 Z"/>
+    <!-- J -->
+    <path d="M286 334 H309 V380 C309 399 296 409 275 409 C261 409 250 403 245 393 L263 382 C266 388 270 391 276 391 C283 391 286 386 286 378 Z"/>
+    <!-- U -->
+    <path d="M324 334 H347 V378 C347 387 352 391 359 391 C366 391 371 387 371 378 V334 H394 V379 C394 399 380 409 359 409 C338 409 324 399 324 379 Z"/>
+  </g>
+</svg>

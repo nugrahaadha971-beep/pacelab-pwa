@@ -1,5 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Capacitor } from '@capacitor/core';
 import { registerSW } from 'virtual:pwa-register';
 import '@fontsource/dm-sans/400.css';
 import '@fontsource/dm-sans/500.css';
@@ -20,21 +21,23 @@ void navigator.storage?.persist?.().catch(() => undefined);
 
 let stopSwWatch: (() => void) | null = null;
 
-const updateSW = registerSW({
-  onNeedRefresh() {
-    notifySwUpdate(() => {
-      void updateSW(true);
-    });
-  },
-  onRegisteredSW(_swUrl, registration) {
-    stopSwWatch?.();
-    stopSwWatch = watchServiceWorkerRegistration(registration, () => {
+if (!Capacitor.isNativePlatform()) {
+  const updateSW = registerSW({
+    onNeedRefresh() {
       notifySwUpdate(() => {
         void updateSW(true);
       });
-    });
-  },
-});
+    },
+    onRegisteredSW(_swUrl, registration) {
+      stopSwWatch?.();
+      stopSwWatch = watchServiceWorkerRegistration(registration, () => {
+        notifySwUpdate(() => {
+          void updateSW(true);
+        });
+      });
+    },
+  });
+}
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

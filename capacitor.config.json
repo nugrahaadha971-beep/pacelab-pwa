@@ -1,0 +1,6 @@
+{
+  "appId": "com.laju.running",
+  "appName": "LAJU",
+  "webDir": "dist",
+  "bundledWebRuntime": false
+}

@@ -12,6 +12,9 @@
     "test": "node --experimental-strip-types --test src/analytics/analytics.test.ts src/analytics/workload.test.ts src/analytics/predictor.test.ts src/analytics/achievements.test.ts src/analytics/coach.test.ts src/analytics/raceDayAnalyzer.test.ts src/analytics/activityInsights.test.ts src/plans/pace.test.ts src/parsers/fitParser.test.ts src/parsers/gpxParser.test.ts src/parsers/detectActivityCategory.test.ts src/parsers/core/activityParsers.test.ts src/components/historyFilter.test.ts src/components/workoutBuilderUtils.test.ts src/db/validate.test.ts src/db/database.test.ts src/plans/schedule.test.ts src/plans/scheduleStore.test.ts src/plans/adaptiveEngine.test.ts src/plans/planSelector.test.ts src/plans/beginner8020Template.test.ts src/plans/customProgramStore.test.ts src/plans/programProgressionEngine.test.ts src/analytics/progressSummary.test.ts src/plans/maf.test.ts src/components/nextSession.test.ts src/analytics/sessionAnalysis.test.ts src/plans/shoeStore.test.ts src/components/hrZoneDistribution.test.ts src/plans/hrZones.test.ts src/components/weekDays.test.ts src/db/localKeys.test.ts"
   },
   "dependencies": {
+    "@capacitor/android": "^6.2.4",
+    "@capacitor/cli": "^6.2.4",
+    "@capacitor/core": "^6.2.4",
     "@fontsource/dm-sans": "^5.3.0",
     "@fontsource/inter": "^5.0.0",
     "@fontsource/jetbrains-mono": "^5.3.0",

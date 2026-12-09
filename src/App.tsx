@@ -11,6 +11,7 @@ import Statistik, { type StatistikSubTab } from './components/Statistik';
 import Profil from './components/Profil';
 import CatatSheet from './components/CatatSheet';
 import BrandLogo from './components/BrandLogo';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { fmtHms } from './components/format';
 import { clearSwUpdate, subscribeSwUpdate } from './swUpdate';
 
@@ -201,26 +202,30 @@ export default function App() {
           >
             <BrandLogo size={30} showText />
           </button>
-          <button
-            type="button"
-            onClick={() => setTab('profil')}
-            aria-label="Profil"
-            aria-current={tab === 'profil' ? 'page' : undefined}
-            className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
-              tab === 'profil'
-                ? 'border-[#C6FF00]/45 bg-[#C6FF00]/15 text-[#C6FF00]'
-                : 'border-white/10 bg-[#171A18] text-zinc-300 hover:border-white/20 hover:text-white'
-            }`}
-          >
-            <User size={18} aria-hidden />
-          </button>
+          <div className="flex items-center gap-2">
+            <PWAInstallButton compact />
+            <button
+              type="button"
+              onClick={() => setTab('profil')}
+              aria-label="Profil"
+              aria-current={tab === 'profil' ? 'page' : undefined}
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
+                tab === 'profil'
+                  ? 'border-[#C6FF00]/45 bg-[#C6FF00]/15 text-[#C6FF00]'
+                  : 'border-white/10 bg-[#171A18] text-zinc-300 hover:border-white/20 hover:text-white'
+              }`}
+            >
+              <User size={18} aria-hidden />
+            </button>
+          </div>
         </div>
       </header>
 
       {/* Main Content Canvas */}
       <div className="flex flex-1 min-h-0 flex-col md:pl-60 lg:pl-64">
-        {/* Desktop Top Utility Bar (>= 768px) — Ikon Profil Pojok Kanan Atas */}
-        <header className="sticky top-0 z-20 hidden h-14 items-center justify-end border-b border-white/10 bg-[#111312]/90 px-6 backdrop-blur-md md:flex lg:px-8">
+        {/* Desktop Top Utility Bar (>= 768px) — Install PWA + Ikon Profil Pojok Kanan Atas */}
+        <header className="sticky top-0 z-20 hidden h-14 items-center justify-end gap-2.5 border-b border-white/10 bg-[#111312]/90 px-6 backdrop-blur-md md:flex lg:px-8">
+          <PWAInstallButton />
           <button
             type="button"
             onClick={() => setTab('profil')}

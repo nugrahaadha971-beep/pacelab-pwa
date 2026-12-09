@@ -47,11 +47,22 @@ export default defineConfig({
     },
     VitePWA({
       registerType: 'prompt',
-      manifest: false, // memakai public/manifest.json
+      includeAssets: [
+        'icon.svg',
+        'apple-touch-icon.png',
+        'pwa-192x192.png',
+        'pwa-512x512.png',
+        'pwa-maskable-512x512.png',
+      ],
+      manifest: false, // memakai public/manifest.webmanifest
       workbox: {
-        globPatterns: ['**/*.{js,css,html,png,svg,json,woff2}'],
+        globPatterns: ['**/*.{js,css,html,png,svg,json,webmanifest,woff2}'],
         cleanupOutdatedCaches: true,
         maximumFileSizeToCacheInBytes: 4 * 1024 * 1024,
+      },
+      devOptions: {
+        enabled: true,
+        type: 'module',
       },
     }),
   ],

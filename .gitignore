@@ -3,4 +3,7 @@ dist
 *.local
 .DS_Store
 .aistudio/
-
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
