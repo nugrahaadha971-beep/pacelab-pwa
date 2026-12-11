@@ -42,6 +42,8 @@ function createMemoryStorage(): Storage {
 const origLocalStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
 const origWorkouts = db.workouts;
 const origUserProfile = db.userProfile;
+const origCustomPrograms = db.customPrograms;
+const origAchievements = db.achievements;
 const origTransaction = db.transaction;
 
 let workoutsRows: Workout[] = [];
@@ -127,6 +129,8 @@ beforeEach(() => {
 afterEach(() => {
   (db as unknown as Record<string, unknown>).workouts = origWorkouts;
   (db as unknown as Record<string, unknown>).userProfile = origUserProfile;
+  (db as unknown as Record<string, unknown>).customPrograms = origCustomPrograms;
+  (db as unknown as Record<string, unknown>).achievements = origAchievements;
   (db as unknown as Record<string, unknown>).transaction = origTransaction;
 
   if (origLocalStorageDescriptor) {
@@ -515,4 +519,231 @@ test('editWorkout: sesi impor pace 25:00/km boleh edit RPE & catatan, tolak edit
     /Pace tidak masuk akal/,
   );
 });
+
+test('importBackup mode replace: kegagalan db.customPrograms.clear() melempar error dan mengembalikan semua data lama', async () => {
+  const ts = Date.UTC(2026, 10, 10, 6, 0);
+  workoutsRows.push({
+    id: 1,
+    date: ts,
+    source: 'manual',
+    workoutType: 'easy',
+    distanceKm: 5,
+    durationSec: 1800,
+    avgPaceSecPerKm: 360,
+    avgHr: 140,
+    maxHr: 155,
+    avgCadence: null,
+    elevationGain: null,
+    rpe: 4,
+    laps: [],
+    note: 'Sesi lama harus aman',
+  });
+  profileRows.push({ ...BASE_PROFILE, maxHr: 188 });
+
+  const oldProg = importCustomProgramJson(
+    JSON.stringify({
+      id: 'prog-lama',
+      name: 'Program Lama',
+      level: 'beginner',
+      goalType: 'fitness',
+      totalWeeks: 1,
+      restDays: [1, 4],
+      startDate: '2026-12-07',
+      weeks: [{ weekNumber: 1, theme: 'M1', isDeload: false, days: [{ dayOfWeek: 1, sessionType: 'rest', title: 'Rest' }] }],
+    }),
+  );
+  await saveCustomProgram(oldProg);
+  localStorage.setItem('laju_plan_mode_v1', 'progressive5k');
+  saveScheduleState({
+    days: [2, 4, 6],
+    shift: 0,
+    overrides: {},
+    done: {},
+    programTitle: 'Jadwal Lama',
+  });
+
+  let programRows = [oldProg];
+  let achievementRows = [
+    {
+      id: 'single_distance',
+      level: 1,
+      unlockedAt: ts,
+      levelUnlockedAt: { 1: ts },
+      notifiedLevel: 1,
+    },
+  ];
+  localStorage.setItem('laju_achievements_v1', JSON.stringify(achievementRows));
+
+  (db as unknown as Record<string, unknown>).achievements = {
+    toArray: async () => [...achievementRows],
+    clear: async () => {
+      achievementRows = [];
+    },
+    bulkPut: async (items: typeof achievementRows) => {
+      achievementRows = [...items];
+    },
+  };
+  (db as unknown as Record<string, unknown>).customPrograms = {
+    toArray: async () => [...programRows],
+    clear: async () => {
+      throw new Error('IndexedDB customPrograms.clear gagal');
+    },
+    bulkPut: async (items: typeof programRows) => {
+      programRows = [...items];
+    },
+  };
+
+  const incomingPayload = JSON.stringify({
+    app: 'LAJU',
+    version: 3,
+    workouts: [
+      {
+        date: ts + 86_400_000,
+        source: 'manual',
+        workoutType: 'tempo',
+        distanceKm: 10,
+        durationSec: 3000,
+        avgPaceSecPerKm: 300,
+        laps: [],
+      },
+    ],
+    userProfile: [{ ...BASE_PROFILE, maxHr: 199 }],
+    schedule: { days: [1, 3, 5], shift: 0, overrides: {}, done: {}, programTitle: 'Jadwal Baru' },
+    prefs: { laju_plan_mode_v1: 'nike5k' },
+    achievements: [],
+    customPrograms: [
+      {
+        id: 'prog-baru',
+        name: 'Program Baru',
+        level: 'intermediate',
+        goalType: '10k',
+        totalWeeks: 1,
+        restDays: [1, 4],
+        startDate: '2026-12-14',
+        weeks: [{ weekNumber: 1, theme: 'M1', isDeload: false, days: [{ dayOfWeek: 1, sessionType: 'rest', title: 'Rest' }] }],
+      },
+    ],
+  });
+
+  await assert.rejects(importBackup(incomingPayload, 'replace'), /customPrograms\.clear gagal/);
+
+  // Seluruh data lama di IndexedDB dan localStorage tetap utuh
+  assert.equal(workoutsRows.length, 1);
+  assert.equal(workoutsRows[0].note, 'Sesi lama harus aman');
+  assert.equal(profileRows[0].maxHr, 188);
+  assert.equal(achievementRows.length, 1);
+  assert.equal(programRows.length, 1);
+  assert.equal(programRows[0].id, oldProg.id);
+  assert.equal(localStorage.getItem('laju_plan_mode_v1'), 'progressive5k');
+  assert.equal(loadScheduleState().programTitle, 'Jadwal Lama');
+  assert.equal((await loadCustomPrograms())[0].id, oldProg.id);
+});
+
+test('importBackup mode replace: kegagalan penulisan localStorage di tengah restore memicu rollback penuh', async () => {
+  const ts = Date.UTC(2026, 10, 10, 6, 0);
+  workoutsRows.push({
+    id: 1,
+    date: ts,
+    source: 'manual',
+    workoutType: 'easy',
+    distanceKm: 6,
+    durationSec: 2100,
+    avgPaceSecPerKm: 350,
+    avgHr: 145,
+    maxHr: 160,
+    avgCadence: null,
+    elevationGain: null,
+    rpe: 4,
+    laps: [],
+    note: 'Sesi sebelum rollback',
+  });
+  profileRows.push({ ...BASE_PROFILE, maxHr: 186 });
+
+  const oldProg = importCustomProgramJson(
+    JSON.stringify({
+      id: 'prog-awal',
+      name: 'Program Awal',
+      level: 'beginner',
+      goalType: '5k',
+      totalWeeks: 1,
+      restDays: [1, 4],
+      startDate: '2026-12-07',
+      weeks: [{ weekNumber: 1, theme: 'M1', isDeload: false, days: [{ dayOfWeek: 1, sessionType: 'rest', title: 'Rest' }] }],
+    }),
+  );
+  await saveCustomProgram(oldProg);
+  localStorage.setItem('laju_plan_mode_v1', 'progressive5k');
+  saveScheduleState({
+    days: [2, 4, 6],
+    shift: 0,
+    overrides: {},
+    done: {},
+    programTitle: 'Jadwal Awal',
+  });
+
+  let programRows = [oldProg];
+  (db as unknown as Record<string, unknown>).customPrograms = {
+    toArray: async () => [...programRows],
+    clear: async () => {
+      programRows = [];
+    },
+    bulkPut: async (items: typeof programRows) => {
+      programRows = [...items];
+    },
+  };
+
+  // Simulasikan QuotaExceededError tepat saat menulis kunci custom programs di localStorage
+  const origSetItem = localStorage.setItem.bind(localStorage);
+  let failOnce = true;
+  localStorage.setItem = (key: string, value: string) => {
+    if (failOnce && key === 'laju_custom_programs_v1') {
+      failOnce = false;
+      throw new Error('QuotaExceededError: Penyimpanan penuh');
+    }
+    return origSetItem(key, value);
+  };
+
+  const incomingPayload = JSON.stringify({
+    app: 'LAJU',
+    version: 3,
+    workouts: [
+      {
+        date: ts + 86_400_000,
+        source: 'manual',
+        workoutType: 'tempo',
+        distanceKm: 12,
+        durationSec: 3600,
+        avgPaceSecPerKm: 300,
+        laps: [],
+      },
+    ],
+    userProfile: [{ ...BASE_PROFILE, maxHr: 201 }],
+    schedule: { days: [1, 3, 5], shift: 0, overrides: {}, done: {}, programTitle: 'Jadwal Pengganti' },
+    prefs: { laju_plan_mode_v1: 'nike5k' },
+    customPrograms: [
+      {
+        id: 'prog-gagal',
+        name: 'Program Gagal',
+        level: 'advanced',
+        goalType: '21k',
+        totalWeeks: 1,
+        restDays: [1, 4],
+        startDate: '2026-12-14',
+        weeks: [{ weekNumber: 1, theme: 'M1', isDeload: false, days: [{ dayOfWeek: 1, sessionType: 'rest', title: 'Rest' }] }],
+      },
+    ],
+  });
+
+  await assert.rejects(importBackup(incomingPayload, 'replace'), /QuotaExceededError/);
+
+  assert.equal(workoutsRows.length, 1);
+  assert.equal(workoutsRows[0].note, 'Sesi sebelum rollback');
+  assert.equal(profileRows[0].maxHr, 186);
+  assert.equal(programRows.length, 1);
+  assert.equal(programRows[0].id, oldProg.id);
+  assert.equal(localStorage.getItem('laju_plan_mode_v1'), 'progressive5k');
+  assert.equal(loadScheduleState().programTitle, 'Jadwal Awal');
+  assert.equal((await loadCustomPrograms())[0].id, oldProg.id);
+});
+
 

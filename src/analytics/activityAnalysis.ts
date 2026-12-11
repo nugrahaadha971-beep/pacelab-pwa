@@ -7,6 +7,14 @@ export interface ActivityAnalysis {
   runPaceSecPerKm: number | null;
   splitRatio?: number;
   hrZonePct?: [number, number, number, number, number];
+  maxCadence?: number | null;
+  avgStepLengthM?: number | null;
+  runAvgCadence?: number | null;
+  runAvgStepLengthM?: number | null;
+  runAvgHr?: number | null;
+  runEfficiencyFactor?: number | null;
+  walkPaceSecPerKm?: number | null;
+  walkAvgHr?: number | null;
 }
 
 function computeHrZonePct(
@@ -27,8 +35,8 @@ function computeHrZonePct(
 }
 
 /**
- * Menghitung metrik lari/jalan, distribusi zona HR (60/70/80/90% HR maks), dan split strategi
- * berbasis jarak dari deret `ActivityPoint`.
+ * Menghitung metrik lari/jalan aktif (kadens, panjang langkah, HR, EF lari),
+ * distribusi zona HR (60/70/80/90% HR maks), dan split strategi berbasis jarak dari deret `ActivityPoint`.
  */
 export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, profileMaxHr?: number): ActivityAnalysis {
   const pts = activity.points;
@@ -44,6 +52,7 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
   let runSec = 0;
   let walkSec = 0;
   let runDistM = 0;
+  let walkDistM = 0;
   let walkCount = 0;
   let hasRun = false;
   let inWalkStreak = false;
@@ -52,6 +61,18 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
   let totalDistM = 0;
   let hrMax: number | null = activity.maxHr;
   let hasHr = false;
+
+  let runCadWeightSum = 0;
+  let runCadWeightSec = 0;
+  let runStepWeightSum = 0;
+  let runStepWeightSec = 0;
+  let runHrWeightSum = 0;
+  let runHrWeightSec = 0;
+  let walkHrWeightSum = 0;
+  let walkHrWeightSec = 0;
+  let allStepWeightSum = 0;
+  let allStepWeightSec = 0;
+  let maxCadence: number | null = null;
 
   interface Segment {
     d: number;
@@ -82,11 +103,25 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
     const d = b.distM != null && a.distM != null ? Math.max(0, b.distM - a.distM) : 0;
     const speed = b.speedMs ?? (dt > 0 ? d / dt : 0);
     const isMoving = dt > 0 && speed >= 0.5;
+    const cad = b.cadSpm ?? a.cadSpm;
+    const hr = b.hr ?? a.hr;
+    const rawStep =
+      b.stepLengthM ??
+      (speed > 0.3 && cad != null && cad > 30 ? speed / (cad / 60) : null);
+    const stepM = rawStep != null && rawStep >= 0.3 && rawStep <= 2.8 ? rawStep : null;
 
     totalDistM += d;
     if (isMoving) {
       movingSec += dt;
-      const isRun = speed >= 1.8 || (b.cadSpm != null && b.cadSpm >= 145);
+      if (cad != null && cad > 0) {
+        maxCadence = Math.max(maxCadence ?? 0, cad);
+      }
+      if (stepM != null) {
+        allStepWeightSum += stepM * dt;
+        allStepWeightSec += dt;
+      }
+
+      const isRun = speed >= 1.8 || (b.cadSpm != null && b.cadSpm >= 135);
       if (isRun) {
         if (inWalkStreak && hasRun && walkStreakSec >= 10) {
           walkCount++;
@@ -96,8 +131,25 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
         hasRun = true;
         runSec += dt;
         runDistM += d;
+        if (cad != null && cad > 0) {
+          runCadWeightSum += cad * dt;
+          runCadWeightSec += dt;
+        }
+        if (stepM != null) {
+          runStepWeightSum += stepM * dt;
+          runStepWeightSec += dt;
+        }
+        if (hr != null && hr > 0) {
+          runHrWeightSum += hr * dt;
+          runHrWeightSec += dt;
+        }
       } else {
         walkSec += dt;
+        walkDistM += d;
+        if (hr != null && hr > 0) {
+          walkHrWeightSum += hr * dt;
+          walkHrWeightSec += dt;
+        }
         if (hasRun) {
           inWalkStreak = true;
           walkStreakSec += dt;
@@ -105,7 +157,7 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
       }
     }
 
-    segments.push({ d, dt, moving: isMoving, hr: b.hr ?? a.hr });
+    segments.push({ d, dt, moving: isMoving, hr });
   }
 
   if (inWalkStreak && hasRun && walkStreakSec >= 10) {
@@ -177,6 +229,24 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
   }
 
   const runPaceSecPerKm = runDistM > 0 ? runSec / (runDistM / 1000) : null;
+  const runAvgCadence = runCadWeightSec > 0 ? Math.round(runCadWeightSum / runCadWeightSec) : null;
+  const runAvgStepLengthM =
+    runStepWeightSec > 0
+      ? Math.round((runStepWeightSum / runStepWeightSec) * 100) / 100
+      : runPaceSecPerKm != null && runAvgCadence != null && runAvgCadence > 0
+        ? Math.round(((1000 / runPaceSecPerKm) / (runAvgCadence / 60)) * 100) / 100
+        : null;
+  const runAvgHr = runHrWeightSec > 0 ? Math.round(runHrWeightSum / runHrWeightSec) : null;
+  const runSpeedMetersPerMin = runSec > 0 && runDistM > 0 ? runDistM / (runSec / 60) : null;
+  const runEfficiencyFactor =
+    runSpeedMetersPerMin != null && runAvgHr != null && runAvgHr > 0
+      ? Math.round((runSpeedMetersPerMin / runAvgHr) * 1000) / 1000
+      : null;
+
+  const walkPaceSecPerKm = walkDistM > 0 ? walkSec / (walkDistM / 1000) : null;
+  const walkAvgHr = walkHrWeightSec > 0 ? Math.round(walkHrWeightSum / walkHrWeightSec) : null;
+  const avgStepLengthM =
+    allStepWeightSec > 0 ? Math.round((allStepWeightSum / allStepWeightSec) * 100) / 100 : null;
 
   return {
     runSec: Math.round(runSec),
@@ -185,5 +255,13 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
     runPaceSecPerKm,
     ...(splitRatio != null ? { splitRatio } : {}),
     ...(hrZonePct ? { hrZonePct } : {}),
+    ...(maxCadence != null ? { maxCadence: Math.round(maxCadence) } : {}),
+    ...(avgStepLengthM != null ? { avgStepLengthM } : {}),
+    ...(runAvgCadence != null ? { runAvgCadence } : {}),
+    ...(runAvgStepLengthM != null ? { runAvgStepLengthM } : {}),
+    ...(runAvgHr != null ? { runAvgHr } : {}),
+    ...(runEfficiencyFactor != null ? { runEfficiencyFactor } : {}),
+    ...(walkPaceSecPerKm != null ? { walkPaceSecPerKm } : {}),
+    ...(walkAvgHr != null ? { walkAvgHr } : {}),
   };
 }

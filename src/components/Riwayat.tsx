@@ -8,11 +8,14 @@ import { analyzeWorkoutSession } from '../analytics/sessionAnalysis';
 import { DAY_MS } from '../analytics/workload';
 import { parseDuration } from '../parsers/manual';
 import { applyAcceptedSuggestions, buildAdaptiveSuggestions, evaluateAdaptation, gatherAdaptiveInput } from '../plans/adaptiveEngine';
-import { resolveMaxHr } from '../plans/hrZones';
+import { customProgramToPlanSessions, getActiveCustomProgramId, loadCustomProgramsLocal } from '../plans/customProgramStore';
+import { resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
 import { loadK5 } from '../plans/k5Store';
+import { mafHr } from '../plans/maf';
 import { fmtPace, nearestRow, paceSecPerKm } from '../plans/pace';
-import { applyScheduleState, buildPlan, completedIds, flattenPlan, isoFromLocal, isoFromRaceTs, type PlanSession } from '../plans/schedule';
-import { loadScheduleState } from '../plans/scheduleStore';
+import { resolvePlan, selectBestPlan } from '../plans/planSelector';
+import { applyScheduleState, buildPlan, completedIds, dayNum, flattenPlan, isoFromLocal, isoFromRaceTs, type CurriculumId, type PlanSession } from '../plans/schedule';
+import { loadMafAdj, loadPlanMode, loadScheduleState } from '../plans/scheduleStore';
 import { loadShoes } from '../plans/shoeStore';
 import { fmtDate, fmtHms, todayStr } from './format';
 import { filterWorkouts, type DistFilter, type SourceFilter, type TypeFilter } from './historyFilter';
@@ -75,18 +78,51 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
   const row = k5 != null ? nearestRow(k5) : null;
   const easyPace = paceSecPerKm('rec', row) ?? easyVdot;
 
+  const maxHr = resolveMaxHr(profile, workouts);
+  const restingHr = zoneRestingHr(profile);
+  const st = loadScheduleState();
+  const planMode = loadPlanMode();
+  const mafAdjustment = loadMafAdj();
+  const selection = selectBestPlan(workouts, profile, {
+    now,
+    projected5kSec: preds['5K']?.finalSec ?? null,
+  });
+  const baseCurriculum = resolvePlan(planMode, selection);
+
+  const localPrograms = loadCustomProgramsLocal();
+  const activeProgId = getActiveCustomProgramId();
+  const activeProgram = activeProgId
+    ? (localPrograms.find((p) => p.id === activeProgId) ?? null)
+    : (localPrograms.find((p) => p.status === 'active') ?? null);
+
   let plannedSessions: PlanSession[] | undefined;
+  let effectiveCurriculum: CurriculumId = baseCurriculum;
   const raceIso = profile.targetRaceDate ? isoFromRaceTs(profile.targetRaceDate) : null;
-  if (raceIso) {
+
+  if (st.customOnly && (st.customSessions?.length ?? 0) > 0) {
+    plannedSessions = [...(st.customSessions ?? [])]
+      .map((item) => ({ ...item, date: st.overrides[item.id] ?? item.date }))
+      .sort((a, b) => dayNum(a.date) - dayNum(b.date));
+    effectiveCurriculum = 'custom';
+  } else if (activeProgram && activeProgram.weeks.length > 0) {
+    plannedSessions = customProgramToPlanSessions(activeProgram, maxHr, restingHr);
+    effectiveCurriculum = 'custom';
+  } else if (raceIso) {
     const last28 = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= 28 * DAY_MS);
     const startWeeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
     const maxWeeklyKm =
       profile.weeklyTargetKm ?? defaultWeeklyKmFor(profile.targetDistance, profile.customDistanceKm);
-    const maxHr = resolveMaxHr(profile, workouts);
-    const st = loadScheduleState();
     const base = buildPlan({
-      raceIso, todayIso, days: st.days, raceName: `${profile.targetDistance} · Hari Lomba`,
-      startWeeklyKm, maxWeeklyKm, easyPaceSecPerKm: easyPace, curriculum: 'custom', maxHr,
+      raceIso,
+      todayIso,
+      days: st.days,
+      raceName: `${profile.targetDistance} · Hari Lomba`,
+      startWeeklyKm,
+      maxWeeklyKm,
+      easyPaceSecPerKm: easyPace,
+      curriculum: baseCurriculum,
+      maxHr,
+      mafHr: mafHr(profile.age, mafAdjustment),
     });
     const flat = flattenPlan(applyScheduleState(base, st, raceIso));
     const done = completedIds(flat, new Set(workouts.filter((w) => w.workoutType !== 'walk').map((w) => isoFromLocal(w.date))), st, todayIso);
@@ -101,11 +137,17 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
       decisions: st.adaptationDecisions,
     });
     plannedSessions = applyAcceptedSuggestions(flat, suggestions);
+  } else if ((st.customSessions?.length ?? 0) > 0) {
+    plannedSessions = [...(st.customSessions ?? [])]
+      .map((item) => ({ ...item, date: st.overrides[item.id] ?? item.date }))
+      .sort((a, b) => dayNum(a.date) - dayNum(b.date));
+    effectiveCurriculum = 'custom';
   }
 
   return {
     profile,
-    curriculum: 'custom' as const,
+    curriculum: effectiveCurriculum,
+    mafAdjustment,
     easyPaceSecPerKm: easyPace,
     mafPaceSecPerKm: null,
     plannedSessions,
@@ -425,6 +467,12 @@ function Detail({
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const selectableShoes = shoes.filter((s) => !s.retired || s.id === w.shoeId);
+  const selectedShoeId = shoeId || w.shoeId;
+  const resolvedShoeName =
+    (selectedShoeId ? shoes.find((s) => s.id === selectedShoeId)?.name : null) ??
+    shoes.find((s) => !s.retired && s.isDefault)?.name ??
+    shoes.find((s) => !s.retired)?.name ??
+    null;
   const analysis = useMemo(
     () => analyzeWorkoutSession({ ...w, workoutType: type }, analysisCtx),
     [w, type, analysisCtx],
@@ -505,7 +553,7 @@ function Detail({
           </div>
         </div>
 
-        <SessionDetailView item={analysis} />
+        <SessionDetailView item={analysis} shoeName={resolvedShoeName} />
 
         <details className="group rounded-2xl border border-white/[0.08] bg-[#18181D]/70">
           <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">

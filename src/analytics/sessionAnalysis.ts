@@ -2,7 +2,7 @@
 // Murni (tanpa UI/DOM) agar dapat diuji langsung dengan node:test.
 import type { UserProfile, Workout } from './types.ts';
 import { cardiacDrift, DAY_MS, efficiencyFactor, safeDivide, sessionTrimp } from './workload.ts';
-import { hrRange, resolveMaxHr } from '../plans/hrZones.ts';
+import { calcHrZonePresetRange, detectHrZoneLabel, hrRange, resolveMaxHr, zoneRestingHr } from '../plans/hrZones.ts';
 import type { Zone } from '../plans/hrZones.ts';
 import { mafHr } from '../plans/maf.ts';
 import type { MafAdjustment } from '../plans/maf.ts';
@@ -35,11 +35,24 @@ export interface SessionMetricsSnapshot {
   avgHr: number | null;
   maxHr: number | null;
   peakHr: number | null;
+  avgHrrPct: number | null;
+  avgHrPctLabel: string | null;
   hrInZonePct: number | null;
   driftPct: number | null;
+  driftReason: string | null;
   ef: number | null;
+  runEf: number | null;
   efDiffPct: number | null;
   trimp: number;
+  calories: number | null;
+  runPaceSecPerKm: number | null;
+  runAvgCadence: number | null;
+  maxCadence: number | null;
+  runAvgStepLengthM: number | null;
+  runAvgHr: number | null;
+  walkPaceSecPerKm: number | null;
+  walkAvgHr: number | null;
+  biomechanicalNote: string | null;
   firstHalfPaceSec: number | null;
   secondHalfPaceSec: number | null;
   splitDeltaSec: number | null; // positif = paruh kedua melambat, negatif = negative split
@@ -74,16 +87,6 @@ export interface PeriodComplianceSummary {
   avgDriftPct: number | null;
 }
 
-const ZONE_DISPLAY: Record<EvaluatedZone, string> = {
-  maf: 'Zona MAF (180 − usia; 165 untuk usia ≤ 16)',
-  easy: 'Zona Mudah (71–82% HR maks)',
-  tempo: 'Zona Tempo / Threshold (83–90% HR maks)',
-  interval: 'Zona Interval (90–96% HR maks)',
-  race: 'Zona Lomba (90–95% HR maks)',
-  test: 'Zona Tes (88–95% HR maks)',
-  walk: 'Aktivitas Jalan Kaki (Pemulihan Aktif)',
-};
-
 const dec1 = (x: number) => x.toFixed(1).replace('.', ',');
 const dec2 = (x: number) => x.toFixed(2).replace('.', ',');
 const fmtMmSs = (sec: number) => {
@@ -93,6 +96,59 @@ const fmtMmSs = (sec: number) => {
 
 type HrCompliance = 'in_zone' | 'spike' | 'over' | 'under' | 'missing' | 'no_target';
 
+function presetRange(
+  zoneNum: 1 | 2 | 3 | 4 | 5,
+  maxHr: number | null,
+  restHr: number | null,
+): [number, number] | null {
+  const r = calcHrZonePresetRange(zoneNum, maxHr, restHr);
+  return r ? [r.min, r.max] : null;
+}
+
+function isLegacyAutoRange(
+  range: [number, number] | null | undefined,
+  zone: Zone,
+  maxHr: number | null,
+  mafTarget: number | null,
+): boolean {
+  if (!range || zone === 'maf') return false;
+  const legacy = hrRange(zone, maxHr, mafTarget);
+  return legacy != null && legacy[0] === range[0] && legacy[1] === range[1];
+}
+
+function buildTargetZoneLabel(
+  zone: EvaluatedZone,
+  profile: UserProfile,
+  maxHr: number | null,
+  range: [number, number] | null,
+  matchedPlan: PlanSession | null,
+): string {
+  if (zone === 'maf') return 'Zona MAF (180 − usia; 165 untuk usia ≤ 16)';
+  const restHr = zoneRestingHr(profile);
+  const usesHrr = restHr != null && Number.isFinite(restHr) && restHr > 0 && maxHr != null && maxHr > restHr;
+  const methodTag = usesHrr ? 'HRR' : 'HRmaks';
+
+  if (matchedPlan?.hr && range && (matchedPlan.id.startsWith('cp-') || matchedPlan.id.startsWith('custom-'))) {
+    const detected = detectHrZoneLabel(range, undefined, maxHr, restHr);
+    return detected ? `${detected} · Target Sesi (% ${methodTag})` : `Target Sesi (% ${methodTag})`;
+  }
+
+  switch (zone) {
+    case 'walk':
+      return `Zona 1 · Pemulihan Aktif (50–60% ${methodTag})`;
+    case 'easy':
+      return `Zona 2 · Aerobik (60–70% ${methodTag})`;
+    case 'tempo':
+      return `Zona 3 · Tempo (70–80% ${methodTag})`;
+    case 'interval':
+      return `Zona 4 · Ambang (80–90% ${methodTag})`;
+    case 'test':
+      return `Zona 4 · Tes (80–90% ${methodTag})`;
+    case 'race':
+      return `Zona 4–5 · Lomba (80–100% ${methodTag})`;
+  }
+}
+
 function resolveZoneAndHr(
   workout: Workout,
   ctx: SessionAnalysisContext,
@@ -100,37 +156,51 @@ function resolveZoneAndHr(
   maxHr: number | null,
   mafTarget: number | null,
 ): { zone: EvaluatedZone; range: [number, number] | null; isHrPrimary: boolean } {
+  const restHr = zoneRestingHr(ctx.profile);
+  const presetForEvaluated = (z: EvaluatedZone): [number, number] | null => {
+    if (z === 'maf') return hrRange('maf', maxHr, mafTarget);
+    if (z === 'walk') return presetRange(1, maxHr, restHr);
+    if (z === 'easy') return presetRange(2, maxHr, restHr);
+    if (z === 'tempo') return presetRange(3, maxHr, restHr);
+    if (z === 'interval' || z === 'test') return presetRange(4, maxHr, restHr);
+    const z4 = presetRange(4, maxHr, restHr);
+    const z5 = presetRange(5, maxHr, restHr);
+    return z4 && z5 ? [z4[0], z5[1]] : (z4 ?? z5);
+  };
+
   if (workout.workoutType === 'walk') {
-    const range: [number, number] | null =
-      maxHr && maxHr > 0 ? [Math.round(0.5 * maxHr), Math.round(0.72 * maxHr)] : null;
-    return { zone: 'walk', range, isHrPrimary: false };
+    return { zone: 'walk', range: presetForEvaluated('walk'), isHrPrimary: false };
   }
   const isHrCurriculum = ctx.curriculum === 'progressive5k' || ctx.curriculum === 'beginner8020';
   if (matchedPlan?.zone) {
     const z = matchedPlan.zone;
-    const range = matchedPlan.hr ?? hrRange(z, maxHr, mafTarget);
-    return { zone: z, range, isHrPrimary: z === 'maf' || isHrCurriculum };
+    if (z === 'maf') {
+      return { zone: 'maf', range: matchedPlan.hr ?? hrRange('maf', maxHr, mafTarget), isHrPrimary: true };
+    }
+    const useMatchedHr =
+      matchedPlan.hr &&
+      (matchedPlan.id.startsWith('cp-') || matchedPlan.id.startsWith('custom-') || !isLegacyAutoRange(matchedPlan.hr, z, maxHr, mafTarget));
+    const range = useMatchedHr ? (matchedPlan.hr ?? null) : presetForEvaluated(z);
+    return { zone: z, range, isHrPrimary: isHrCurriculum || ctx.curriculum === 'custom' };
   }
 
   if (ctx.curriculum === 'maf') {
     if (workout.workoutType === 'race') {
-      return { zone: 'race', range: hrRange('race', maxHr, mafTarget), isHrPrimary: false };
+      return { zone: 'race', range: presetForEvaluated('race'), isHrPrimary: false };
     }
     return { zone: 'maf', range: hrRange('maf', maxHr, mafTarget), isHrPrimary: true };
   }
 
   if (workout.workoutType === 'easy' || workout.workoutType === 'long_run') {
-    return { zone: 'easy', range: hrRange('easy', maxHr, mafTarget), isHrPrimary: isHrCurriculum };
+    return { zone: 'easy', range: presetForEvaluated('easy'), isHrPrimary: isHrCurriculum || ctx.curriculum === 'custom' };
   }
   if (workout.workoutType === 'tempo') {
-    const range: [number, number] | null =
-      maxHr && maxHr > 0 ? [Math.ceil(0.83 * maxHr - 1e-9), Math.ceil(0.9 * maxHr - 1e-9)] : null;
-    return { zone: 'tempo', range, isHrPrimary: false };
+    return { zone: 'tempo', range: presetForEvaluated('tempo'), isHrPrimary: false };
   }
   if (workout.workoutType === 'interval') {
-    return { zone: 'interval', range: hrRange('interval', maxHr, mafTarget), isHrPrimary: false };
+    return { zone: 'interval', range: presetForEvaluated('interval'), isHrPrimary: false };
   }
-  return { zone: 'race', range: hrRange('race', maxHr, mafTarget), isHrPrimary: false };
+  return { zone: 'race', range: presetForEvaluated('race'), isHrPrimary: false };
 }
 
 function matchPlanForWorkout(workout: Workout, plannedSessions?: readonly PlanSession[]): PlanSession | null {
@@ -149,12 +219,38 @@ function matchPlanForWorkout(workout: Workout, plannedSessions?: readonly PlanSe
   return sameDay.find((s) => s.kind === wantKind) ?? sameDay[0];
 }
 
+function buildBiomechanicalNote(cad: number | null, stepM: number | null): string | null {
+  if (cad != null && cad > 0 && stepM != null && stepM > 0) {
+    const cadR = Math.round(cad);
+    const stepStr = dec2(stepM);
+    if (cadR < 160 && stepM >= 1.05) {
+      return `Kadens ${cadR} spm · langkah ${stepStr} m — langkah agak panjang; naikkan frekuensi agar tumbukan lebih ringan.`;
+    }
+    if (cadR < 165) {
+      return `Kadens ${cadR} spm · langkah ${stepStr} m — ritme santai; pertahankan tumpuan di bawah pusat massa.`;
+    }
+    if (cadR <= 185) {
+      return `Keseimbangan langkah optimal (${cadR} spm · panjang langkah ${stepStr} m) — ekonomi lari efisien.`;
+    }
+    return `Kadens cepat ${cadR} spm · langkah ${stepStr} m — waktu kontak tanah singkat dan responsif.`;
+  }
+  if (cad != null && cad > 0) {
+    const cadR = Math.round(cad);
+    if (cadR < 165) {
+      return `Kadens ${cadR} spm — jaga ayunan kaki ringan dan hindari overstriding.`;
+    }
+    return `Kadens aktif ${cadR} spm mendukung efisiensi tumpuan dan ritme lari.`;
+  }
+  return null;
+}
+
 /** Analisis mendalam untuk satu sesi latihan terhadap kurikulum & zona targetnya. */
 export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisContext): SessionAnalysis {
   const maxHr = resolveMaxHr(ctx.profile, [workout]);
   const mafTarget = mafHr(ctx.profile.age, ctx.mafAdjustment ?? 0);
   const matchedPlan = matchPlanForWorkout(workout, ctx.plannedSessions);
   const { zone, range, isHrPrimary } = resolveZoneAndHr(workout, ctx, matchedPlan, maxHr, mafTarget);
+  const targetZoneLabel = buildTargetZoneLabel(zone, ctx.profile, maxHr, range, matchedPlan);
 
   const checks: SessionCheck[] = [];
   const hrLaps = workout.laps.filter((l): l is { km: number; paceSec: number; avgHr: number } => l.avgHr != null && l.avgHr > 0);
@@ -286,12 +382,24 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
   // 2. Evaluasi Stabilitas Aerobik (Cardiac Drift)
   const driftPct = cardiacDrift(workout.laps);
   const isAerobic = zone === 'maf' || zone === 'easy' || zone === 'walk';
+  const totalMoveSec = (workout.runSec ?? 0) + (workout.walkSec ?? 0);
+  const walkShare = totalMoveSec > 0 ? (workout.walkSec ?? 0) / totalMoveSec : 0;
+  let driftReason: string | null = null;
   if (driftPct == null) {
+    if (workout.workoutType === 'interval' || zone === 'interval') {
+      driftReason = 'Sesi interval tidak memakai drift aerobik';
+    } else if (workout.durationSec < 1800) {
+      driftReason = 'Butuh durasi kontinu ≥ 30 mnt';
+    } else if (walkShare >= 0.15) {
+      driftReason = 'Sesi kombinasi lari-jalan';
+    } else {
+      driftReason = 'Butuh min. 4 km dengan data HR';
+    }
     checks.push({
       key: 'drift',
       tone: 'neutral',
       title: 'Cardiac drift belum tersedia',
-      detail: 'Memerlukan minimal 4 lap dengan data detak jantung (impor file FIT/GPX).',
+      detail: `${driftReason}. Memerlukan minimal 4 lap dengan data detak jantung (impor file FIT/GPX).`,
     });
   } else if (driftPct <= 3) {
     checks.push({
@@ -487,7 +595,7 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
       summary = `Belum sesuai target Easy Run: detak jantung rata-rata ${avgHrRounded} bpm melewati batas zona mudah (${hiBpm} bpm), sehingga membebani pemulihan.`;
       nextAction = `Turunkan pace 15–30 dtk/km pada sesi santai berikutnya hingga napas terasa ringan dan HR tetap ≤ ${hiBpm} bpm.`;
     } else {
-      summary = `Intensitas detak jantung (${avgHrRounded ?? '–'} bpm) belum berada pada zona target ${loBpm}–${hiBpm} bpm untuk sesi ${ZONE_DISPLAY[zone]}.`;
+      summary = `Intensitas detak jantung (${avgHrRounded ?? '–'} bpm) belum berada pada zona target ${loBpm}–${hiBpm} bpm untuk sesi ${targetZoneLabel}.`;
       nextAction = `Sesuaikan usaha pada bagian inti agar HR berada di rentang ${loBpm}–${hiBpm} bpm tanpa memaksakan di luar porsi.`;
     }
   } else if (
@@ -536,12 +644,79 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
   }
 
   const trimp = workout.trimp ?? sessionTrimp(workout, ctx.profile);
+  const restHr = zoneRestingHr(ctx.profile);
+  let avgHrrPct: number | null = null;
+  let avgHrPctLabel: string | null = null;
+  if (workout.avgHr != null && workout.avgHr > 0 && maxHr != null && maxHr > 0) {
+    if (restHr != null && Number.isFinite(restHr) && restHr > 0 && maxHr > restHr) {
+      avgHrrPct = Math.round(((workout.avgHr - restHr) / (maxHr - restHr)) * 100);
+      avgHrPctLabel = `${avgHrrPct}% HRR`;
+    } else {
+      const maxPct = Math.round((workout.avgHr / maxHr) * 100);
+      avgHrPctLabel = `${maxPct}% HRmaks`;
+    }
+  }
+
+  const runPaceSecPerKm =
+    workout.runPaceSecPerKm != null && Number.isFinite(workout.runPaceSecPerKm) && workout.runPaceSecPerKm > 0
+      ? workout.runPaceSecPerKm
+      : null;
+  const runAvgCadence =
+    workout.runAvgCadence != null && Number.isFinite(workout.runAvgCadence) && workout.runAvgCadence > 0
+      ? Math.round(workout.runAvgCadence)
+      : workout.avgCadence != null && Number.isFinite(workout.avgCadence) && workout.avgCadence > 0
+        ? Math.round(workout.avgCadence)
+        : null;
+  const maxCadence =
+    workout.maxCadence != null && Number.isFinite(workout.maxCadence) && workout.maxCadence > 0
+      ? Math.round(workout.maxCadence)
+      : null;
+
+  const fallbackPace = runPaceSecPerKm ?? (workout.avgPaceSecPerKm > 0 ? workout.avgPaceSecPerKm : null);
+  const derivedStepM =
+    fallbackPace != null && runAvgCadence != null && runAvgCadence > 0
+      ? Math.round(((1000 / fallbackPace) / (runAvgCadence / 60)) * 100) / 100
+      : null;
+  const rawStepM =
+    workout.runAvgStepLengthM ??
+    workout.avgStepLengthM ??
+    (derivedStepM != null && derivedStepM >= 0.3 && derivedStepM <= 2.8 ? derivedStepM : null);
+  const runAvgStepLengthM =
+    rawStepM != null && Number.isFinite(rawStepM) && rawStepM > 0 ? rawStepM : null;
+
+  const runAvgHr =
+    workout.runAvgHr != null && Number.isFinite(workout.runAvgHr) && workout.runAvgHr > 0
+      ? Math.round(workout.runAvgHr)
+      : null;
+  const walkPaceSecPerKm =
+    workout.walkPaceSecPerKm != null && Number.isFinite(workout.walkPaceSecPerKm) && workout.walkPaceSecPerKm > 0
+      ? workout.walkPaceSecPerKm
+      : null;
+  const walkAvgHr =
+    workout.walkAvgHr != null && Number.isFinite(workout.walkAvgHr) && workout.walkAvgHr > 0
+      ? Math.round(workout.walkAvgHr)
+      : null;
+
+  const computedRunEf =
+    runPaceSecPerKm != null && runAvgHr != null && runAvgHr > 0
+      ? Math.round((((1000 / runPaceSecPerKm) * 60) / runAvgHr) * 100) / 100
+      : null;
+  const runEf =
+    workout.runEfficiencyFactor != null && Number.isFinite(workout.runEfficiencyFactor) && workout.runEfficiencyFactor > 0
+      ? workout.runEfficiencyFactor
+      : computedRunEf;
+
+  const calories =
+    workout.calories != null && Number.isFinite(workout.calories) && workout.calories > 0
+      ? Math.round(workout.calories)
+      : null;
+  const biomechanicalNote = workout.workoutType === 'walk' ? null : buildBiomechanicalNote(runAvgCadence, runAvgStepLengthM);
 
   return {
     workout,
     matchedPlan,
     targetZone: zone,
-    targetZoneLabel: ZONE_DISPLAY[zone],
+    targetZoneLabel,
     targetHrRange: range,
     isHrPrimary,
     status,
@@ -553,11 +728,24 @@ export function analyzeWorkoutSession(workout: Workout, ctx: SessionAnalysisCont
       avgHr: workout.avgHr,
       maxHr: workout.maxHr,
       peakHr,
+      avgHrrPct,
+      avgHrPctLabel,
       hrInZonePct,
       driftPct,
+      driftReason,
       ef,
+      runEf,
       efDiffPct,
       trimp,
+      calories,
+      runPaceSecPerKm,
+      runAvgCadence,
+      maxCadence,
+      runAvgStepLengthM,
+      runAvgHr,
+      walkPaceSecPerKm,
+      walkAvgHr,
+      biomechanicalNote,
       firstHalfPaceSec,
       secondHalfPaceSec,
       splitDeltaSec,

@@ -20,9 +20,11 @@ export default defineConfig({
   // Relatif: berfungsi di subpath GitHub Pages tanpa mengganti nama repositori
   base: './',
   server: {
-    host: '0.0.0.0',
+    host: process.env.VITE_DEV_HOST || 'localhost',
     port: 3000,
-    allowedHosts: true,
+    allowedHosts: process.env.VITE_DEV_ALLOWED_HOSTS
+      ? process.env.VITE_DEV_ALLOWED_HOSTS.split(',').map((h) => h.trim()).filter(Boolean)
+      : ['localhost'],
   },
   plugins: [
     react(),

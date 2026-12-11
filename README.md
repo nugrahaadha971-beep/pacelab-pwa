@@ -4,7 +4,7 @@
 - **Fase 1** Scaffold Vite + React + TS, skema Dexie (`workouts`, `userProfile`), ekspor/impor JSON, layar profil. Tailwind belum dipasang.
 - **Fase 2** Impor GPX (DOMParser, moving time, lap per km, HR, elevasi) dan input manual dengan validasi durasi serta RPE. **Parser FIT** sudah ada (`fitParser.ts`, decoder biner mandiri tanpa dependensi). Fase 2 selesai.
 - **Fase 3** Engine analitik: Tanaka, Banister TRIMP, Session-RPE, EF + tren 14 hari, ACWR, Riegel + penalti volume dan long run. Ada tes unit. **VDOT** ada sejak v1.7 (rumus Daniels).
-- **Fase 4** Konfigurasi PWA (`vite-plugin-pwa`, `manifest.json`, `base` GitHub Pages). **Belum ada**: lima tab penuh, grafik Recharts, styling mengikuti mockup, ikon PWA (`public/icons/`).
+- **Fase 4** Konfigurasi PWA (`vite-plugin-pwa`, `manifest.webmanifest`, `base` GitHub Pages). **Belum ada**: lima tab penuh, grafik Recharts, styling mengikuti mockup, ikon PWA (`public/icons/`).
 
 ## Perbaikan terhadap blueprint
 1. **ACWR**: baseline kronis = total 28 hari ÷ 4. Membagi total dengan 1 menghasilkan rasio ~0,25 untuk beban konstan.
@@ -16,12 +16,33 @@
 
 ## Menjalankan
 ```
-npm install
+npm ci          # atau npm install untuk pembaruan dependensi
 npm test        # butuh Node ≥ 22.6 (--experimental-strip-types)
 npm run dev
 npm run build
 ```
+Secara default `vite.config.ts` mengikat dev server ke `localhost` (`port: 3000`, `allowedHosts: ['localhost']`). Untuk membuka akses dev server di jaringan lokal (LAN) atau domain tertentu, atur variabel lingkungan sebelum menjalankan Vite:
+```
+VITE_DEV_HOST=0.0.0.0 VITE_DEV_ALLOWED_HOSTS=<ip-atau-host-lan> npx vite
+```
 `base` sudah relatif (`./`), jadi tidak perlu disesuaikan dengan nama repositori. Lihat bagian "Deploy ke GitHub Pages" di bawah.
+
+## Kunci `localStorage` aktif & migrasi kunci lama
+Daftar kunci aktif di kode saat ini (`src/db/localKeys.ts` dan store terkait):
+- `laju_schedule_v1` — penyesuaian jadwal latihan & penyelesaian manual (ikut diekspor/impor di cadangan JSON field `schedule`).
+- `laju_sleep_score_v1` — skor tidur harian.
+- `laju_shoes_v1` — daftar sepatu lari aktif/pensiun.
+- `laju_shoe_v1` — konfigurasi sepatu tunggal (dipertahankan untuk kompatibilitas migrasi).
+- `laju_plan_mode_v1` — mode pilihan program (`auto`, `progressive5k`, `nike5k`, `maf`, atau `custom`).
+- `laju_maf_adj_v1` — penyesuaian usia/kondisi MAF (`-10`, `-5`, `0`, `+5`).
+- `laju_k5_v1` — waktu input 5K pada tab Program.
+- `laju_last_backup_v1` — stempel waktu ekspor cadangan JSON terakhir.
+- `laju_custom_programs_v1` — daftar program latihan kustom (juga disinkronkan ke IndexedDB `customPrograms`).
+- `laju_active_custom_program_v1` — ID program kustom yang sedang aktif.
+- `laju_achievements_v1` — pencapaian & badge bertingkat (juga disinkronkan ke IndexedDB `achievements`).
+- Kunci metadata internal database: `laju_db_migrated_v1`, `laju_schema_version`.
+
+Kunci lama `pacelab.*` / `pacelab_*` (`pacelab.schedule`, `pacelab_shoes`, `pacelab_shoe`, `pacelab.planMode`, `pacelab.mafAdj`, `pacelab.k5`, `pacelab.lastBackup`) adalah **kunci warisan (legacy)** yang dimigrasikan otomatis satu kali ke kunci `laju_*` oleh `migrateLegacyLocalStorage()` di `src/db/localKeys.ts`, dan ikut dibersihkan oleh aksi *"Hapus semua data lokal"*.
 
 ## v1.5.0 — Rencana 8 Minggu Nike Run Club 5K
 - Data: `src/plans/nike5k.ts` (8 minggu + Hari-H). Urutan sesi mengikuti urutan teks PDF; PDF tidak mencantumkan nama hari.
@@ -82,7 +103,7 @@ Label statis "8 minggu lagi" dihapus. Tab **Program** kini memetakan rencana mun
 **Hari latihan & Adjust Jadwal**
 - Pilih hari rutin (default Sel/Kam/Sab/Min, minimal 3). Long Run jatuh di Sab/Min pilihan; Speed tidak pernah bersebelahan dengan Long Run (termasuk lintas minggu). Bila hari terpilih tidak memungkinkan, Speed diturunkan jadi Easy Run dan ditandai. Bila hari lebih sedikit daripada sesi, Recovery dibuang lebih dulu.
 - Geser semua ±1 hari, Reset, ubah tanggal per sesi, tukar sesi (dalam minggu yang sama). Hari lomba tidak ikut bergeser; sesi lain tidak bisa jatuh pada/setelah hari lomba.
-- Disimpan di `localStorage` (`pacelab.schedule`) dan ikut diekspor/diimpor di cadangan JSON (field `schedule`, cadangan lama tanpa field itu tetap bisa diimpor).
+- Disimpan di `localStorage` (`laju_schedule_v1`, migrasi otomatis dari kunci lama `pacelab.schedule`) dan ikut diekspor/diimpor di cadangan JSON (field `schedule`, cadangan lama tanpa field itu tetap bisa diimpor).
 - Auto-Complete: sesi berstatus Selesai bila ada catatan latihan pada tanggal itu (≤ hari ini); bisa juga dicentang manual.
 
 **Mesin adaptif** (`src/plans/adaptiveEngine.ts`)
@@ -107,7 +128,7 @@ Label statis "8 minggu lagi" dihapus. Tab **Program** kini memetakan rencana mun
 - Fase Base: volume awal minimal 10 km/minggu dan tiap Easy Run minimal 2 km (data 28 hari yang sangat sedikit tidak lagi menghasilkan lari 0,8 km). Angka ini asumsi (`MIN_BASE_WEEKLY_KM`, `MIN_EASY_KM`).
 
 ## v2.2.0 — Smart Plan Selector & Hybrid Curriculum
-`nike5k.ts` tidak diubah. `src/analytics/`, `src/parsers/`, dan `src/db/` tidak disentuh pada versi ini (pilihan mode disimpan di `localStorage` `pacelab.planMode`, bukan di cadangan JSON).
+`nike5k.ts` tidak diubah. `src/analytics/`, `src/parsers/`, dan `src/db/` tidak disentuh pada versi ini (pilihan mode disimpan di `localStorage` `laju_plan_mode_v1`, migrasi otomatis dari `pacelab.planMode`, bukan di cadangan JSON).
 
 **Kurikulum Progresif 5K** (`src/plans/progressive5k.ts`): 11 minggu lari-jalan (L/J) + HR-first sesuai PDF program (Fondasi 1–4, Kecepatan & Daya Tahan 5–8, Spesifik Lomba & Taper 9–11; Tes 3K Sabtu minggu 4, Tes 5K Sabtu minggu 8). Skala: sisa > 11 minggu → minggu awal Base Building; sisa < 11 minggu → memakai N minggu terakhir (fase Fondasi sebagian dilewati, kartu memberi peringatan). Race 5K tepat di `targetRaceDate`; shake-out sehari sebelum lomba dipertahankan.
 
@@ -135,7 +156,7 @@ Label statis "8 minggu lagi" dihapus. Tab **Program** kini memetakan rencana mun
 
 ## Program MAF (Maffetone)
 Program ketiga di samping Progresif 5K dan Nike 5K; dipilih lewat pill **MAF** di tab Program (tidak dipilih otomatis; rekomendasi otomatis tidak berubah).
-- **Rumus** (`src/plans/maf.ts`): HR MAF = 180 − usia + penyesuaian (−10 sakit/operasi/obat rutin; −5 cedera, sering flu, alergi; 0 default; +5 > 2 tahun berlatih tanpa cedera dan terus membaik). Usia ≤ 16 memakai 165. Tambahan untuk usia > 65 tidak otomatis. Zona latihan = HR MAF − 10 → HR MAF. Usia diambil dari Profil; pilihan penyesuaian tersimpan di `localStorage` (`pacelab.mafAdj`), tidak masuk cadangan JSON.
+- **Rumus** (`src/plans/maf.ts`): HR MAF = 180 − usia + penyesuaian (−10 sakit/operasi/obat rutin; −5 cedera, sering flu, alergi; 0 default; +5 > 2 tahun berlatih tanpa cedera dan terus membaik). Usia ≤ 16 memakai 165. Tambahan untuk usia > 65 tidak otomatis. Zona latihan = HR MAF − 10 → HR MAF. Usia diambil dari Profil; pilihan penyesuaian tersimpan di `localStorage` (`laju_maf_adj_v1`, migrasi otomatis dari `pacelab.mafAdj`), tidak masuk cadangan JSON.
 - **Kurikulum 12 minggu**: 3 lari MAF + 1 Long Run per minggu (Sel/Kam/Sab/Min), volume naik ≤ 10%/minggu, minggu 4 dan 8 ringan + **MAF Test 5 km** (Sabtu), minggu 12 taper + lomba. Skala mengikuti sisa minggu: > 12 minggu → Base MAF di awal, < 12 → minggu terakhir kurikulum.
 - **Kartu Zona MAF** (`MafCard.tsx`): HR MAF, zona, pilihan kondisi, dan pelacak **pace di zona MAF** (sesi apa pun selain race, ≥ 3 km, dengan HR rata-rata −5…+3 bpm dari HR MAF; selisih pace pertama → terakhir). MAF Test yang dicatat sebagai Tempo atau Interval tetap terhitung. Kartu sesi menampilkan detak jantung sebagai patokan utama dan pace hanya perkiraan.
 - MAF Test tidak diperlakukan sebagai sesi kecepatan oleh mesin adaptif (tidak diubah jadi Recovery saat ACWR tinggi, pace tidak dipercepat). Sejak v2.2.1, ACWR > 1,3 memperpendek lari MAF berikutnya −20% (zona tetap); lihat v2.2.1.
@@ -203,12 +224,12 @@ Setiap sesi latihan kini dievaluasi terhadap zona targetnya, bukan hanya dicatat
 
 ## v2.3.1 — Perbaikan bug & keandalan inti
 - **ACWR pengguna baru (`BUG-01`)**: baseline kronis 28 hari dibagi jumlah minggu riwayat yang tersedia (`Math.min(4, historyDays / 7)`) dan membutuhkan minimal 14 hari riwayat (`ACWR_MIN_HISTORY_DAYS = 14`) sebelum dinilai, sehingga pelari baru tidak otomatis berstatus `high_fatigue`.
-- **Validasi input & cadangan (`BUG-02`..`BUG-05`)**: menolak durasi `0`, jarak `> 300 km`, dan pace di luar `2:00–20:00 /km`; melarang target waktu `0` dan mengatur batas rentang usia (`10–100`), Resting HR (`30–120`), Max HR (`> Resting HR`, maks `230`); melaporkan sesi rusak yang dilewati saat impor; menyertakan data sepatu & preferensi (`pacelab_shoes`, `pacelab.planMode`, `pacelab.mafAdj`, `pacelab.k5`) ke cadangan JSON v3 (`prefs`) tanpa mengekspor API key Gemini; memastikan "Hapus semua data lokal" membersihkan seluruh kunci di `ALL_LOCAL_KEYS` termasuk API key & cache AI.
+- **Validasi input & cadangan (`BUG-02`..`BUG-05`)**: menolak durasi `0`, jarak `> 300 km`, dan pace di luar `2:00–20:00 /km`; melarang target waktu `0` dan mengatur batas rentang usia (`10–100`), Resting HR (`30–120`), Max HR (`> Resting HR`, maks `230`); melaporkan sesi rusak yang dilewati saat impor; menyertakan data sepatu & preferensi (`laju_shoes_v1`, `laju_plan_mode_v1`, `laju_maf_adj_v1`, `laju_k5_v1`, beserta migrasi dari kunci legacy `pacelab_*` / `pacelab.*`) ke cadangan JSON v3 (`prefs`) tanpa mengekspor API key Gemini; memastikan "Hapus semua data lokal" membersihkan seluruh kunci di `ALL_LOCAL_KEYS` termasuk kunci warisan `pacelab.*` / `pacelab_*`.
 - **Parser & ketahanan (`BUG-06`..`BUG-12`)**: pace lap GPX/FIT memakai waktu bergerak (mengabaikan jeda/auto-pause); deteksi spm (`toSpm`) tidak menggandakan cadence `>= 120`; pemuatan IndexedDB dibungkus `try/catch` dengan layar pemulihan; `npm start` menjalankan server produksi `tsx server.ts` sementara `npm run dev` memakai `tsx server.ts --dev`; cache Pelatih AI menyertakan tanda tangan sesi (jenis, RPE, HR, jarak, durasi), profil, dan program; batas waktu per model Gemini pada klien (`aiCoach.ts`) dinaikkan menjadi 30 detik (anggaran total 75 detik) dengan penutupan stream respons; endpoint server `/api/race-day-analyze` (`server.ts`) memakai batas 30 detik per model dengan anggaran total 40 detik (di bawah batas abort klien 45 detik di `raceDayAnalyzer.ts`), mendukung `GEMINI_MODELS` (daftar dipisah koma, default `gemini-4-hydrogen`), sanitasi snapshot, pembatas laju per IP, dan tanpa membocorkan error mentah ke klien.
 - **Konfigurasi model Gemini**: atur `GEMINI_MODELS=gemini-4-hydrogen,gemini-2.5-flash` di `.env` (urutan prioritas cadangan).
 
 ## v2.4.0 — Peningkatan & fitur baru
-- **Peningkatan (`IMP-01`..`IMP-08`)**: endpoint relatif `'api/race-day-analyze'`; font `@fontsource/dm-sans` dan `@fontsource/jetbrains-mono` dibundel offline dan tag Google Fonts CDN dihapus; FIT/GPX non-lari (sepeda, renang, dayung, ski) ditolak saat jenis olahraga terdeteksi; opsi jenis kelamin (`male`/`female`) untuk koefisien Banister TRIMP (`0,86 / 1,67` untuk wanita); kunci `'pacelab.k5'` dipusatkan di `src/plans/k5Store.ts`; CI memakai Node 22 + `npm ci`; `steadyDrift` membatasi perhitungan cardiac drift pada sesi `easy` dan `long_run`.
+- **Peningkatan (`IMP-01`..`IMP-08`)**: endpoint relatif `'api/race-day-analyze'`; font `@fontsource/dm-sans` dan `@fontsource/jetbrains-mono` dibundel offline dan tag Google Fonts CDN dihapus; FIT/GPX non-lari (sepeda, renang, dayung, ski) ditolak saat jenis olahraga terdeteksi; opsi jenis kelamin (`male`/`female`) untuk koefisien Banister TRIMP (`0,86 / 1,67` untuk wanita); kunci `'laju_k5_v1'` (migrasi otomatis dari `'pacelab.k5'`) dipusatkan di `src/plans/k5Store.ts`; CI memakai Node 22 + `npm ci`; `steadyDrift` membatasi perhitungan cardiac drift pada sesi `easy` dan `long_run`.
 - **Fitur (`FEAT-01`..`FEAT-05`)**:
   1. Mode restore **Gabung** (melewati duplikat via `isDuplicate`) dan unduh otomatis salinan pengaman sebelum **Ganti semua**.
   2. Edit sesi lengkap di Riwayat (tanggal, jarak, durasi untuk sesi manual, RPE 1–10, jenis sesi, sepatu, catatan) dengan hitung ulang TRIMP & EF otomatis lewat `finalizeWorkout`.
@@ -218,7 +239,7 @@ Setiap sesi latihan kini dievaluasi terhadap zona targetnya, bukan hanya dicatat
 
 ## Deploy ke GitHub Pages
 
-1. Buat `package-lock.json` yang deterministik untuk CI (`npm ci`) lalu commit (dan hindari menyimpan lockfile manajer paket lain seperti `bun.lock` agar CI tetap konsisten; bila `package-lock.json` tidak ada, `.github/workflows/deploy.yml` otomatis jatuh ke `npm install` yang resolusi versinya tidak deterministik):
+1. Proyek menstandarkan `npm` dengan `package-lock.json` yang sudah di-commit (hindari menyimpan lockfile manajer paket lain seperti `bun.lock` agar CI tetap konsisten dengan `npm ci`). Bila dependensi berubah, perbarui lockfile dengan:
    ```bash
    npm install --package-lock-only
    ```
@@ -231,9 +252,9 @@ Setiap sesi latihan kini dievaluasi terhadap zona targetnya, bukan hanya dicatat
    git push -u origin main
    ```
 3. Di GitHub: **Settings → Pages → Source: GitHub Actions**.
-4. Push ke `main` memicu `.github/workflows/deploy.yml` (tes Node 22 → build Node 22 dengan `npm ci` → deploy). Setelah hijau, aplikasi berjalan di `https://<user>.github.io/<repo>/`.
+4. Push ke `main` memicu `.github/workflows/deploy.yml` (tes Node 22 → build Node 22 dengan `npm ci` → deploy) dan `.github/workflows/build-apk.yml` (build Android APK dengan Node 22 & `npm ci`). Setelah hijau, aplikasi web berjalan di `https://<user>.github.io/<repo>/`.
 
-Lokal: `npm install && npm test && npm run build && npm run preview`.
+Lokal: `npm ci && npm run typecheck && npm test && npm run build && npm run preview`.
 
 ## Proyeksi Race & Lini Masa MAF (kartu Zona MAF)
 

@@ -87,3 +87,68 @@ test('FIT: memakai total_timer_time (field 7) bila ada, fallback ke total_elapse
   assert.equal(withoutTimer.durationSec, 420);
   assert.equal(withoutTimer.avgPaceSecPerKm, 210);
 });
+
+test('FIT: mengekstrak total_calories, max_cadence, step_length (0.1 mm & turunan), pesan lap, serta metrik lari aktif', () => {
+  const b: number[] = [];
+  const u8 = (...xs: number[]) => { b.push(...xs); };
+  const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+  const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+
+  // Local 0: record (global 20): ts(253), dist(5, cm), hr(3), cad(4), step_length(85, uint16 0.1mm)
+  u8(0x40, 0, 0); u16(20);
+  u8(5, 253, 4, 0x86, 5, 4, 0x86, 3, 1, 0x02, 4, 1, 0x02, 85, 2, 0x84);
+  const pts: Array<[number, number, number, number, number]> = [
+    [T0, 0, 138, 84, 9200],              // start
+    [T0 + 180, 50_000, 142, 85, 9300],   // 2.78 m/s, cad 170, step 0.93m
+    [T0 + 360, 100_000, 146, 86, 9500],  // 2.78 m/s, cad 172, step 0.95m (KM 1)
+    [T0 + 420, 106_000, 118, 56, 0xFFFF], // 1.0 m/s walk 60s, cad 112, step missing -> derived
+    [T0 + 600, 156_000, 148, 86, 9600],  // 2.78 m/s, cad 172, step 0.96m
+    [T0 + 780, 206_000, 150, 88, 9800],  // 2.78 m/s, cad 176, step 0.98m (KM 2)
+  ];
+  for (const [ts, dist, hr, cad, step] of pts) {
+    u8(0x00);
+    u32(ts);
+    u32(dist);
+    u8(hr, cad);
+    u16(step);
+  }
+
+  // Local 1: lap (global 19): start(2), timer(8), dist(9), calories(11), avg_hr(15), avg_cad(17), avg_step(134), avg_speed(110, mm/s)
+  u8(0x41, 0, 0); u16(19);
+  u8(8, 2, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 11, 2, 0x84, 15, 1, 0x02, 17, 1, 0x02, 134, 2, 0x84, 110, 2, 0x84);
+  // Lap 1: 360s, 1000m, 75 kkal, HR 144, cad 85 (->170), step 9400 (0.94m), speed 2778 (2.778 m/s)
+  u8(0x01); u32(T0); u32(360_000); u32(100_000); u16(75); u8(144, 85); u16(9400); u16(2778);
+  // Lap 2: 420s, 1060m, 80 kkal, HR 140, cad 78 (->156), step 8900 (0.89m), speed 2524 (2.524 m/s)
+  u8(0x01); u32(T0 + 360); u32(420_000); u32(106_000); u16(80); u8(140, 78); u16(8900); u16(2524);
+
+  // Local 2: session (global 18): start(2), timer(7), elapsed(8), dist(9), calories(11), sport(5), avg_hr(16), max_hr(17), avg_cad(18), max_cad(19), avg_step(142)
+  u8(0x42, 0, 0); u16(18);
+  u8(11, 2, 4, 0x86, 7, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 11, 2, 0x84, 5, 1, 0x00, 16, 1, 0x02, 17, 1, 0x02, 18, 1, 0x02, 19, 1, 0x02, 142, 2, 0x84);
+  u8(0x02); u32(T0); u32(780_000); u32(780_000); u32(206_000); u16(155); u8(1, 142, 152, 82, 91); u16(9300);
+
+  const buf = new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
+  const r = parseFit(buf);
+
+  assert.equal(r.calories, 155);
+  assert.equal(r.maxCadence, 182);
+  assert.equal(r.avgStepLengthM, 0.93);
+  assert.equal(r.laps.length, 2);
+  assert.ok((r.laps[0].avgCadence ?? 0) >= 170);
+  assert.ok((r.laps[0].avgStepLengthM ?? 0) > 0.9);
+  assert.equal(r.intervalLaps?.length, 2);
+  assert.equal(r.intervalLaps?.[0].lap, 1);
+  assert.equal(r.intervalLaps?.[0].calories, 75);
+  assert.equal(r.intervalLaps?.[0].avgCadence, 170);
+  assert.equal(r.intervalLaps?.[0].avgStepLengthM, 0.94);
+
+  // Active run & walk breakdown
+  assert.equal(r.runSec, 720);
+  assert.equal(r.walkSec, 60);
+  assert.ok((r.runAvgCadence ?? 0) >= 171);
+  assert.ok((r.runAvgStepLengthM ?? 0) >= 0.94);
+  assert.ok((r.runAvgHr ?? 0) >= 145);
+  assert.ok((r.runEfficiencyFactor ?? 0) > 1);
+  assert.ok((r.walkPaceSecPerKm ?? 0) >= 950);
+  assert.equal(r.walkAvgHr, 118);
+});
+

@@ -264,7 +264,7 @@ export default function PaceHrChartCard({ workouts, days, className = '' }: Prop
         {hasData ? (
           <div className="h-[250px] w-full sm:h-[280px]">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={points} margin={{ top: 10, right: 6, left: -6, bottom: 0 }}>
+              <LineChart data={points} margin={{ top: 10, right: 6, left: 4, bottom: 0 }}>
                 <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
                 <XAxis
                   dataKey="idx"
@@ -283,7 +283,7 @@ export default function PaceHrChartCard({ workouts, days, className = '' }: Prop
                   fontSize={11}
                   tickLine={false}
                   axisLine={false}
-                  width={44}
+                  width={48}
                   tickFormatter={(v: number) => fmtPace(v)}
                 />
                 <YAxis

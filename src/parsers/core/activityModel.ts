@@ -1,4 +1,4 @@
-import type { LapSplit } from '../../analytics/types.ts';
+import type { IntervalLap, LapSplit } from '../../analytics/types.ts';
 
 export type SportKind = 'running' | 'walking' | 'cycling' | 'swimming' | 'other';
 export type CadenceUnit = 'spm' | 'rpm_per_foot' | 'unknown';
@@ -13,6 +13,7 @@ export interface ActivityPoint {
   /** Cadence ter-normalisasi dalam spm (steps per minute) atau rpm saat bersepeda. */
   cadSpm: number | null;
   speedMs: number | null;
+  stepLengthM?: number | null;
   seg: number;
 }
 
@@ -35,10 +36,14 @@ export interface Activity {
   avgHr: number | null;
   maxHr: number | null;
   avgCadenceSpm: number | null;
+  maxCadenceSpm?: number | null;
+  avgStepLengthM?: number | null;
+  calories?: number | null;
   cadenceUnit: CadenceUnit;
   elevationGainM: number | null;
   eleThresholdM: number;
   laps: LapSplit[];
+  intervalLaps?: IntervalLap[];
   points: ActivityPoint[];
   developerFields?: DeveloperFieldValue[];
 }

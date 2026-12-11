@@ -2,16 +2,18 @@ import Dexie, { type Table } from 'dexie';
 import type { UserProfile, Workout } from '../analytics/types.ts';
 import { mergeAchievementRecords, type AchievementRecord } from '../analytics/achievements.ts';
 import {
+  ACTIVE_CUSTOM_PROGRAM_ID_KEY,
   CUSTOM_PROGRAMS_KEY,
   getActiveCustomProgramId,
   loadCustomPrograms,
-  saveCustomProgram,
+  normalizeCustomProgram,
   setActiveCustomProgramId,
   type CustomProgram,
 } from '../plans/customProgramStore.ts';
 import { mergeWorkouts, normalizeAchievements, parseBackup, PREF_KEYS } from './validate.ts';
 import { migrateLegacyLocalStorage, wipeLocalKeys } from './localKeys.ts';
-import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore.ts';
+import { normalizeScheduleState } from '../plans/schedule.ts';
+import { loadScheduleState, SCHEDULE_KEY } from '../plans/scheduleStore.ts';
 
 export const APP_SCHEMA_VERSION = 5;
 export const DB_SCHEMA_VERSION_KEY = 'laju_schema_version';
@@ -219,7 +221,92 @@ export async function exportBackup(): Promise<string> {
   );
 }
 
-/** Memulihkan cadangan dalam mode 'replace' (ganti semua) atau 'merge' (gabung sesi tanpa duplikat). */
+interface DexieRestoreSnapshot {
+  workouts: Workout[];
+  profiles: UserProfile[];
+  achievements: AchievementRecord[] | null;
+  customPrograms: CustomProgram[] | null;
+}
+
+function isDexieTableUsable(table: unknown): boolean {
+  if (typeof table !== 'object' || table === null) return false;
+  const candidate = table as { toArray?: unknown; clear?: unknown; bulkPut?: unknown };
+  const hasMethods =
+    typeof candidate.toArray === 'function' &&
+    typeof candidate.clear === 'function' &&
+    typeof candidate.bulkPut === 'function';
+  if (!hasMethods) return false;
+  // Di Node tanpa IndexedDB, instance Table Dexie asli memiliki properti `.db` dan akan melempar MissingAPIError;
+  // mock test tidak memiliki `.db` sehingga tetap bisa diuji secara langsung.
+  return typeof indexedDB !== 'undefined' || !('db' in candidate);
+}
+
+function snapshotLocalKeys(keys: readonly string[]): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  if (typeof localStorage === 'undefined') return out;
+  for (const key of keys) {
+    try {
+      out[key] = localStorage.getItem(key);
+    } catch {
+      out[key] = null;
+    }
+  }
+  return out;
+}
+
+function restoreLocalKeys(snapshot: Record<string, string | null>): void {
+  if (typeof localStorage === 'undefined') return;
+  for (const [key, value] of Object.entries(snapshot)) {
+    try {
+      if (value === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, value);
+    } catch {
+      /* abaikan error saat rollback localStorage */
+    }
+  }
+}
+
+async function restoreDexieSnapshot(
+  snapshot: DexieRestoreSnapshot,
+  achievementsDexieReady: boolean,
+  customProgramsDexieReady: boolean,
+): Promise<void> {
+  await db.transaction('rw', [db.workouts, db.userProfile, db.achievements, db.customPrograms], async () => {
+    await db.workouts.clear();
+    if (snapshot.workouts.length > 0) {
+      await db.workouts.bulkAdd(snapshot.workouts);
+    }
+    await db.userProfile.clear();
+    for (const p of snapshot.profiles) {
+      await db.userProfile.put(p);
+    }
+    if (achievementsDexieReady && snapshot.achievements !== null) {
+      await db.achievements.clear();
+      if (snapshot.achievements.length > 0) {
+        await db.achievements.bulkPut(snapshot.achievements);
+      }
+    }
+    if (customProgramsDexieReady && snapshot.customPrograms !== null) {
+      await db.customPrograms.clear();
+      if (snapshot.customPrograms.length > 0) {
+        await db.customPrograms.bulkPut(snapshot.customPrograms);
+      }
+    }
+  });
+}
+
+/**
+ * Memulihkan cadangan dalam mode 'replace' (ganti semua) atau 'merge' (gabung sesi tanpa duplikat).
+ *
+ * Batasan atomisitas & rollback lintas-penyimpanan:
+ * - Seluruh tabel IndexedDB (`workouts`, `userProfile`, `achievements`, `customPrograms`) ditulis dalam satu
+ *   transaksi Dexie agar bersifat atomik penuh di browser; bila salah satu tabel gagal, Dexie membatalkan semuanya.
+ * - `localStorage` (`schedule`, `prefs`, `achievements`, `customPrograms`, `activeCustomProgramId`) tidak memiliki
+ *   transaksi bawaan browser, sehingga pembaruan `localStorage` baru dijalankan SETELAH transaksi IndexedDB berhasil.
+ * - Jika penulisan `localStorage` gagal, fungsi melakukan rollback best-effort terhadap snapshot `localStorage`
+ *   dan kompensasi ke IndexedDB sebelum melempar error. Namun, apabila tab/browser ditutup paksa tepat di antara
+ *   commit IndexedDB dan selesainya penulisan `localStorage` (atau kompensasi gagal), keadaan sementara bisa tidak sinkron.
+ */
 export async function importBackup(
   json: string,
   mode: ImportMode = 'replace',
@@ -231,90 +318,174 @@ export async function importBackup(
     throw new Error('Berkas bukan JSON yang valid.');
   }
   const { workouts, profile, skipped, schedule, prefs, achievements, customPrograms } = parseBackup(data);
-  let added = workouts.length;
-  let profileRestored = false;
 
-  await db.transaction('rw', db.workouts, db.userProfile, async () => {
-    if (mode === 'replace') {
-      await db.workouts.clear();
-      if (workouts.length) await db.workouts.bulkAdd(workouts);
-      if (profile) {
-        await db.userProfile.put(profile);
-        profileRestored = true;
-      }
-    } else {
-      const existing = await db.workouts.toArray();
-      const fresh = mergeWorkouts(existing, workouts);
-      if (fresh.length) await db.workouts.bulkAdd(fresh);
-      added = fresh.length;
-      if (profile && !(await db.userProfile.get('default'))) {
-        await db.userProfile.put(profile);
-        profileRestored = true;
-      }
-    }
-  });
-
-  const scheduleApplied = mode === 'replace' && schedule !== null;
-  if (scheduleApplied && schedule) saveScheduleState(schedule);
-
-  const prefsApplied = mode === 'replace' && prefs !== null;
-  if (prefsApplied && prefs) {
-    for (const [k, v] of Object.entries(prefs)) {
-      try {
-        localStorage.setItem(k, v);
-      } catch {
-        /* abaikan */
-      }
-    }
-  }
-
+  // Tahap 1: Susun & validasi seluruh payload baru di memori sebelum mengubah atau menghapus data apa pun.
+  const now = Date.now();
+  let nextAchievements: AchievementRecord[] | null = null;
   if (achievements !== null) {
-    await writeStoredAchievements(achievements, mode);
+    if (mode === 'merge') {
+      const existing = await readStoredAchievements();
+      nextAchievements = mergeAchievementRecords(existing, achievements);
+    } else {
+      nextAchievements = [...achievements];
+    }
   } else if (mode === 'replace') {
-    await writeStoredAchievements([], 'replace');
+    nextAchievements = [];
   }
 
+  let nextPrograms: CustomProgram[] | null = null;
+  let nextActiveProgramId: string | null | undefined;
   if (customPrograms !== null) {
+    const normalizedIncoming: CustomProgram[] = [];
+    for (const prog of customPrograms) {
+      const normalized = normalizeCustomProgram({
+        ...prog,
+        createdAt: prog.createdAt ?? now,
+        updatedAt: prog.updatedAt ?? now,
+      });
+      if (!normalized) {
+        throw new Error('Data program kustom di berkas cadangan tidak valid.');
+      }
+      normalizedIncoming.push(normalized);
+    }
+
     if (mode === 'replace') {
-      try {
-        if (typeof localStorage !== 'undefined') {
-          localStorage.removeItem(CUSTOM_PROGRAMS_KEY);
-        }
-      } catch {
-        /* abaikan */
-      }
-      try {
-        if (typeof indexedDB !== 'undefined' && db.customPrograms && typeof db.customPrograms.clear === 'function') {
-          await db.customPrograms.clear();
-        }
-      } catch {
-        /* abaikan */
-      }
-      setActiveCustomProgramId(null);
-      for (const prog of customPrograms) {
-        await saveCustomProgram(prog);
-      }
+      nextPrograms = [...normalizedIncoming].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
       const rawActive =
         typeof data === 'object' &&
         data !== null &&
         typeof (data as Record<string, unknown>).activeCustomProgramId === 'string'
           ? ((data as Record<string, unknown>).activeCustomProgramId as string)
           : null;
-      const resolvedActive =
-        (rawActive && customPrograms.find((p) => p.id === rawActive)?.id) ??
-        customPrograms.find((p) => p.status === 'active')?.id ??
-        customPrograms[0]?.id ??
+      nextActiveProgramId =
+        (rawActive && nextPrograms.find((p) => p.id === rawActive)?.id) ??
+        nextPrograms.find((p) => p.status === 'active')?.id ??
+        nextPrograms[0]?.id ??
         null;
-      setActiveCustomProgramId(resolvedActive);
     } else {
       const existing = await loadCustomPrograms();
       const existingIds = new Set(existing.map((p) => p.id));
-      for (const prog of customPrograms) {
-        if (!existingIds.has(prog.id)) {
-          await saveCustomProgram(prog);
+      const fresh = normalizedIncoming.filter((p) => !existingIds.has(p.id));
+      nextPrograms = [...existing, ...fresh].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
+    }
+  }
+
+  const scheduleApplied = mode === 'replace' && schedule !== null;
+  let nextScheduleJson: string | null = null;
+  if (scheduleApplied && schedule) {
+    const nextSchedule = { ...schedule, initialized: true };
+    const normalizedSchedule = normalizeScheduleState(nextSchedule) ?? nextSchedule;
+    nextScheduleJson = JSON.stringify(normalizedSchedule);
+  }
+
+  const prefsApplied = mode === 'replace' && prefs !== null;
+
+  // Tahap 2: Ambil snapshot state sebelumnya (IndexedDB + localStorage) untuk rollback.
+  const achievementsDexieReady = isDexieTableUsable(db.achievements);
+  const customProgramsDexieReady = isDexieTableUsable(db.customPrograms);
+
+  const [prevWorkouts, prevProfiles, prevAchievementsDexie, prevCustomProgramsDexie] = await Promise.all([
+    db.workouts.toArray(),
+    db.userProfile.toArray(),
+    achievementsDexieReady ? db.achievements.toArray() : Promise.resolve(null),
+    customProgramsDexieReady ? db.customPrograms.toArray() : Promise.resolve(null),
+  ]);
+  const dexieSnapshot: DexieRestoreSnapshot = {
+    workouts: prevWorkouts,
+    profiles: prevProfiles,
+    achievements: prevAchievementsDexie,
+    customPrograms: prevCustomProgramsDexie,
+  };
+
+  const keysToSnapshot: string[] = [
+    SCHEDULE_KEY,
+    ACHIEVEMENTS_STORAGE_KEY,
+    CUSTOM_PROGRAMS_KEY,
+    ACTIVE_CUSTOM_PROGRAM_ID_KEY,
+    ...PREF_KEYS,
+  ];
+  const prevLocalStorage = snapshotLocalKeys(keysToSnapshot);
+
+  let added = workouts.length;
+  let profileRestored = false;
+
+  // Tahap 3: Terapkan seluruh perubahan IndexedDB dalam satu transaksi Dexie.
+  try {
+    await db.transaction('rw', [db.workouts, db.userProfile, db.achievements, db.customPrograms], async () => {
+      if (mode === 'replace') {
+        await db.workouts.clear();
+        if (workouts.length) await db.workouts.bulkAdd(workouts);
+        if (profile) {
+          await db.userProfile.put(profile);
+          profileRestored = true;
+        }
+      } else {
+        const existing = await db.workouts.toArray();
+        const fresh = mergeWorkouts(existing, workouts);
+        if (fresh.length) await db.workouts.bulkAdd(fresh);
+        added = fresh.length;
+        if (profile && !(await db.userProfile.get('default'))) {
+          await db.userProfile.put(profile);
+          profileRestored = true;
+        }
+      }
+
+      if (nextAchievements !== null && achievementsDexieReady) {
+        if (mode === 'replace') await db.achievements.clear();
+        if (nextAchievements.length > 0) await db.achievements.bulkPut(nextAchievements);
+      }
+
+      if (nextPrograms !== null && customProgramsDexieReady) {
+        if (mode === 'replace') await db.customPrograms.clear();
+        if (nextPrograms.length > 0) await db.customPrograms.bulkPut(nextPrograms);
+      }
+    });
+  } catch (dbErr) {
+    // Jika transaksi tidak didukung penuh oleh mock/lingkungan non-IDB, pulihkan snapshot semampunya.
+    try {
+      await restoreDexieSnapshot(dexieSnapshot, achievementsDexieReady, customProgramsDexieReady);
+    } catch {
+      /* abaikan error kompensasi agar error asli tetap dilempar */
+    }
+    throw dbErr;
+  }
+
+  // Tahap 4: Terapkan perubahan localStorage HANYA setelah penulisan IndexedDB berhasil.
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (scheduleApplied && nextScheduleJson !== null) {
+        localStorage.setItem(SCHEDULE_KEY, nextScheduleJson);
+      }
+
+      if (prefsApplied && prefs) {
+        for (const [k, v] of Object.entries(prefs)) {
+          localStorage.setItem(k, v);
+        }
+      }
+
+      if (nextAchievements !== null) {
+        localStorage.setItem(ACHIEVEMENTS_STORAGE_KEY, JSON.stringify(nextAchievements));
+      }
+
+      if (nextPrograms !== null) {
+        if (nextPrograms.length > 0) {
+          localStorage.setItem(CUSTOM_PROGRAMS_KEY, JSON.stringify(nextPrograms));
+        } else {
+          localStorage.removeItem(CUSTOM_PROGRAMS_KEY);
+        }
+        if (mode === 'replace') {
+          setActiveCustomProgramId(nextActiveProgramId ?? null);
         }
       }
     }
+  } catch (localErr) {
+    restoreLocalKeys(prevLocalStorage);
+    try {
+      await restoreDexieSnapshot(dexieSnapshot, achievementsDexieReady, customProgramsDexieReady);
+    } catch {
+      /* abaikan error kompensasi agar error asli tetap dilempar */
+    }
+    throw localErr;
   }
 
   return {

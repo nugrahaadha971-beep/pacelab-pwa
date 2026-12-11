@@ -1,4 +1,4 @@
-import type { LapSplit } from '../../analytics/types.ts';
+import type { IntervalLap, LapSplit } from '../../analytics/types.ts';
 import type { Activity, ActivityPoint, SportKind } from './activityModel.ts';
 import { decodeFit, type FitMessage } from './fitDecoder.ts';
 import { formatFitDeviceName } from './garminProducts.ts';
@@ -103,6 +103,24 @@ const num = (msg: FitMessage | undefined, field: number): number | null => {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 };
 
+/** Normalisasi raw FIT step_length (0.1 mm sesuai FIT SDK scale 10, atau mm / cm) ke meter. */
+export function normalizeStepLengthM(raw: number | null): number | null {
+  if (raw == null || !Number.isFinite(raw) || raw <= 0) return null;
+  let meters: number;
+  if (raw >= 3000 && raw <= 30000) meters = raw / 10_000;
+  else if (raw >= 300 && raw < 3000) meters = raw / 1000;
+  else if (raw >= 30 && raw < 300) meters = raw / 100;
+  else return null;
+  return meters >= 0.3 && meters <= 2.8 ? Math.round(meters * 1000) / 1000 : null;
+}
+
+const deriveStepLengthM = (speedMs: number | null, cadSpm: number | null): number | null => {
+  if (speedMs == null || !Number.isFinite(speedMs) || speedMs <= 0.3) return null;
+  if (cadSpm == null || !Number.isFinite(cadSpm) || cadSpm <= 30) return null;
+  const meters = speedMs / (cadSpm / 60);
+  return meters >= 0.3 && meters <= 2.8 ? Math.round(meters * 1000) / 1000 : null;
+};
+
 export function sportKindOf(sportCode: number | null, subSportCode: number | null): SportKind {
   // sub_sport 0x0F (15) = hiking, 29/30 = speed/casual walking, atau sport 11/17 = walking/hiking masuk kategori jalan kaki
   if (
@@ -137,6 +155,7 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
   const decoded = decodeFit(buf);
   const fileId = decoded.messages.find((m) => m.globalMsgNum === 0)?.fields;
   const sessions = decoded.messages.filter((m) => m.globalMsgNum === 18).map((m) => m.fields);
+  const lapMsgs = decoded.messages.filter((m) => m.globalMsgNum === 19).map((m) => m.fields);
   const records = decoded.messages.filter((m) => m.globalMsgNum === 20).map((m) => m.fields);
 
   const sess = sessions[0];
@@ -186,6 +205,10 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
   let lapT0 = tsList[0];
   let hrSum = 0;
   let hrN = 0;
+  let cadSum = 0;
+  let cadN = 0;
+  let stepSum = 0;
+  let stepN = 0;
   let prevTs: number | undefined;
   let prevD: number | undefined;
   let lapPaused = 0;
@@ -197,7 +220,7 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
     const dM = distRaw != null ? distRaw / 100 : null;
     const hr = num(r, 3);
     const cadRaw = num(r, 4);
-    const cadSpm = cadRaw != null ? (cadRaw >= 120 ? cadRaw : cadRaw * 2) : null;
+    const cadSpm = cadRaw != null && cadRaw > 0 ? (cadRaw >= 120 ? cadRaw : cadRaw * 2) : null;
     const latRaw = num(r, 0);
     const lonRaw = num(r, 1);
     const eleRaw = num(r, 78) ?? num(r, 2);
@@ -208,6 +231,8 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
       const dt = tsSec - prevTs;
       if (dt > 0) speedMs = (dM - prevD) / dt;
     }
+
+    const stepLengthM = normalizeStepLengthM(num(r, 85)) ?? deriveStepLengthM(speedMs, cadSpm);
 
     if (tsSec != null) {
       points.push({
@@ -220,6 +245,7 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
         cadSpm,
         speedMs,
         seg: 0,
+        ...(stepLengthM != null ? { stepLengthM } : {}),
       });
     }
 
@@ -234,21 +260,143 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
         hrSum += hr;
         hrN++;
       }
+      if (cadSpm != null) {
+        cadSum += cadSpm;
+        cadN++;
+      }
+      if (stepLengthM != null) {
+        stepSum += stepLengthM;
+        stepN++;
+      }
       if (dM - lapD0 >= 1000 && lapT0 !== undefined) {
         const movingLapSec = Math.max(1, tsSec - lapT0 - lapPaused);
         laps.push({
           km: laps.length + 1,
           paceSec: (movingLapSec * 1000) / (dM - lapD0),
           avgHr: hrN ? Math.round(hrSum / hrN) : null,
+          ...(cadN > 0 ? { avgCadence: Math.round(cadSum / cadN) } : {}),
+          ...(stepN > 0 ? { avgStepLengthM: Math.round((stepSum / stepN) * 100) / 100 } : {}),
         });
         lapD0 = dM;
         lapT0 = tsSec;
         hrSum = 0;
         hrN = 0;
+        cadSum = 0;
+        cadN = 0;
+        stepSum = 0;
+        stepN = 0;
         lapPaused = 0;
       }
     }
   }
+
+  // Ekstraksi pesan FIT `lap` (globalMsgNum 19) untuk Split per Lap (Interval)
+  const intervalLaps: IntervalLap[] = [];
+  let prevLapEndMs: number | null = startedAtMs;
+  for (let i = 0; i < lapMsgs.length; i++) {
+    const lap = lapMsgs[i];
+    const lapTimerRaw = num(lap, 8);
+    const lapElapsedRaw = num(lap, 7);
+    const durSec =
+      lapTimerRaw != null && lapTimerRaw > 0
+        ? lapTimerRaw / 1000
+        : lapElapsedRaw != null && lapElapsedRaw > 0
+          ? lapElapsedRaw / 1000
+          : 0;
+    const distRaw = num(lap, 9);
+    const lapDistM = distRaw != null ? distRaw / 100 : 0;
+    const spdRaw = num(lap, 110) ?? num(lap, 13);
+    const lapAvgSpeedMs = spdRaw != null && spdRaw > 0 ? spdRaw / 1000 : null;
+    const lapCal = num(lap, 11);
+
+    const startRaw = num(lap, 2);
+    const endRaw = num(lap, 253);
+    const lapStartMs: number | null = startRaw != null ? (startRaw + FIT_EPOCH_OFFSET) * 1000 : prevLapEndMs;
+    const lapEndMs: number | null =
+      endRaw != null
+        ? (endRaw + FIT_EPOCH_OFFSET) * 1000
+        : lapStartMs != null && lapElapsedRaw != null && lapElapsedRaw > 0
+          ? lapStartMs + lapElapsedRaw
+          : lapStartMs != null && durSec > 0
+            ? lapStartMs + durSec * 1000
+            : null;
+    if (lapEndMs != null) prevLapEndMs = lapEndMs;
+
+    const lapPts =
+      lapStartMs != null && lapEndMs != null && lapEndMs >= lapStartMs
+        ? points.filter((p) => p.tMs >= lapStartMs && p.tMs <= lapEndMs)
+        : [];
+    const ptHrs = lapPts.map((p) => p.hr).filter((x): x is number => x != null && x > 0);
+    const ptCads = lapPts.map((p) => p.cadSpm).filter((x): x is number => x != null && x > 0);
+    const ptSteps = lapPts.map((p) => p.stepLengthM).filter((x): x is number => x != null && x > 0);
+
+    const lapHr = num(lap, 15) ?? (mean(ptHrs) != null ? Math.round(mean(ptHrs)!) : null);
+    const lapCadRaw = num(lap, 17);
+    const lapCadSpm =
+      lapCadRaw != null && lapCadRaw > 0
+        ? Math.round(lapCadRaw >= 120 ? lapCadRaw : lapCadRaw * 2)
+        : mean(ptCads) != null
+          ? Math.round(mean(ptCads)!)
+          : null;
+
+    const effectiveSpeedMs = lapAvgSpeedMs ?? (lapDistM > 0 && durSec > 0 ? lapDistM / durSec : null);
+    const paceSec =
+      lapDistM > 0 && durSec > 0
+        ? durSec / (lapDistM / 1000)
+        : effectiveSpeedMs != null && effectiveSpeedMs > 0
+          ? 1000 / effectiveSpeedMs
+          : 0;
+
+    const stepFromLap = normalizeStepLengthM(num(lap, 134) ?? num(lap, 115));
+    const stepFromPts = mean(ptSteps);
+    const stepDerived = deriveStepLengthM(effectiveSpeedMs, lapCadSpm);
+    const rawStep = stepFromLap ?? stepFromPts ?? stepDerived;
+    const avgStepLengthM =
+      rawStep != null && rawStep >= 0.3 && rawStep <= 2.8 ? Math.round(rawStep * 100) / 100 : null;
+
+    if (durSec > 0 || lapDistM > 0) {
+      intervalLaps.push({
+        lap: i + 1,
+        durationSec: Math.round(durSec),
+        distanceKm: Math.round((lapDistM / 1000) * 1000) / 1000,
+        paceSec: paceSec > 0 && Number.isFinite(paceSec) ? Math.round(paceSec * 10) / 10 : 0,
+        avgHr: lapHr != null ? Math.round(lapHr) : null,
+        ...(lapCadSpm != null ? { avgCadence: lapCadSpm } : {}),
+        ...(avgStepLengthM != null ? { avgStepLengthM } : {}),
+        ...(lapCal != null && lapCal >= 0 ? { calories: Math.round(lapCal) } : {}),
+      });
+    }
+  }
+
+  const sessMaxCadRaw = num(sess, 19);
+  const sessMaxCad =
+    sessMaxCadRaw != null && sessMaxCadRaw > 0
+      ? Math.round(sessMaxCadRaw >= 120 ? sessMaxCadRaw : sessMaxCadRaw * 2)
+      : null;
+  const ptCadsAll = points.map((p) => p.cadSpm).filter((x): x is number => x != null && x > 0);
+  const ptMaxCad = ptCadsAll.length ? Math.round(Math.max(...ptCadsAll)) : null;
+  const maxCadenceSpm =
+    sessMaxCad != null && ptMaxCad != null
+      ? Math.max(sessMaxCad, ptMaxCad)
+      : (sessMaxCad ?? ptMaxCad);
+
+  const sessStepM = normalizeStepLengthM(num(sess, 142) ?? num(sess, 134));
+  const ptStepMean = mean(points.map((p) => p.stepLengthM).filter((x): x is number => x != null && x > 0));
+  const avgStepLengthM =
+    sessStepM != null
+      ? Math.round(sessStepM * 100) / 100
+      : ptStepMean != null
+        ? Math.round(ptStepMean * 100) / 100
+        : null;
+
+  const sessCalories = num(sess, 11);
+  const lapCaloriesSum = intervalLaps.reduce((s, l) => s + (l.calories ?? 0), 0);
+  const calories =
+    sessCalories != null && sessCalories >= 0
+      ? Math.round(sessCalories)
+      : intervalLaps.some((l) => l.calories != null)
+        ? lapCaloriesSum
+        : null;
 
   const devFields = decoded.messages.flatMap((m) =>
     m.developerFields.map((df) => ({ name: df.name, value: df.value, ...(df.units ? { units: df.units } : {}) })),
@@ -267,10 +415,14 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
     avgHr: num(sess, 16) ?? (mean(hrs) != null ? Math.round(mean(hrs)!) : null),
     maxHr: num(sess, 17) ?? (hrs.length ? Math.max(...hrs) : null),
     avgCadenceSpm,
+    ...(maxCadenceSpm != null ? { maxCadenceSpm } : {}),
+    ...(avgStepLengthM != null ? { avgStepLengthM } : {}),
+    ...(calories != null ? { calories } : {}),
     cadenceUnit: cadPerFoot != null ? (cadPerFoot >= 120 ? 'spm' : 'rpm_per_foot') : 'unknown',
     elevationGainM: num(sess, 22),
     eleThresholdM: 0,
     laps,
+    ...(intervalLaps.length > 0 ? { intervalLaps } : {}),
     points,
     ...(devFields.length > 0 ? { developerFields: devFields } : {}),
   };

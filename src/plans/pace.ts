@@ -11,7 +11,8 @@ export type PaceKey = 'mile' | 'k5' | 'k10' | 'tempo' | 'rec' | 'best';
 const COL = { mile: 0, k5: 2, k10: 3, tempo: 4, rec: 5 } as const;
 
 export function fmtPace(sec: number): string {
-  const x = Math.round(sec);
+  if (!Number.isFinite(sec) || sec <= 0) return '0:00';
+  const x = Math.max(0, Math.round(sec));
   return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`;
 }
 

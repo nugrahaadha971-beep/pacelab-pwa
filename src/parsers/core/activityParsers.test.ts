@@ -439,4 +439,23 @@ describe('activityAnalysis & toDraft parity (Item 2)', () => {
     assert.ok(draft.splitRatio != null && draft.splitRatio < 1);
     assert.ok(draft.hrZonePct && draft.hrZonePct.reduce((s, x) => s + x, 0) === 100);
   });
+
+  it('menganggap segmen lambat dengan kadens >= 135 spm sebagai lari aktif dan menghitung step length dari speed/cadence', () => {
+    const t0 = Date.parse('2026-11-20T06:00:00Z');
+    const mPerDeg = 111_195;
+    // Speed 1.75 m/s (< 1.8 m/s) tetapi kadens 150 spm (>= 135 spm) tetap masuk runSec
+    const pts: GpxPointInput[] = [
+      { lat: -6.2, lon: 106.8, ele: 10, t: t0, hr: 138, cad: 150 },
+      { lat: -6.2 + (175 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 100_000, hr: 140, cad: 150 },
+      // Segmen jalan: speed 1.2 m/s, kadens 112 spm
+      { lat: -6.2 + (223 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 140_000, hr: 120, cad: 112 },
+    ];
+    const draft = toDraft(gpxPointsToActivity(pts, { cadenceUnit: 'spm' }), 190);
+    assert.equal(draft.runSec, 100);
+    assert.equal(draft.walkSec, 40);
+    assert.equal(draft.runAvgCadence, 150);
+    // 1.75 / (150 / 60) = 0.70 m
+    assert.equal(draft.runAvgStepLengthM, 0.7);
+    assert.equal(draft.walkAvgHr, 120);
+  });
 });

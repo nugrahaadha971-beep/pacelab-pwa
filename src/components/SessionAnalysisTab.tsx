@@ -78,6 +78,17 @@ const HR_ZONE_META = [
 const dec1 = (x: number) => x.toFixed(1).replace('.', ',');
 const dec2 = (x: number) => x.toFixed(2).replace('.', ',');
 const fmtMinShort = (sec: number) => Math.round(sec / 60);
+const fmtPaceSafe = (sec: number) => {
+  if (!Number.isFinite(sec) || sec <= 0) return '–';
+  const s = Math.max(0, Math.round(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
+const fmtLapDur = (sec: number) => {
+  if (!Number.isFinite(sec) || sec <= 0) return '–';
+  if (sec >= 3600) return fmtHms(sec);
+  const s = Math.max(0, Math.round(sec));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+};
 
 function splitStrategyMeta(ratio: number): { label: string; tone: Exclude<Tone, 'neutral'> } {
   if (ratio < 0.99) return { label: 'Negative Split', tone: 'good' };
@@ -96,6 +107,8 @@ interface LapChartPoint {
   km: string;
   pace: number;
   hr: number | null;
+  cadence: number | null;
+  stepLengthM: number | null;
 }
 
 interface LapTooltipProps {
@@ -115,12 +128,24 @@ function LapChartTooltip({ active, label, payload, elevationGain }: LapTooltipPr
       <div className="mt-1.5 space-y-1 tabular-nums">
         <div className="flex items-center justify-between gap-4">
           <span className="text-zinc-400">Pace</span>
-          <span className="font-mono font-bold text-[#BEF264]">{fmtPace(pt.pace)} /km</span>
+          <span className="font-mono font-bold text-[#BEF264]">{fmtPaceSafe(pt.pace)} /km</span>
         </div>
         {pt.hr != null && (
           <div className="flex items-center justify-between gap-4">
             <span className="text-zinc-400">HR</span>
             <span className="font-mono font-bold text-sky-400">{pt.hr} bpm</span>
+          </div>
+        )}
+        {pt.cadence != null && (
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-zinc-400">Kadens</span>
+            <span className="font-mono font-bold text-amber-400">{pt.cadence} spm</span>
+          </div>
+        )}
+        {pt.stepLengthM != null && (
+          <div className="flex items-center justify-between gap-4">
+            <span className="text-zinc-400">Langkah</span>
+            <span className="font-mono font-semibold text-zinc-200">{dec2(pt.stepLengthM)} m</span>
           </div>
         )}
         {elevationGain != null && elevationGain > 0 && (
@@ -191,8 +216,9 @@ function HrZoneBar({ range, avgHr, peakHr }: { range: [number, number]; avgHr: n
 }
 
 /** Tampilan analisis mendalam untuk 1 sesi lari (dipakai di sheet detail Riwayat). */
-export function SessionDetailView({ item }: { item: SessionAnalysis }) {
+export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; shoeName?: string | null }) {
   const { workout: w, metrics: m } = item;
+  const [showCadence, setShowCadence] = useState(true);
 
   const lapChart: LapChartPoint[] = w.laps
     .filter((l) => l.paceSec > 0 && Number.isFinite(l.paceSec))
@@ -200,16 +226,22 @@ export function SessionDetailView({ item }: { item: SessionAnalysis }) {
       km: `Km ${l.km}`,
       pace: Math.round(l.paceSec),
       hr: l.avgHr != null && l.avgHr > 0 ? Math.round(l.avgHr) : null,
+      cadence: l.avgCadence != null && l.avgCadence > 0 ? Math.round(l.avgCadence) : null,
+      stepLengthM: l.avgStepLengthM != null && l.avgStepLengthM > 0 ? l.avgStepLengthM : null,
     }));
 
   const hasLapHr = lapChart.some((d) => d.hr != null);
+  const hasLapCadence = lapChart.some((d) => d.cadence != null);
   const hrValues = lapChart.map((d) => d.hr).filter((v): v is number => v != null);
+  const cadValues = lapChart.map((d) => d.cadence).filter((v): v is number => v != null);
   const minHrY = item.targetHrRange
     ? Math.min(item.targetHrRange[0] - 10, ...(hrValues.length ? hrValues : [item.targetHrRange[0]]))
     : Math.min(...(hrValues.length ? hrValues : [100]));
   const maxHrY = item.targetHrRange
     ? Math.max(item.targetHrRange[1] + 10, ...(hrValues.length ? hrValues : [item.targetHrRange[1]]))
     : Math.max(...(hrValues.length ? hrValues : [180]));
+  const minCadY = cadValues.length ? Math.max(100, Math.min(...cadValues) - 10) : 140;
+  const maxCadY = cadValues.length ? Math.max(...cadValues) + 10 : 200;
 
   const hasRunWalk = w.runSec != null && w.walkSec != null && w.runSec + w.walkSec > 0;
   const totalMoveSec = hasRunWalk ? (w.runSec ?? 0) + (w.walkSec ?? 0) : 0;
@@ -219,39 +251,74 @@ export function SessionDetailView({ item }: { item: SessionAnalysis }) {
   const splitRatio = w.splitRatio ?? (m.firstHalfPaceSec && m.secondHalfPaceSec ? m.secondHalfPaceSec / m.firstHalfPaceSec : null);
   const splitMeta = splitRatio != null ? splitStrategyMeta(splitRatio) : null;
 
+  const hrSubText = [
+    m.peakHr != null ? `Maks ${Math.round(m.peakHr)} bpm` : null,
+    m.avgHrPctLabel,
+  ]
+    .filter(Boolean)
+    .join(' • ');
+
+  const paceSubText = [
+    m.runPaceSecPerKm != null ? `Lari ${fmtPaceSafe(m.runPaceSecPerKm)}/km` : null,
+    m.splitDeltaSec != null ? `Split ${m.splitDeltaSec > 0 ? '+' : ''}${Math.round(m.splitDeltaSec)} dtk` : null,
+  ]
+    .filter(Boolean)
+    .join(' • ');
+
+  const efSubText = [
+    m.runEf != null ? `EF Lari ${dec2(m.runEf)}` : null,
+    m.efDiffPct != null ? `${m.efDiffPct >= 0 ? '+' : ''}${dec1(m.efDiffPct)}% vs 28 hr` : null,
+  ]
+    .filter(Boolean)
+    .join(' • ');
+
+  const hasLapCadCol = w.laps.some((l) => l.avgCadence != null && l.avgCadence > 0);
+  const hasLapStepCol = w.laps.some((l) => l.avgStepLengthM != null && l.avgStepLengthM > 0);
+  const intervalLaps = w.intervalLaps ?? [];
+
   return (
     <div className="space-y-4">
-      {/* Status & Ringkasan 1 Kalimat */}
+      {/* Banner Evaluasi Target & Catatan Biomekanik */}
       <div className="sport-subcard p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <StatusPill tone={STATUS_PILL_TONE[item.status]}>{item.verdictLabel}</StatusPill>
           <span className="text-[11px] font-medium text-zinc-400">{item.targetZoneLabel}</span>
         </div>
         <p className="mt-2 text-xs leading-snug text-zinc-200">{item.summary}</p>
+        {m.biomechanicalNote && (
+          <p className="mt-2 border-t border-white/[0.06] pt-2 text-[11px] leading-snug text-amber-300/90">
+            {m.biomechanicalNote}
+          </p>
+        )}
       </div>
 
-      {/* 4 Metrik Inti Sesi */}
-      <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-4">
+      {/* Grid Metrik Inti 2x3 */}
+      <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-3">
         <div className="sport-subcard p-3">
           <div className="font-medium text-zinc-400">Detak Jantung</div>
           <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-white">
             {m.avgHr != null ? `${Math.round(m.avgHr)} bpm` : '–'}
           </div>
-          <div className="mt-0.5 tabular-nums text-zinc-400">
-            {m.peakHr != null ? `Maks ${Math.round(m.peakHr)} bpm` : '–'}
-          </div>
+          <div className="mt-0.5 tabular-nums text-[11px] text-zinc-400">{hrSubText || '–'}</div>
         </div>
 
         <div className="sport-subcard p-3">
           <div className="font-medium text-zinc-400">Pace & Split</div>
           <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-[#BEF264]">
-            {fmtPace(w.avgPaceSecPerKm)}
+            {fmtPaceSafe(w.avgPaceSecPerKm)}
             <span className="ml-0.5 font-sans text-xs font-normal text-zinc-400">/km</span>
           </div>
-          <div className="mt-0.5 tabular-nums text-zinc-400">
-            {m.splitDeltaSec != null
-              ? `Split: ${m.splitDeltaSec > 0 ? '+' : ''}${Math.round(m.splitDeltaSec)} dtk`
-              : '–'}
+          <div className="mt-0.5 tabular-nums text-[11px] text-zinc-400">{paceSubText || '–'}</div>
+        </div>
+
+        <div className="sport-subcard p-3">
+          <div className="font-medium text-zinc-400">Kadens & Langkah</div>
+          <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-amber-400">
+            {m.runAvgCadence != null ? `${m.runAvgCadence} spm` : '–'}
+          </div>
+          <div className="mt-0.5 tabular-nums text-[11px] text-zinc-400">
+            {m.runAvgStepLengthM != null ? `Langkah ${dec2(m.runAvgStepLengthM)} m` : 'Langkah –'}
+            {m.maxCadence != null ? ` (Maks ${m.maxCadence})` : ''}
           </div>
         </div>
 
@@ -260,24 +327,32 @@ export function SessionDetailView({ item }: { item: SessionAnalysis }) {
           <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-sky-400">
             {m.ef != null ? dec2(m.ef) : '–'}
           </div>
-          <div className="mt-0.5 tabular-nums text-zinc-400">
-            {m.efDiffPct != null
-              ? `${m.efDiffPct >= 0 ? '+' : ''}${dec1(m.efDiffPct)}% vs 28 hr`
-              : 'Kecepatan ÷ HR'}
-          </div>
+          <div className="mt-0.5 tabular-nums text-[11px] text-zinc-400">{efSubText || 'Kecepatan ÷ HR'}</div>
         </div>
 
         <div className="sport-subcard p-3">
-          <div className="font-medium text-zinc-400">Drift & TRIMP</div>
+          <div className="font-medium text-zinc-400">Beban & Drift</div>
           <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-white">
-            {m.driftPct != null ? `${dec1(m.driftPct)}%` : '–'}
+            TRIMP {Math.round(m.trimp)}
             {w.elevationGain != null && w.elevationGain > 0 && (
               <span className="ml-1.5 inline-flex items-center gap-0.5 font-mono text-xs font-semibold text-zinc-300">
                 <Mountain size={12} aria-hidden />+{Math.round(w.elevationGain)}m
               </span>
             )}
           </div>
-          <div className="mt-0.5 tabular-nums text-zinc-400">TRIMP {Math.round(m.trimp)}</div>
+          <div className="mt-0.5 tabular-nums text-[11px] text-zinc-400">
+            {m.driftPct != null ? `Drift ${dec1(m.driftPct)}%` : (m.driftReason ?? 'Drift –')}
+          </div>
+        </div>
+
+        <div className="sport-subcard p-3">
+          <div className="font-medium text-zinc-400">Kalori & Sepatu</div>
+          <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-white">
+            {m.calories != null ? `${m.calories} kkal` : '–'}
+          </div>
+          <div className="mt-0.5 truncate text-[11px] text-zinc-400" title={shoeName ?? undefined}>
+            {shoeName || '–'}
+          </div>
         </div>
       </div>
 
@@ -296,9 +371,25 @@ export function SessionDetailView({ item }: { item: SessionAnalysis }) {
             <div style={{ width: `${runPct}%`, backgroundColor: '#BEF264' }} />
             <div style={{ width: `${walkPct}%`, backgroundColor: '#38BDF8' }} />
           </div>
-          <div className="flex justify-between text-xs font-mono tabular-nums text-zinc-300">
-            <span className="text-[#BEF264]">Lari {fmtMinShort(w.runSec ?? 0)}m ({runPct}%)</span>
-            <span className="text-sky-400">Jalan {fmtMinShort(w.walkSec ?? 0)}m ({walkPct}%)</span>
+          <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
+            <div>
+              <div className="text-[#BEF264]">Lari {fmtMinShort(w.runSec ?? 0)}m ({runPct}%)</div>
+              {(m.runPaceSecPerKm != null || m.runAvgHr != null) && (
+                <div className="mt-0.5 text-[11px] text-zinc-400">
+                  {m.runPaceSecPerKm != null ? `${fmtPaceSafe(m.runPaceSecPerKm)}/km` : '–'}
+                  {m.runAvgHr != null ? ` • ${m.runAvgHr} bpm` : ''}
+                </div>
+              )}
+            </div>
+            <div className="text-right">
+              <div className="text-sky-400">Jalan {fmtMinShort(w.walkSec ?? 0)}m ({walkPct}%)</div>
+              {(m.walkPaceSecPerKm != null || m.walkAvgHr != null) && (
+                <div className="mt-0.5 text-[11px] text-zinc-400">
+                  {m.walkPaceSecPerKm != null ? `${fmtPaceSafe(m.walkPaceSecPerKm)}/km` : '–'}
+                  {m.walkAvgHr != null ? ` • ${m.walkAvgHr} bpm` : ''}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -349,22 +440,36 @@ export function SessionDetailView({ item }: { item: SessionAnalysis }) {
         <HrZoneBar range={item.targetHrRange} avgHr={m.avgHr} peakHr={m.peakHr} />
       )}
 
-      {/* Grafik Pace & HR per Kilometer */}
+      {/* Grafik Pace, HR & Kadens per Kilometer */}
       {lapChart.length >= 2 && (
         <div className="sport-subcard p-3.5">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-bold text-zinc-200">
-              Pace {hasLapHr ? '& HR ' : ''}per Km
+              Pace{hasLapHr ? ', HR' : ''}{hasLapCadence ? ' & Kadens' : ''} per Km
             </h3>
-            <div className="flex items-center gap-3 text-[11px]">
+            <div className="flex flex-wrap items-center gap-3 text-[11px]">
               <span className="font-semibold text-[#BEF264]">● Pace</span>
               {hasLapHr && <span className="font-semibold text-sky-400">● HR</span>}
+              {hasLapCadence && (
+                <button
+                  type="button"
+                  aria-pressed={showCadence}
+                  onClick={() => setShowCadence((v) => !v)}
+                  className={`rounded-lg border px-2 py-0.5 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                    showCadence
+                      ? 'border-amber-400/40 bg-amber-400/15 text-amber-300'
+                      : 'border-white/10 bg-[#121215] text-zinc-500 hover:text-zinc-300'
+                  }`}
+                >
+                  ● Kadens
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="h-[180px] w-full">
+          <div className="h-[185px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={lapChart} margin={{ top: 8, right: hasLapHr ? 4 : 8, left: -10, bottom: 0 }}>
+              <ComposedChart data={lapChart} margin={{ top: 8, right: hasLapHr ? 4 : 8, left: 4, bottom: 0 }}>
                 <defs>
                   <linearGradient id={`lapPaceGrad-${w.id ?? w.date}`} x1="0" y1="0" x2="0" y2="1">
                     <stop offset="0%" stopColor="#BEF264" stopOpacity={0.28} />
@@ -390,8 +495,8 @@ export function SessionDetailView({ item }: { item: SessionAnalysis }) {
                   fontSize={10}
                   tickLine={false}
                   axisLine={false}
-                  width={40}
-                  tickFormatter={(v: number) => fmtPace(v)}
+                  width={46}
+                  tickFormatter={(v: number) => fmtPaceSafe(Number(v))}
                 />
                 {hasLapHr && (
                   <YAxis
@@ -404,6 +509,9 @@ export function SessionDetailView({ item }: { item: SessionAnalysis }) {
                     axisLine={false}
                     width={32}
                   />
+                )}
+                {hasLapCadence && showCadence && (
+                  <YAxis yAxisId="cadence" hide domain={[minCadY, maxCadY]} />
                 )}
                 <ReferenceLine
                   yAxisId="pace"
@@ -433,6 +541,18 @@ export function SessionDetailView({ item }: { item: SessionAnalysis }) {
                     connectNulls
                   />
                 )}
+                {hasLapCadence && showCadence && (
+                  <Line
+                    yAxisId="cadence"
+                    type="monotone"
+                    dataKey="cadence"
+                    stroke="#F59E0B"
+                    strokeWidth={1.8}
+                    strokeDasharray="3 2"
+                    dot={{ r: 2.5, fill: '#09090B', stroke: '#F59E0B', strokeWidth: 1.5 }}
+                    connectNulls
+                  />
+                )}
               </ComposedChart>
             </ResponsiveContainer>
           </div>
@@ -449,10 +569,57 @@ export function SessionDetailView({ item }: { item: SessionAnalysis }) {
             <CheckIcon tone={c.tone} />
             <div className="min-w-0">
               <div className="font-bold text-zinc-100">{c.title}</div>
+              {c.detail && <div className="mt-0.5 text-[11px] leading-snug text-zinc-400">{c.detail}</div>}
             </div>
           </li>
         ))}
       </ul>
+
+      {/* Split per Lap (Interval) dari FIT */}
+      {intervalLaps.length > 0 && (
+        <details className="group rounded-2xl border border-white/[0.08] bg-[#18181D]/70">
+          <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">
+            <span>Split per Lap (Interval) ({intervalLaps.length} lap)</span>
+            <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
+          </summary>
+          <div className="overflow-x-auto border-t border-white/[0.06] px-3.5 py-2.5">
+            <table className="w-full min-w-[360px] text-xs">
+              <thead className="text-left text-[11px] font-semibold text-zinc-400">
+                <tr>
+                  <th className="py-1.5 pr-2">Lap</th>
+                  <th className="py-1.5 pr-2">Durasi / Jarak</th>
+                  <th className="py-1.5 pr-2">Pace</th>
+                  <th className="py-1.5 pr-2 text-right">HR</th>
+                  <th className="py-1.5 pr-2 text-right">Kadens</th>
+                  <th className="py-1.5 text-right">Langkah</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06]">
+                {intervalLaps.map((l) => (
+                  <tr key={l.lap}>
+                    <td className="py-1.5 pr-2 font-semibold text-zinc-300">Lap {l.lap}</td>
+                    <td className="py-1.5 pr-2 font-mono tabular-nums text-zinc-300">
+                      {fmtLapDur(l.durationSec)} · {l.distanceKm.toFixed(2)} km
+                    </td>
+                    <td className="py-1.5 pr-2 font-mono font-bold tabular-nums text-[#BEF264]">
+                      {l.paceSec != null ? `${fmtPaceSafe(l.paceSec)} /km` : '–'}
+                    </td>
+                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-sky-400">
+                      {l.avgHr != null ? `${Math.round(l.avgHr)}` : '–'}
+                    </td>
+                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-amber-400">
+                      {l.avgCadence != null ? `${Math.round(l.avgCadence)}` : '–'}
+                    </td>
+                    <td className="py-1.5 text-right font-mono tabular-nums text-zinc-300">
+                      {l.avgStepLengthM != null ? `${dec2(l.avgStepLengthM)} m` : '–'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </details>
+      )}
 
       {/* Tabel Split per Km */}
       {w.laps.length > 0 && (
@@ -461,23 +628,35 @@ export function SessionDetailView({ item }: { item: SessionAnalysis }) {
             <span>Split per km ({w.laps.length} km)</span>
             <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
           </summary>
-          <div className="border-t border-white/[0.06] px-3.5 py-2.5">
+          <div className="overflow-x-auto border-t border-white/[0.06] px-3.5 py-2.5">
             <table className="w-full text-xs">
               <thead className="text-left text-[11px] font-semibold text-zinc-400">
                 <tr>
-                  <th className="py-1.5">KM</th>
-                  <th className="py-1.5">Pace</th>
-                  <th className="py-1.5 text-right">HR</th>
+                  <th className="py-1.5 pr-2">KM</th>
+                  <th className="py-1.5 pr-2">Pace</th>
+                  <th className="py-1.5 pr-2 text-right">HR</th>
+                  {hasLapCadCol && <th className="py-1.5 pr-2 text-right">Kadens</th>}
+                  {hasLapStepCol && <th className="py-1.5 text-right">Langkah</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/[0.06]">
                 {w.laps.map((l) => (
                   <tr key={l.km}>
-                    <td className="py-1.5 font-semibold text-zinc-300">KM {l.km}</td>
-                    <td className="py-1.5 font-mono font-bold tabular-nums text-[#BEF264]">{fmtPace(l.paceSec)} /km</td>
-                    <td className="py-1.5 text-right font-mono tabular-nums text-zinc-300">
+                    <td className="py-1.5 pr-2 font-semibold text-zinc-300">KM {l.km}</td>
+                    <td className="py-1.5 pr-2 font-mono font-bold tabular-nums text-[#BEF264]">{fmtPaceSafe(l.paceSec)} /km</td>
+                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-sky-400">
                       {l.avgHr != null ? `${Math.round(l.avgHr)} bpm` : '–'}
                     </td>
+                    {hasLapCadCol && (
+                      <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-amber-400">
+                        {l.avgCadence != null ? `${Math.round(l.avgCadence)} spm` : '–'}
+                      </td>
+                    )}
+                    {hasLapStepCol && (
+                      <td className="py-1.5 text-right font-mono tabular-nums text-zinc-300">
+                        {l.avgStepLengthM != null ? `${dec2(l.avgStepLengthM)} m` : '–'}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

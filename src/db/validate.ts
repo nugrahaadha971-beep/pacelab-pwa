@@ -29,7 +29,36 @@ export function normalizeWorkout(raw: unknown): Workout | null {
   const laps: Workout['laps'] = [];
   if (Array.isArray(raw.laps)) {
     for (const l of raw.laps) {
-      if (isObj(l) && pos(l.km) && pos(l.paceSec)) laps.push({ km: l.km, paceSec: l.paceSec, avgHr: numOrNull(l.avgHr) });
+      if (isObj(l) && pos(l.km) && pos(l.paceSec)) {
+        laps.push({
+          km: l.km,
+          paceSec: l.paceSec,
+          avgHr: numOrNull(l.avgHr),
+          ...(pos(l.avgCadence) ? { avgCadence: Math.round(l.avgCadence) } : {}),
+          ...(pos(l.avgStepLengthM) ? { avgStepLengthM: Math.round(l.avgStepLengthM * 100) / 100 } : {}),
+        });
+      }
+    }
+  }
+
+  const nonNegNum = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
+
+  const intervalLaps: NonNullable<Workout['intervalLaps']> = [];
+  if (Array.isArray(raw.intervalLaps)) {
+    for (const il of raw.intervalLaps) {
+      if (isObj(il) && pos(il.lap) && nonNegNum(il.durationSec) !== undefined && nonNegNum(il.distanceKm) !== undefined) {
+        intervalLaps.push({
+          lap: Math.round(il.lap),
+          durationSec: Math.round(il.durationSec as number),
+          distanceKm: Math.round((il.distanceKm as number) * 1000) / 1000,
+          paceSec: pos(il.paceSec) ? il.paceSec : null,
+          avgHr: numOrNull(il.avgHr),
+          ...(pos(il.avgCadence) ? { avgCadence: Math.round(il.avgCadence) } : {}),
+          ...(pos(il.avgStepLengthM) ? { avgStepLengthM: Math.round(il.avgStepLengthM * 100) / 100 } : {}),
+          ...(nonNegNum(il.calories) !== undefined ? { calories: Math.round(il.calories as number) } : {}),
+        });
+      }
     }
   }
 
@@ -39,8 +68,6 @@ export function normalizeWorkout(raw: unknown): Workout | null {
     raw.hrZonePct.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0)
       ? (raw.hrZonePct as [number, number, number, number, number])
       : undefined;
-  const nonNegNum = (v: unknown): number | undefined =>
-    typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined;
 
   return {
     date: raw.date,
@@ -66,6 +93,16 @@ export function normalizeWorkout(raw: unknown): Workout | null {
     ...(nonNegNum(raw.walkSec) !== undefined ? { walkSec: nonNegNum(raw.walkSec) } : {}),
     ...(raw.runPaceSecPerKm === null || pos(raw.runPaceSecPerKm) ? { runPaceSecPerKm: raw.runPaceSecPerKm } : {}),
     ...(nonNegNum(raw.walkCount) !== undefined ? { walkCount: nonNegNum(raw.walkCount) } : {}),
+    ...(nonNegNum(raw.calories) !== undefined ? { calories: Math.round(raw.calories as number) } : {}),
+    ...(pos(raw.maxCadence) ? { maxCadence: Math.round(raw.maxCadence) } : {}),
+    ...(pos(raw.avgStepLengthM) ? { avgStepLengthM: Math.round(raw.avgStepLengthM * 100) / 100 } : {}),
+    ...(pos(raw.runAvgCadence) ? { runAvgCadence: Math.round(raw.runAvgCadence) } : {}),
+    ...(pos(raw.runAvgStepLengthM) ? { runAvgStepLengthM: Math.round(raw.runAvgStepLengthM * 100) / 100 } : {}),
+    ...(pos(raw.runAvgHr) ? { runAvgHr: Math.round(raw.runAvgHr) } : {}),
+    ...(pos(raw.runEfficiencyFactor) ? { runEfficiencyFactor: raw.runEfficiencyFactor } : {}),
+    ...(pos(raw.walkPaceSecPerKm) ? { walkPaceSecPerKm: raw.walkPaceSecPerKm } : {}),
+    ...(pos(raw.walkAvgHr) ? { walkAvgHr: Math.round(raw.walkAvgHr) } : {}),
+    ...(intervalLaps.length > 0 ? { intervalLaps } : {}),
   };
 }
 

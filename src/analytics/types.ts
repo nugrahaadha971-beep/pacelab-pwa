@@ -5,7 +5,24 @@ export type Source = 'fit' | 'gpx' | 'manual';
 export type HrMethod = 'hrr' | 'hrmax';
 export type WorkoutType = 'easy' | 'tempo' | 'interval' | 'long_run' | 'race' | 'walk';
 
-export interface LapSplit { km: number; paceSec: number; avgHr: number | null }
+export interface LapSplit {
+  km: number;
+  paceSec: number;
+  avgHr: number | null;
+  avgCadence?: number | null;
+  avgStepLengthM?: number | null;
+}
+
+export interface IntervalLap {
+  lap: number;
+  durationSec: number;
+  distanceKm: number;
+  paceSec: number | null;
+  avgHr: number | null;
+  avgCadence?: number | null;
+  avgStepLengthM?: number | null;
+  calories?: number | null;
+}
 
 export interface Workout {
   id?: number;
@@ -32,6 +49,16 @@ export interface Workout {
   walkSec?: number;
   runPaceSecPerKm?: number | null;
   walkCount?: number;
+  calories?: number | null;
+  maxCadence?: number | null;
+  avgStepLengthM?: number | null;
+  runAvgCadence?: number | null;
+  runAvgStepLengthM?: number | null;
+  runAvgHr?: number | null;
+  runEfficiencyFactor?: number | null;
+  walkPaceSecPerKm?: number | null;
+  walkAvgHr?: number | null;
+  intervalLaps?: IntervalLap[];
 }
 
 export type WorkoutDraft = Omit<Workout, 'id' | 'trimp' | 'efficiencyFactor'>;

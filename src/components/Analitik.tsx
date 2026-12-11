@@ -349,7 +349,7 @@ export default function Analitik({
                     </defs>
                     <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
                     <XAxis dataKey="d" {...axis} minTickGap={24} />
-                    <YAxis {...axis} width={44} reversed domain={['auto', 'auto']} tickFormatter={(v: number) => fmtPace(v)} />
+                    <YAxis {...axis} width={48} reversed domain={['auto', 'auto']} tickFormatter={(v: number) => fmtPace(v)} />
                     {cur.easyAvgPaceSec != null && (
                       <ReferenceLine
                         y={cur.easyAvgPaceSec}

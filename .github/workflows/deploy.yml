@@ -22,8 +22,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22 # tes memakai --experimental-strip-types (Node >= 22.6)
+          cache: 'npm'
       - name: Install dependencies
-        run: npm install
+        run: npm ci
       - run: npm test
 
   build:
@@ -34,8 +35,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+          cache: 'npm'
       - name: Install dependencies
-        run: npm install
+        run: npm ci
       - name: Build
         run: npm run build
       - uses: actions/configure-pages@v5

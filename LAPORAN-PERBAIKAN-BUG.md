@@ -1,7 +1,8 @@
 # Laporan Analisis dan Perbaikan Bug PACELAB
 
-Tanggal: 2 Desember 2026  
-Cakupan: Bug 1–7 pada `src/analytics/predictor.ts`, `src/parsers/fitParser.ts`, `src/parsers/gpxParser.ts`, `src/server/raceDayAi.ts`, `server.ts`, `README.md`, serta berkas unit test terkait.
+Tanggal: 2 Desember 2026 (pembaruan verifikasi audit: 10 Desember 2026)  
+Cakupan: Bug 1–7 pada `src/analytics/predictor.ts`, `src/parsers/fitParser.ts`, `src/parsers/gpxParser.ts`, `src/server/raceDayAi.ts`, `server.ts`, `README.md`, serta berkas unit test terkait.  
+> **Catatan Verifikasi (10 Desember 2026):** Berkas `server.ts`, `src/server/raceDayAi.ts`, `src/server/raceDayAi.test.ts`, dan `src/analytics/aiCoach.ts` tidak ditemukan di repositori (aplikasi saat ini berjalan 100% *local-first offline*). Oleh karena itu, klaim perbaikan pada **Bug 5, Bug 6, dan Bug 7** terkait kode server **belum bisa diverifikasi** pada repositori ini.
 
 ---
 
@@ -92,6 +93,7 @@ Cakupan: Bug 1–7 pada `src/analytics/predictor.ts`, `src/parsers/fitParser.ts`
   Lonjakan trafik atau banjir IP unik dapat me-reset pembatasan laju untuk semua pengguna aktif dan berpotensi menghabiskan kuota API Gemini di `/api/race-day-analyze`.
 - **Perbaikan**:
   Ketika `hits.size >= maxKeys`, hapus terlebih dahulu hanya entri yang sudah kedaluwarsa (`v.reset <= t`). Jika setelah pembersihan kapasitas masih penuh saat menerima kunci baru, hanya hapus satu entri paling lama (`hits.keys().next().value`) sehingga pembatasan kunci aktif lain tetap bertahan.
+- **Status Verifikasi (10 Desember 2026)**: **Belum bisa diverifikasi** — berkas `src/server/raceDayAi.ts` dan `src/server/raceDayAi.test.ts` tidak ada di repositori saat ini.
 
 ---
 
@@ -106,6 +108,7 @@ Cakupan: Bug 1–7 pada `src/analytics/predictor.ts`, `src/parsers/fitParser.ts`
 - **Perbaikan**:
   - Menghapus `400` dari `FALLBACK_STATUSES` menjadi `new Set([404, 429, 503])`.
   - Memperketat `httpStatusOf`: memeriksa field terstruktur (`status`, `statusCode`, `code`, `error.code`), kode status RPC Google (`RESOURCE_EXHAUSTED`, `PERMISSION_DENIED`, `API_KEY_INVALID`, `UNAUTHENTICATED`, `INVALID_ARGUMENT`, `NOT_FOUND`, `UNAVAILABLE`, `DEADLINE_EXCEEDED`), pola JSON `"code": ...` / `"status": ...`, serta pola konteks HTTP eksplisit (`HTTP 400`, `got 503`, `failed with 500`, `[429]`, atau frasa alasan HTTP standar).
+- **Status Verifikasi (10 Desember 2026)**: **Belum bisa diverifikasi** — berkas `src/server/raceDayAi.ts` dan `src/server/raceDayAi.test.ts` tidak ada di repositori saat ini.
 
 ---
 
@@ -120,6 +123,7 @@ Cakupan: Bug 1–7 pada `src/analytics/predictor.ts`, `src/parsers/fitParser.ts`
   1. Menyelaraskan `server.ts` agar memakai `REQUEST_TIMEOUT_MS = 30_000` per model dan `TOTAL_BUDGET_MS = 40_000` (lewat opsi `totalBudgetMs` pada `runWithModelFallback`) agar selalu selesai sebelum klien melakukan abort pada detik ke-45.
   2. Memperjelas di `README.md` (v2.3.1) perbedaan timeout klien (`aiCoach.ts`: 30 dtk/model, total 75 dtk) vs server (`server.ts`: 30 dtk/model, total 40 dtk), serta dampak fallback `npm install` di bagian Deploy dan anjuran commit `package-lock.json` lewat `npm install --package-lock-only` tanpa menyimpan `bun.lock`.
   3. Bagian **Keputusan desain MAF (terkunci)** di `README.md` dibiarkan utuh tanpa perubahan.
+- **Status Verifikasi (10 Desember 2026)**: **Belum bisa diverifikasi untuk bagian kode server** (`server.ts`, `src/server/raceDayAi.ts`, dan `src/analytics/aiCoach.ts` tidak ada di repositori). Bagian penyelarasan lockfile (`package-lock.json` + penghapusan `bun.lock`) dan workflow CI sudah diselesaikan secara terpisah.
 
 ---
 
@@ -303,6 +307,6 @@ Cakupan: Bug 1–7 pada `src/analytics/predictor.ts`, `src/parsers/fitParser.ts`
 | Bug 2 | `src/parsers/fitParser.ts`, `src/parsers/fitParser.test.ts` | `FIT: memakai total_timer_time (field 7) bila ada, fallback ke total_elapsed_time (field 8)` | Terverifikasi (`420s` → `300s`, `npm test` lulus) |
 | Bug 3 | `src/parsers/gpxParser.ts`, `src/parsers/gpxParser.test.ts` | `meredam noise elevasi GPS pada rute datar namun tetap mengakumulasi tanjakan landai` | Lulus tes sintetis; ambang `3 m` berstatus **asumsi** (butuh berkas GPX perangkat nyata) |
 | Bug 4 | `src/parsers/gpxParser.ts`, `src/parsers/gpxParser.test.ts` | `tidak menjumlahkan jarak maupun elevasi lompatan antar-segmen (<trkseg>) atau jeda panjang` | Lulus tes sintetis `analyzeGpxPoints`; `parseGpx` (`DOMParser`) & ambang jeda berstatus **asumsi** (butuh berkas GPX perangkat nyata) |
-| Bug 5 | `src/server/raceDayAi.ts`, `src/server/raceDayAi.test.ts` | `createRateLimiter: ... dan tidak mereset semua saat penuh` | Terverifikasi (`npm test` lulus) |
-| Bug 6 | `src/server/raceDayAi.ts`, `src/server/raceDayAi.test.ts` | Uji `httpStatusOf` untuk `"500 requests"` / `"400 ms"` serta `runWithModelFallback` tidak me-retry status `400` | Terverifikasi (`npm test` lulus) |
-| Bug 7 | `server.ts`, `src/server/raceDayAi.ts`, `src/server/raceDayAi.test.ts`, `README.md` | Uji `totalBudgetMs` pada `runWithModelFallback`; penyelarasan README (MAF terkunci utuh) | Terverifikasi (`npm test`, `tsc --noEmit`, dan `vite build` lulus) |
+| Bug 5 | `src/server/raceDayAi.ts`, `src/server/raceDayAi.test.ts` | `createRateLimiter: ... dan tidak mereset semua saat penuh` | Belum bisa diverifikasi (10 Des 2026): berkas server tidak ada di repositori |
+| Bug 6 | `src/server/raceDayAi.ts`, `src/server/raceDayAi.test.ts` | Uji `httpStatusOf` untuk `"500 requests"` / `"400 ms"` serta `runWithModelFallback` tidak me-retry status `400` | Belum bisa diverifikasi (10 Des 2026): berkas server tidak ada di repositori |
+| Bug 7 | `server.ts`, `src/server/raceDayAi.ts`, `src/server/raceDayAi.test.ts`, `README.md` | Uji `totalBudgetMs` pada `runWithModelFallback`; penyelarasan README (MAF terkunci utuh) | Belum bisa diverifikasi untuk sisi server (10 Des 2026): `server.ts`, `src/server/raceDayAi.ts`, dan `aiCoach.ts` tidak ada di repositori |
