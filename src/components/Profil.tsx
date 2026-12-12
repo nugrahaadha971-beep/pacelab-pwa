@@ -2,6 +2,7 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { clearAll, db, exportBackup, importBackup, type ImportMode } from '../db/database';
 import { markBackupDone } from '../db/backupReminder';
+import { saveBackupFile, type SaveOutcome } from '../db/backupFile';
 import { tanakaMaxHr } from '../analytics/workload';
 import type { AchievementStatus } from '../analytics/achievements';
 import type { HrMethod, RaceDistance, Sex, StandardRaceDistance, UserProfile, Workout } from '../analytics/types';
@@ -31,6 +32,13 @@ import { Button, Field, PrimaryButton, ScreenHeader, SelectField, StatusPill } f
 const DISTANCES: StandardRaceDistance[] = ['5K', '10K', '21.1K', '42.2K'];
 
 interface Msg { text: string; ok: boolean }
+
+// Notice menambahkan "✓ " sendiri untuk pesan sukses, jadi teks di sini tanpa tanda centang.
+const SAVE_MESSAGE: Record<Exclude<SaveOutcome, 'cancelled'>, string> = {
+  saved: 'Cadangan berhasil disimpan.',
+  shared: 'Cadangan siap disimpan.',
+  downloaded: 'Cadangan diunduh ke folder Unduhan.',
+};
 interface Errs { age?: string; restingHr?: string; maxHr?: string; targetTime?: string; weeklyTargetKm?: string }
 
 function Notice({ msg }: { msg: Msg }) {
@@ -64,10 +72,7 @@ export default function Profil({
 }) {
   const [formMsg, setFormMsg] = useState<Msg | null>(null);
   const [backupMsg, setBackupMsg] = useState<Msg | null>(null);
-  const [isExporting, setIsExporting] = useState(false);
-  const [isCopying, setIsCopying] = useState(false);
-  const [showCopyFallback, setShowCopyFallback] = useState(false);
-  const [fallbackJson, setFallbackJson] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
   const exportingRef = useRef(false);
   const [errs, setErrs] = useState<Errs>({});
   const [age, setAge] = useState(profile?.age ?? 0);
@@ -137,111 +142,28 @@ export default function Profil({
     onSaved();
   };
 
-  const exportJson = async () => {
-    if (exportingRef.current) return;
+  /**
+   * Menyimpan cadangan langsung dari dalam aplikasi (lihat db/backupFile.ts).
+   * Mengembalikan true bila berkas benar-benar disimpan/dibagikan/diunduh; false bila dibatalkan atau gagal.
+   * Pesan sukses baru dibuat SETELAH penulisan/pembagian selesai tanpa error.
+   */
+  const exportJson = async (): Promise<boolean> => {
+    if (exportingRef.current) return false; // cegah klik ganda sebelum render ulang
     exportingRef.current = true;
-    setIsExporting(true);
+    setExporting(true);
     setBackupMsg(null);
-    setShowCopyFallback(false);
-    setFallbackJson(null);
-
-    let json: string | null = null;
     try {
-      json = await exportBackup();
-      const filename = `laju-backup-${todayStr()}.json`;
-      const file = new File([json], filename, { type: 'application/json' });
-
-      // Prioritas 1: Web Share API dengan dukungan file (ideal untuk PWA standalone / Android WebAPK).
-      let canShareFile = false;
-      try {
-        canShareFile =
-          typeof navigator !== 'undefined' &&
-          typeof navigator.share === 'function' &&
-          typeof navigator.canShare === 'function' &&
-          navigator.canShare({ files: [file] });
-      } catch {
-        canShareFile = false;
-      }
-
-      if (canShareFile) {
-        try {
-          await navigator.share({ files: [file], title: 'Cadangan Data LAJU' });
-          markBackupDone();
-          setBackupMsg({ text: 'Cadangan siap disimpan atau dibagikan.', ok: true });
-          return;
-        } catch (shareErr) {
-          if (typeof shareErr === 'object' && shareErr !== null && 'name' in shareErr && shareErr.name === 'AbortError') {
-            setBackupMsg(null);
-            return;
-          }
-          // Lanjut ke fallback unduhan bila share gagal karena batasan browser/WebView.
-        }
-      }
-
-      // Prioritas 2: Anchor download fallback (desktop / browser tanpa file share).
-      const blob = new Blob([json], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.rel = 'noopener noreferrer';
-      a.className = 'sr-only';
-      document.body.appendChild(a);
-      try {
-        a.click();
-      } finally {
-        a.remove();
-        window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      }
+      const outcome = await saveBackupFile(await exportBackup(), `laju-backup-${todayStr()}.json`);
+      if (outcome === 'cancelled') return false; // user menutup dialog: tanpa pesan sukses maupun error
       markBackupDone();
-      setBackupMsg({
-        text: 'Cadangan diunduh. (Jika tidak masuk folder Unduhan di mode aplikasi terpasang, buka LAJU lewat Chrome).',
-        ok: true,
-      });
+      setBackupMsg({ text: SAVE_MESSAGE[outcome], ok: true });
+      return true;
     } catch (err) {
-      // Prioritas 3: Tampilkan error yang jelas dan tawarkan salin JSON ke clipboard.
-      if (json != null) setFallbackJson(json);
-      setShowCopyFallback(true);
-      const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
-      setBackupMsg({
-        text: `Gagal mengekspor file cadangan${detail}. Gunakan tombol di bawah untuk menyalin data JSON ke clipboard.`,
-        ok: false,
-      });
+      setBackupMsg({ text: err instanceof Error && err.message ? err.message : 'Gagal menyimpan cadangan.', ok: false });
+      return false;
     } finally {
       exportingRef.current = false;
-      setIsExporting(false);
-    }
-  };
-
-  const copyBackupToClipboard = async () => {
-    if (isCopying) return;
-    setIsCopying(true);
-    try {
-      const data = fallbackJson ?? (await exportBackup());
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-        await navigator.clipboard.writeText(data);
-      } else {
-        const textarea = document.createElement('textarea');
-        textarea.value = data;
-        textarea.setAttribute('readonly', '');
-        textarea.className = 'sr-only';
-        document.body.appendChild(textarea);
-        textarea.select();
-        const copied = document.execCommand('copy');
-        textarea.remove();
-        if (!copied) throw new Error('Akses clipboard ditolak.');
-      }
-      markBackupDone();
-      setFallbackJson(null);
-      setShowCopyFallback(false);
-      setBackupMsg({ text: 'JSON cadangan disalin ke clipboard. Simpan ke catatan atau file .json.', ok: true });
-    } catch {
-      setBackupMsg({
-        text: 'Gagal menyalin JSON ke clipboard. Coba buka LAJU lewat Chrome untuk mengekspor cadangan.',
-        ok: false,
-      });
-    } finally {
-      setIsCopying(false);
+      setExporting(false);
     }
   };
 
@@ -259,7 +181,13 @@ export default function Profil({
     if (!file) return;
     try {
       if (mode === 'replace') {
-        await exportJson();
+        // Cadangan pengaman wajib tersimpan dulu; bila dibatalkan/gagal, data lama tidak disentuh.
+        const saved = await exportJson();
+        if (!saved) {
+          const note = 'Pemulihan dibatalkan: cadangan pengaman belum tersimpan, jadi data lama tidak diubah.';
+          setBackupMsg((m) => (m && !m.ok ? { text: `${m.text} ${note}`, ok: false } : { text: note, ok: false }));
+          return;
+        }
       }
       const r = await importBackup(await file.text(), mode);
       const parts = [mode === 'merge' ? `${r.workouts} sesi digabung` : `${r.workouts} sesi dipulihkan`];
@@ -581,14 +509,9 @@ export default function Profil({
         </summary>
 
         <div className="mt-3 space-y-3 border-t border-white/[0.06] pt-3">
-          <Button variant="secondary" onClick={exportJson} disabled={isExporting} aria-busy={isExporting}>
-            {isExporting ? 'Menyiapkan cadangan…' : 'Ekspor cadangan (.json)'}
+          <Button variant="secondary" onClick={() => void exportJson()} disabled={exporting} aria-busy={exporting}>
+            {exporting ? 'Menyimpan…' : 'Ekspor cadangan (.json)'}
           </Button>
-          {showCopyFallback && (
-            <Button variant="secondary" onClick={copyBackupToClipboard} disabled={isCopying} aria-busy={isCopying}>
-              {isCopying ? 'Menyalin…' : 'Salin JSON ke Clipboard'}
-            </Button>
-          )}
           <label className="flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-2xl border border-dashed border-white/15 px-4 py-2 text-sm font-semibold text-zinc-300 focus-within:ring-2 focus-within:ring-[#BEF264]">
             Pulihkan dari cadangan (.json)
             <input type="file" accept=".json" onChange={pickImport} className="sr-only" />
