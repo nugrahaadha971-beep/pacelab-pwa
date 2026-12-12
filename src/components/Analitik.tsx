@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BarChart3 } from 'lucide-react';
+import { BarChart3, HelpCircle } from 'lucide-react';
 import {
   Area,
   AreaChart,
@@ -28,6 +28,8 @@ import { fmtPace } from '../plans/pace';
 import { weeklyKm } from './historyFilter';
 import AchievementsSection from './AchievementsSection';
 import AcwrGauge from './AcwrGauge';
+import BeginnerAnalytics from './BeginnerAnalytics';
+import GlossarySheet from './GlossarySheet';
 import HrZoneDistributionCard from './HrZoneDistributionCard';
 import PaceHrChartCard from './PaceHrChartCard';
 import ProgramEvaluationCard from './ProgramEvaluationCard';
@@ -37,6 +39,17 @@ import { ScreenHeader, StatusPill, type Tone } from './ui';
 const RANGES = [7, 28, 90] as const;
 type Range = (typeof RANGES)[number];
 type TrendKind = 'ef' | 'pace';
+
+const ANALYTICS_MODE_KEY = 'laju.analytics.mode';
+type AnalyticsMode = 'pemula' | 'lengkap';
+
+function loadAnalyticsMode(): AnalyticsMode {
+  try {
+    return window.localStorage.getItem(ANALYTICS_MODE_KEY) === 'lengkap' ? 'lengkap' : 'pemula';
+  } catch {
+    return 'pemula';
+  }
+}
 
 const axis = { stroke: '#71717A', fontSize: 11, tickLine: false, axisLine: false };
 const short = (ts: number) => new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
@@ -97,8 +110,27 @@ export default function Analitik({
   achievements?: ReadonlyArray<AchievementStatus>;
   embedded?: boolean;
 }) {
+  const [analyticsMode, setAnalyticsMode] = useState<AnalyticsMode>(loadAnalyticsMode);
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [glossaryTermId, setGlossaryTermId] = useState<string | null>(null);
   const [days, setDays] = useState<Range>(28);
   const [trendKind, setTrendKind] = useState<TrendKind>('ef');
+
+  const handleModeChange = (mode: AnalyticsMode) => {
+    setAnalyticsMode(mode);
+    try {
+      window.localStorage.setItem(ANALYTICS_MODE_KEY, mode);
+    } catch {
+      // Abaikan bila localStorage tidak tersedia.
+    }
+  };
+
+  const openGlossary = (termId?: string) => {
+    setGlossaryTermId(termId ?? null);
+    setGlossaryOpen(true);
+  };
+
+  const closeGlossary = () => setGlossaryOpen(false);
 
   const now = Date.now();
   const progress = compareProgress(workouts, now, days);
@@ -154,23 +186,75 @@ export default function Analitik({
       <div className={`flex flex-col gap-3 sm:flex-row sm:items-end ${embedded ? 'sm:justify-end' : 'sm:justify-between'}`}>
         {!embedded && <ScreenHeader title="Analitik" subtitle="Tren performa & beban latihan" />}
 
-        <div role="group" aria-label="Rentang waktu" className="grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-[#121215] p-1">
-          {RANGES.map((r) => (
-            <button
-              key={r}
-              type="button"
-              aria-pressed={days === r}
-              onClick={() => setDays(r)}
-              className={`min-h-[44px] whitespace-nowrap rounded-xl px-3.5 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                days === r ? 'bg-[#BEF264] text-[#09090B]' : 'text-zinc-400 hover:text-zinc-100'
-              }`}
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+          <div className="flex items-center gap-2">
+            <div
+              role="tablist"
+              aria-label="Mode tampilan Analitik"
+              className="grid flex-1 grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-[#121215] p-1 sm:flex-none"
             >
-              {r} Hari
+              {(
+                [
+                  { id: 'pemula', label: 'Pemula' },
+                  { id: 'lengkap', label: 'Lengkap' },
+                ] as const
+              ).map((tab) => {
+                const active = analyticsMode === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => handleModeChange(tab.id)}
+                    className={`min-h-[44px] whitespace-nowrap rounded-xl px-3.5 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                      active ? 'bg-[#BEF264] text-[#09090B]' : 'text-zinc-400 hover:text-zinc-100'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => openGlossary()}
+              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/10 bg-[#121215] px-3.5 font-display text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            >
+              <HelpCircle size={15} className="text-[#BEF264]" aria-hidden />
+              <span>Kamus</span>
             </button>
-          ))}
+          </div>
+
+          {analyticsMode === 'lengkap' && (
+            <div role="group" aria-label="Rentang waktu" className="grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-[#121215] p-1">
+              {RANGES.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  aria-pressed={days === r}
+                  onClick={() => setDays(r)}
+                  className={`min-h-[44px] whitespace-nowrap rounded-xl px-3.5 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                    days === r ? 'bg-[#BEF264] text-[#09090B]' : 'text-zinc-400 hover:text-zinc-100'
+                  }`}
+                >
+                  {r} Hari
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
+      {analyticsMode === 'pemula' ? (
+        <BeginnerAnalytics
+          profile={profile}
+          workouts={workouts}
+          onOpenGlossary={openGlossary}
+          onSwitchToFull={() => handleModeChange('lengkap')}
+        />
+      ) : (
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
         {/* Kartu Risiko Cedera (ACWR) */}
         <section aria-label="Risiko Cedera ACWR" className="sport-card flex flex-col justify-between p-5 lg:col-span-5">
@@ -408,6 +492,9 @@ export default function Analitik({
           <AchievementsSection statuses={achievements} className="lg:col-span-12" />
         )}
       </div>
+      )}
+
+      <GlossarySheet open={glossaryOpen} initialTermId={glossaryTermId} onClose={closeGlossary} />
     </div>
   );
 }
