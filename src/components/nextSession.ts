@@ -101,11 +101,23 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
     });
     const sessions = applyAcceptedSuggestions(flat, suggestions);
     s = sessions
-      .filter((x) => !done.has(x.id) && dayNum(x.date) >= dayNum(todayIso))
+      .filter(
+        (x) =>
+          !done.has(x.id) &&
+          x.status !== 'skipped_safe' &&
+          x.status !== 'missed' &&
+          dayNum(x.date) >= dayNum(todayIso),
+      )
       .sort((a, b) => dayNum(a.date) - dayNum(b.date))[0];
   } else {
+    const deletedSet = new Set(st.deletedIds ?? []);
     const standalone = [...(st.customSessions ?? [])]
-      .map((item) => ({ ...item, date: st.overrides[item.id] ?? item.date }))
+      .filter((item) => !deletedSet.has(item.id))
+      .map((item) => ({
+        ...item,
+        ...(st.sessionMeta?.[item.id] ?? {}),
+        date: st.overrides[item.id] ?? item.date,
+      }))
       .sort((a, b) => dayNum(a.date) - dayNum(b.date));
     const done = completedIds(standalone, workoutDays, st, todayIso);
     const suggestions = buildAdaptiveSuggestions({
@@ -118,13 +130,61 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
       decisions: st.adaptationDecisions,
     });
     const sessions = applyAcceptedSuggestions(standalone, suggestions);
-    s = sessions.find((x) => !done.has(x.id) && dayNum(x.date) >= dayNum(todayIso));
+    s = sessions.find(
+      (x) =>
+        !done.has(x.id) &&
+        x.status !== 'skipped_safe' &&
+        x.status !== 'missed' &&
+        dayNum(x.date) >= dayNum(todayIso),
+    );
   }
 
   if (!s) return null;
 
   const targetPace = safeDivide(profile.targetTimeSec, targetKm, 360);
   const currentPace = pred ? safeDivide(pred.finalSec, targetKm, 360) : null;
+
+  return buildNextSessionView(s, profile, workouts, now, {
+    easyPace,
+    targetPace,
+    currentPace,
+    totalWeeks,
+    maxHr,
+  });
+}
+
+export function buildNextSessionView(
+  s: PlanSession,
+  profile: UserProfile,
+  workouts: Workout[],
+  now = Date.now(),
+  computed?: {
+    easyPace: number;
+    targetPace: number;
+    currentPace: number | null;
+    totalWeeks: number;
+    maxHr: number | null;
+  },
+): NextSession {
+  const todayIso = todayStr(now);
+  const target = profile.targetDistance;
+  const targetKm = distanceToKm(target, profile.customDistanceKm);
+
+  const vd = computed ? null : currentVdot(workouts, now);
+  const easyVel = vd != null ? velocityFor(vd, ZONE_FRACTION.easy) : 0;
+  const easyVdot = easyVel > 0 ? safeDivide(60000, easyVel, 360) : 360;
+  const saved = computed ? null : loadK5();
+  const preds = computed ? null : predictAll(workouts, now);
+  const k5 = computed ? null : parseDuration(saved ?? (preds?.['5K'] ? fmtHms(preds['5K'].finalSec) : ''));
+  const row = k5 != null ? nearestRow(k5) : null;
+
+  const easyPace = computed?.easyPace ?? (paceSecPerKm('rec', row) ?? easyVdot);
+  const maxHr = computed ? computed.maxHr : resolveMaxHr(profile, workouts);
+  const targetPace = computed?.targetPace ?? safeDivide(profile.targetTimeSec, targetKm, 360);
+  const pred = computed ? null : predictForDistance(workouts, now, target, profile.customDistanceKm);
+  const currentPace = computed ? computed.currentPace : (pred ? safeDivide(pred.finalSec, targetKm, 360) : null);
+  const totalWeeks = computed?.totalWeeks ?? Math.max(1, s.weekNo);
+
   const easy = s.kind === 'recovery' || s.kind === 'long';
   let paceText: string | null = null;
   if (s.pace) {
@@ -139,7 +199,7 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
   const diff = dayNum(s.date) - dayNum(todayIso);
   return {
     session: s,
-    dayLabel: diff === 0 ? 'Hari ini' : diff === 1 ? 'Besok' : formatDayMonth(s.date),
+    dayLabel: diff === 0 ? 'Hari ini' : diff === 1 ? 'Besok' : diff === -1 ? 'Kemarin' : formatDayMonth(s.date),
     isToday: diff === 0,
     paceText,
     hr: effectiveHr ? [effectiveHr[0], effectiveHr[1]] : null,

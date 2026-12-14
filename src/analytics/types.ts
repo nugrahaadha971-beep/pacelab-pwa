@@ -59,6 +59,7 @@ export interface Workout {
   walkPaceSecPerKm?: number | null;
   walkAvgHr?: number | null;
   intervalLaps?: IntervalLap[];
+  linkedScheduleId?: string;
 }
 
 export type WorkoutDraft = Omit<Workout, 'id' | 'trimp' | 'efficiencyFactor'>;

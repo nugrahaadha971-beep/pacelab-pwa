@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
+import { calcWorkloadMetricsV2, predictStandardDistancesV2 } from '../analytics/engineV2';
 import type { UserProfile, Workout } from '../analytics/types';
 import { GLOSSARY_TERMS } from '../data/glossary';
+import { fmtPace } from '../plans/pace';
 import { computeBeginnerInsights, type InsightTone } from '../utils/beginnerInsights';
 
 const TONE_TEXT: Record<InsightTone, string> = {
@@ -78,6 +80,13 @@ export default function BeginnerAnalytics({
     () => computeBeginnerInsights(workouts, profile),
     [workouts, profile],
   );
+  const { workloadV2, predsV2 } = useMemo(() => {
+    const wl = calcWorkloadMetricsV2(workouts, profile);
+    return {
+      workloadV2: wl,
+      predsV2: predictStandardDistancesV2(workouts, profile, wl),
+    };
+  }, [workouts, profile]);
   const { hero, cards } = insights;
 
   return (
@@ -175,6 +184,95 @@ export default function BeginnerAnalytics({
               </div>
             </article>
           ))}
+        </div>
+      </section>
+
+      {/* Ringkasan Analitik V2: EWMA ACWR, Efisiensi Pa:Hr & Prediksi 5K/10K Realistis */}
+      <section aria-label="Ringkasan beban EWMA dan prediksi lomba" className="sport-card p-5">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="font-display text-base font-bold text-white">
+            Beban EWMA, Efisiensi &amp; Prediksi Lomba
+          </h3>
+          <span className="text-xs text-zinc-400">Kalibrasi lokal 56 hari</span>
+        </div>
+
+        <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          <div className="sport-subcard p-3.5">
+            <div className="text-[11px] font-medium text-zinc-400">EWMA ACWR</div>
+            <div
+              className={`mt-1 font-mono text-xl font-extrabold tabular-nums ${
+                workloadV2.status === 'sweet_spot'
+                  ? 'text-[#BEF264]'
+                  : workloadV2.status === 'high_fatigue'
+                    ? 'text-rose-400'
+                    : workloadV2.status === 'undertraining'
+                      ? 'text-sky-400'
+                      : 'text-zinc-300'
+              }`}
+            >
+              {workloadV2.ewmaAcwr != null ? workloadV2.ewmaAcwr.toFixed(2).replace('.', ',') : '–'}
+            </div>
+            <div className="mt-0.5 text-xs font-semibold text-zinc-200">{workloadV2.zoneLabel}</div>
+            <div className="mt-1 font-mono text-[11px] tabular-nums text-zinc-400">
+              TRIMP 7 hari: {workloadV2.totalTrimp7d}
+            </div>
+          </div>
+
+          <div className="sport-subcard p-3.5">
+            <div className="text-[11px] font-medium text-zinc-400">Efisiensi Aerobik &amp; Pa:Hr</div>
+            <div className="mt-1 font-mono text-xl font-extrabold tabular-nums text-sky-400">
+              {workloadV2.efRecent != null ? workloadV2.efRecent.toFixed(2).replace('.', ',') : '–'}
+            </div>
+            <div className="mt-0.5 text-xs font-semibold text-zinc-200">
+              {workloadV2.latestDecouplingPct != null
+                ? `Pa:Hr ${workloadV2.latestDecouplingPct.toFixed(1).replace('.', ',')}%`
+                : 'Pa:Hr perlu lari ≥25 mnt'}
+            </div>
+            <div className="mt-1 text-[11px] text-zinc-400">
+              {workloadV2.efChangePct != null
+                ? `Tren EF ${workloadV2.efChangePct >= 0 ? '+' : ''}${workloadV2.efChangePct.toFixed(1).replace('.', ',')}%`
+                : 'Sesi Z2–Z3 dengan HR'}
+            </div>
+          </div>
+
+          <div className="sport-subcard p-3.5">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[11px] font-medium text-zinc-400">Prediksi 5K &amp; 10K</span>
+              {predsV2['5K'].validSessionCount > 0 && (
+                <span className="text-[11px] font-semibold text-[#BEF264]">
+                  {predsV2['5K'].confidenceLabel}
+                </span>
+              )}
+            </div>
+            {predsV2['5K'].realisticFormatted && predsV2['10K'].realisticFormatted ? (
+              <div className="mt-1.5 space-y-1 tabular-nums">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="text-xs font-bold text-zinc-300">5K</span>
+                  <span className="font-mono text-sm font-extrabold text-[#BEF264]">
+                    {predsV2['5K'].realisticFormatted}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 text-[11px] text-zinc-400">
+                  <span>{predsV2['5K'].optimisticFormatted}–{predsV2['5K'].conservativeFormatted}</span>
+                  <span>
+                    {predsV2['5K'].realisticPaceSecPerKm != null
+                      ? `${fmtPace(predsV2['5K'].realisticPaceSecPerKm)}/km`
+                      : ''}
+                  </span>
+                </div>
+                <div className="flex items-baseline justify-between gap-2 border-t border-white/[0.06] pt-1">
+                  <span className="text-xs font-bold text-zinc-300">10K</span>
+                  <span className="font-mono text-sm font-extrabold text-sky-400">
+                    {predsV2['10K'].realisticFormatted}
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-1.5 text-xs text-zinc-400">
+                Catat lari ≥ 1,5 km untuk membuka proyeksi 5K &amp; 10K.
+              </p>
+            )}
+          </div>
         </div>
       </section>
 

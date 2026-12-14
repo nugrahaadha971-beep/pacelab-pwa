@@ -20,6 +20,8 @@ import type {
   PlanSession,
   PresetTemplateId,
   PresetTemplateOptions,
+  ScheduleSessionMeta,
+  ScheduleStatus,
 } from './scheduleTemplates.ts';
 
 export interface ScheduleState {
@@ -47,6 +49,8 @@ export interface ScheduleState {
   sleepScores?: Record<IsoDate, number>;
   /** Keputusan pengguna (diterima/ditolak) atas saran adaptasi mesin per id saran. */
   adaptationDecisions?: Record<string, 'accepted' | 'rejected'>;
+  /** Metadata kepatuhan jadwal per id sesi (status, workoutId tertaut, asal rescheduling). */
+  sessionMeta?: Record<string, ScheduleSessionMeta>;
 }
 
 export type AdaptationDecisionStatus = 'pending' | 'accepted' | 'rejected';
@@ -59,6 +63,39 @@ export const DEFAULT_SLEEP_SCORE: number | null = null;
 const CUSTOM_KINDS: readonly SessionKind[] = ['recovery', 'long', 'speed', 'race'];
 const VALID_PHASES: readonly Phase[] = ['base', 'build', 'taper', 'race'];
 const VALID_ZONES: readonly Zone[] = ['easy', 'interval', 'race', 'test', 'maf'];
+const VALID_STATUSES: readonly ScheduleStatus[] = [
+  'upcoming',
+  'completed',
+  'missed',
+  'skipped_safe',
+  'rescheduled',
+];
+
+function normalizeSessionMetaEntry(raw: unknown): ScheduleSessionMeta | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const status =
+    typeof r.status === 'string' && VALID_STATUSES.includes(r.status as ScheduleStatus)
+      ? (r.status as ScheduleStatus)
+      : undefined;
+  const completedWorkoutId =
+    typeof r.completedWorkoutId === 'string' && r.completedWorkoutId.trim()
+      ? r.completedWorkoutId.trim()
+      : undefined;
+  const completedAt =
+    typeof r.completedAt === 'number' && Number.isFinite(r.completedAt) && r.completedAt > 0
+      ? Math.round(r.completedAt)
+      : undefined;
+  const rescheduledFromDate = isValidIso(r.rescheduledFromDate) ? r.rescheduledFromDate : undefined;
+
+  if (!status && !completedWorkoutId && !completedAt && !rescheduledFromDate) return null;
+  return {
+    ...(status ? { status } : {}),
+    ...(completedWorkoutId ? { completedWorkoutId } : {}),
+    ...(completedAt ? { completedAt } : {}),
+    ...(rescheduledFromDate ? { rescheduledFromDate } : {}),
+  };
+}
 
 function normalizeStoredSession(raw: unknown): PlanSession | null {
   if (typeof raw !== 'object' || raw === null) return null;
@@ -128,6 +165,7 @@ function normalizeStoredSession(raw: unknown): PlanSession | null {
         ? r.notes.trim()
         : undefined;
   const structuredSteps = normalizeStructuredSteps(r.structuredSteps);
+  const meta = normalizeSessionMetaEntry(r);
 
   return {
     id,
@@ -145,6 +183,7 @@ function normalizeStoredSession(raw: unknown): PlanSession | null {
     hr,
     ...(pace ? { pace } : {}),
     ...(note ? { note } : {}),
+    ...(meta ?? {}),
   };
 }
 
@@ -190,6 +229,15 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
     }
   }
 
+  const sessionMeta: Record<string, ScheduleSessionMeta> = {};
+  if (typeof r.sessionMeta === 'object' && r.sessionMeta !== null) {
+    for (const [k, v] of Object.entries(r.sessionMeta)) {
+      if (!k.trim()) continue;
+      const entry = normalizeSessionMetaEntry(v);
+      if (entry) sessionMeta[k.trim()] = entry;
+    }
+  }
+
   const out: ScheduleState = { days: days.length ? days : [...DEFAULT_SCHEDULE_STATE.days], shift, overrides, done };
   if (customSessions.length > 0) out.customSessions = customSessions;
   if (programTitle) out.programTitle = programTitle;
@@ -199,6 +247,7 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
   if (deletedIds.length > 0) out.deletedIds = deletedIds;
   if (Object.keys(sleepScores).length > 0) out.sleepScores = sleepScores;
   if (Object.keys(adaptationDecisions).length > 0) out.adaptationDecisions = adaptationDecisions;
+  if (Object.keys(sessionMeta).length > 0) out.sessionMeta = sessionMeta;
   return out;
 }
 
@@ -218,6 +267,7 @@ export function resetSchedule(state: ScheduleState): ScheduleState {
     customOnly: _customOnly,
     deletedIds: _deletedIds,
     adaptationDecisions: _adaptationDecisions,
+    sessionMeta: _sessionMeta,
     ...rest
   } = state;
   return { ...rest, shift: 0, overrides: {} };
@@ -228,9 +278,28 @@ export const setSessionDate = (state: ScheduleState, id: string, iso: IsoDate): 
 
 export function toggleDone(state: ScheduleState, id: string): ScheduleState {
   const done = { ...state.done };
-  if (done[id]) delete done[id];
-  else done[id] = true;
-  return { ...state, done };
+  const sessionMeta = { ...(state.sessionMeta ?? {}) };
+  if (done[id]) {
+    delete done[id];
+    if (sessionMeta[id]?.status === 'completed' && !sessionMeta[id]?.completedWorkoutId) {
+      const { status: _s, completedAt: _ca, ...restMeta } = sessionMeta[id];
+      if (Object.keys(restMeta).length > 0) sessionMeta[id] = restMeta;
+      else delete sessionMeta[id];
+    }
+  } else {
+    done[id] = true;
+    sessionMeta[id] = {
+      ...(sessionMeta[id] ?? {}),
+      status: 'completed',
+      completedAt: sessionMeta[id]?.completedAt ?? Date.now(),
+    };
+  }
+  const { sessionMeta: _oldMeta, ...rest } = state;
+  return {
+    ...rest,
+    done,
+    ...(Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
+  };
 }
 
 export function clampSleepScore(score: number): number {
@@ -350,12 +419,15 @@ export function deleteCustomSession(state: ScheduleState, id: string): ScheduleS
   delete overrides[id];
   const done = { ...state.done };
   delete done[id];
+  const sessionMeta = state.sessionMeta ? { ...state.sessionMeta } : undefined;
+  if (sessionMeta) delete sessionMeta[id];
 
-  const { customSessions: _old, ...rest } = state;
+  const { customSessions: _old, sessionMeta: _oldMeta, ...rest } = state;
   return {
     ...rest,
     overrides,
     done,
+    ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(nextList.length > 0 ? { customSessions: nextList } : {}),
   };
 }
@@ -421,6 +493,8 @@ export function deleteSession(
   delete overrides[targetId];
   const done = { ...state.done };
   delete done[targetId];
+  const sessionMeta = state.sessionMeta ? { ...state.sessionMeta } : undefined;
+  if (sessionMeta) delete sessionMeta[targetId];
 
   const deletedSet = new Set(state.deletedIds ?? []);
   if (!wasCustom) deletedSet.add(targetId);
@@ -429,7 +503,7 @@ export function deleteSession(
   }
   const deletedIds = [...deletedSet];
 
-  const { customSessions: _oldC, deletedIds: _oldD, ...rest } = state;
+  const { customSessions: _oldC, deletedIds: _oldD, sessionMeta: _oldMeta, ...rest } = state;
 
   return {
     ...rest,
@@ -437,6 +511,7 @@ export function deleteSession(
     ...(opts?.markClearedIfEmpty ? { clearedByUser: true } : {}),
     overrides,
     done,
+    ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(nextCustom.length > 0 ? { customSessions: nextCustom } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
   };
@@ -459,9 +534,11 @@ export function deleteSessionsOnDate(
 
   const overrides = { ...state.overrides };
   const done = { ...state.done };
+  const sessionMeta = state.sessionMeta ? { ...state.sessionMeta } : undefined;
   for (const id of removedIds) {
     delete overrides[id];
     delete done[id];
+    if (sessionMeta) delete sessionMeta[id];
   }
 
   const deletedSet = new Set(state.deletedIds ?? []);
@@ -470,7 +547,7 @@ export function deleteSessionsOnDate(
   }
   const deletedIds = [...deletedSet];
 
-  const { customSessions: _oldC, deletedIds: _oldD, ...rest } = state;
+  const { customSessions: _oldC, deletedIds: _oldD, sessionMeta: _oldMeta, ...rest } = state;
 
   return {
     ...rest,
@@ -478,6 +555,7 @@ export function deleteSessionsOnDate(
     ...(markClearedIfEmpty ? { clearedByUser: true } : {}),
     overrides,
     done,
+    ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(nextCustom.length > 0 ? { customSessions: nextCustom } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
   };
@@ -488,6 +566,7 @@ export function clearAllSessions(state: ScheduleState): ScheduleState {
   const {
     customSessions: _oldC,
     deletedIds: _oldD,
+    sessionMeta: _oldMeta,
     ...rest
   } = state;
   return {
@@ -518,6 +597,7 @@ export function applyPresetTemplate(
     customSessions: _cs,
     clearedByUser: _cleared,
     deletedIds: _deleted,
+    sessionMeta: _oldMeta,
     ...rest
   } = state;
   const overrides: Record<string, IsoDate> = {};

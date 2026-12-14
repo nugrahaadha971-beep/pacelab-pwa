@@ -1,15 +1,22 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Check,
   ChevronDown,
   Copy,
   Download,
   Pencil,
   Plus,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import type { UserProfile, Workout } from '../analytics/types';
+import {
+  calcDailyReadinessV2,
+  calcWorkloadMetricsV2,
+  loadDailySleepCondition,
+} from '../analytics/engineV2';
 import {
   currentVdot,
   distanceToKm,
@@ -52,7 +59,20 @@ import {
   upsertEditedSession,
 } from '../plans/schedule';
 import type { PlanSession, ScheduleState } from '../plans/schedule';
-import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
+import {
+  analyzeMissedSchedules,
+  calcScheduleAdherence,
+  resolveScheduleItems,
+  syncMissedSchedules,
+  type MissedScheduleAdvice,
+} from '../plans/scheduleAdherence';
+import {
+  applyMissedRecoveryActionState,
+  downgradeTodaySessionToEasyState,
+  loadScheduleState,
+  saveScheduleState,
+  syncMissedScheduleInStore,
+} from '../plans/scheduleStore';
 import {
   categoryToKind,
   kindToCategory,
@@ -61,7 +81,10 @@ import {
 } from '../plans/workoutTypes';
 import { DAY_MS } from '../analytics/workload';
 import { todayStr } from './format';
+import { buildNextSessionView } from './nextSession';
+import AdherenceProgressBar from './AdherenceProgressBar';
 import CustomProgramModal from './CustomProgramModal';
+import ScheduleSessionModal from './ScheduleSessionModal';
 import TargetRaceModal from './TargetRaceModal';
 import TrainingPlan from './TrainingPlan';
 import WorkoutBuilderModal from './WorkoutBuilderModal';
@@ -78,11 +101,13 @@ function fmtPaceRangeMmSs(range: readonly [number, number]): string {
 export default function Program({
   profile,
   workouts,
+  scheduleVersion = 0,
   onProfileChange,
   onScheduleChanged,
 }: {
   profile: UserProfile;
   workouts: Workout[];
+  scheduleVersion?: number;
   onProfileChange: () => void;
   onScheduleChanged?: () => void;
 }) {
@@ -92,6 +117,7 @@ export default function Program({
 
   const [targetModalOpen, setTargetModalOpen] = useState(false);
   const [st, setSt] = useState<ScheduleState>(loadScheduleState);
+  const [detailSession, setDetailSession] = useState<PlanSession | null>(null);
   const [weekStartIso, setWeekStartIso] = useState(() => getMondayIso(todayIso));
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [builderState, setBuilderState] = useState<{
@@ -124,6 +150,11 @@ export default function Program({
     refreshCustomPrograms();
   }, []);
 
+  useEffect(() => {
+    const synced = syncMissedScheduleInStore(profile, workouts, todayIso, Date.now());
+    setSt(synced.state);
+  }, [profile, workouts, todayIso, scheduleVersion]);
+
   const updateSchedule = (next: ScheduleState) => {
     saveScheduleState(next);
     setSt(next);
@@ -152,6 +183,108 @@ export default function Program({
     customPrograms.find((p) => p.id === activeProgramId) ??
     customPrograms.find((p) => p.status === 'active') ??
     null;
+
+  const resolvedItems = useMemo(
+    () =>
+      syncMissedSchedules(
+        resolveScheduleItems(profile, workouts, st, todayIso, now),
+        todayIso,
+        workouts,
+        st.done,
+      ),
+    [profile, workouts, st, todayIso], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const adherenceSummary = useMemo(
+    () =>
+      calcScheduleAdherence(resolvedItems, {
+        todayIso,
+      }),
+    [resolvedItems, todayIso],
+  );
+
+  const workloadV2 = useMemo(
+    () => calcWorkloadMetricsV2(workouts, profile, now),
+    [workouts, profile], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const missedAdvice = useMemo(
+    () =>
+      analyzeMissedSchedules({
+        scheduleItems: resolvedItems,
+        workouts,
+        profile,
+        acwrRatio: workloadV2.ewmaAcwr,
+        targetRaceIso: validRaceIso,
+        todayIso,
+        now,
+      }),
+    [resolvedItems, workouts, profile, workloadV2.ewmaAcwr, validRaceIso, todayIso], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const todayScheduledSession = useMemo(
+    () =>
+      resolvedItems.find(
+        (s) => s.date === todayIso && s.status !== 'completed' && s.status !== 'skipped_safe',
+      ) ?? null,
+    [resolvedItems, todayIso],
+  );
+
+  const todaySleep = loadDailySleepCondition(todayIso);
+  const dailyReadiness = useMemo(
+    () =>
+      calcDailyReadinessV2({
+        dateIso: todayIso,
+        sleepCondition: todaySleep,
+        workloadV2,
+        workouts,
+        todaySession: todayScheduledSession,
+        profile,
+        now,
+      }),
+    [todayIso, todaySleep, workloadV2, workouts, todayScheduledSession, profile], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  const handleDowngradeToday = () => {
+    if (!todayScheduledSession) return;
+    const next = downgradeTodaySessionToEasyState(
+      st,
+      todayScheduledSession,
+      profile,
+      workouts,
+      todayIso,
+      dailyReadiness.downgradeReasons,
+    );
+    setSt(next);
+    onScheduleChanged?.();
+    setProgramNotice(
+      `Sesi "${todayScheduledSession.name}" hari ini diturunkan menjadi Recovery / Easy Run Z1–Z2.`,
+    );
+  };
+
+  const detailNextSession = useMemo(
+    () => (detailSession ? buildNextSessionView(detailSession, profile, workouts, now) : null),
+    [detailSession, profile, workouts, now],
+  );
+
+  const handleApplyAdvice = (advice: MissedScheduleAdvice) => {
+    const next = applyMissedRecoveryActionState(
+      st,
+      advice,
+      resolvedItems,
+      profile,
+      workouts,
+      todayIso,
+    );
+    setSt(next);
+    onScheduleChanged?.();
+    setProgramNotice(`Penyesuaian "${advice.actionLabel}" diterapkan pada jadwal.`);
+  };
+
+  const handleSelectProgramWeek = (startIso: string) => {
+    setWeekStartIso(startIso);
+    setSelectedDate(null);
+  };
 
   const handleShiftWeek = (delta: -1 | 1) => {
     setWeekStartIso((prev) => addDays(prev, delta * 7));
@@ -637,6 +770,46 @@ export default function Program({
         )}
       </section>
 
+      {/* Peringatan Kesiapan Harian (Tidur Pendek / EWMA ACWR Tinggi) */}
+      {dailyReadiness.shouldDowngrade && todayScheduledSession && (
+        <section
+          role="alert"
+          aria-label="Penyesuaian intensitas jadwal hari ini"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-rose-500/40 bg-rose-950/35 p-4 text-xs"
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            <AlertTriangle size={17} className="mt-0.5 shrink-0 text-rose-400" aria-hidden />
+            <div className="space-y-1">
+              <h2 className="font-display text-sm font-extrabold text-white">
+                {dailyReadiness.downgradeTitle}
+              </h2>
+              <p className="leading-relaxed text-rose-100">{dailyReadiness.downgradeMessage}</p>
+              <p className="text-[11px] text-rose-200/80">
+                Pemicu: {dailyReadiness.downgradeReasons.join(' · ')}.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={handleDowngradeToday}
+            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-[#BEF264] px-4 font-display text-xs font-extrabold text-[#111312] transition hover:bg-[#d4f98a] sm:w-auto"
+          >
+            <Sparkles size={14} aria-hidden />
+            <span>Turunkan ke Recovery Z1–Z2</span>
+          </button>
+        </section>
+      )}
+
+      {/* Progress Bar Kepatuhan & Peta Minggu Rolling + Penasihat Sesi Terlewat */}
+      <AdherenceProgressBar
+        summary={adherenceSummary}
+        programTitle={activeProgram?.name ?? st.programTitle?.trim()}
+        selectedWeekStartIso={weekStartIso}
+        onSelectWeek={handleSelectProgramWeek}
+        advice={missedAdvice}
+        onApplyAdvice={handleApplyAdvice}
+      />
+
       {/* WeekStrip + Tombol Aksi + Kartu Sesi Minimalis */}
       <TrainingPlan
         profile={profile}
@@ -652,10 +825,26 @@ export default function Program({
         onSelectDate={setSelectedDate}
         onScheduleChange={updateSchedule}
         onAddCustomSession={() => setBuilderState({ mode: 'create' })}
+        onOpenSessionDetail={(session) => setDetailSession(session)}
         onEditSession={(session, baseIdsOnDate, remainingIfDeleted) =>
           setBuilderState({ mode: 'edit', session, baseIdsOnDate, remainingIfDeleted })
         }
       />
+
+      {detailNextSession && (
+        <ScheduleSessionModal
+          open
+          next={detailNextSession}
+          profile={profile}
+          workouts={workouts}
+          onClose={() => setDetailSession(null)}
+          onSaved={onProfileChange}
+          onScheduleChanged={() => {
+            setSt(loadScheduleState());
+            onScheduleChanged?.();
+          }}
+        />
+      )}
 
       {targetModalOpen && (
         <TargetRaceModal

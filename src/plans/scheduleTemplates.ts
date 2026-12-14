@@ -41,6 +41,20 @@ export interface Adjustment {
   reason: string;
 }
 
+export type ScheduleStatus =
+  | 'upcoming'
+  | 'completed'
+  | 'missed'
+  | 'skipped_safe'
+  | 'rescheduled';
+
+export interface ScheduleSessionMeta {
+  status?: ScheduleStatus;
+  completedWorkoutId?: string;
+  completedAt?: number;
+  rescheduledFromDate?: IsoDate;
+}
+
 export interface PlanSession {
   id: string;
   weekNo: number; // 1..totalWeeks
@@ -65,6 +79,11 @@ export interface PlanSession {
   paceDeltaSec?: number; // + lebih lambat, − lebih cepat (detik/km)
   convertedFrom?: SessionKind;
   adjustments?: Adjustment[];
+  // Status kepatuhan jadwal (lokal-first)
+  status?: ScheduleStatus;
+  completedWorkoutId?: string;
+  completedAt?: number;
+  rescheduledFromDate?: IsoDate;
 }
 
 export interface PlanWeek {

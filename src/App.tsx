@@ -1,9 +1,17 @@
-import { useEffect, useState } from 'react';
-import { BarChart3, CalendarDays, Home, Plus, User } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { BarChart3, CalendarDays, Flame, Home, Plus, User } from 'lucide-react';
 import { db, migrateLegacyDatabase } from './db/database';
 import { evaluateAchievements, markAchievementsNotified } from './db/achievementStore';
 import type { AchievementStatus } from './analytics/achievements';
 import type { UserProfile, Workout } from './analytics/types';
+import {
+  getRaceDayState,
+  hasWelcomedRaceDay,
+  markRaceDayWelcomed,
+  type RaceDayPhase,
+} from './plans/raceDay';
+import { isoFromRaceTs } from './plans/schedule';
+import { syncMissedScheduleInStore } from './plans/scheduleStore';
 import AchievementToastModal from './components/AchievementToastModal';
 import Beranda from './components/Beranda';
 import Program from './components/Program';
@@ -12,7 +20,9 @@ import Profil from './components/Profil';
 import CatatSheet from './components/CatatSheet';
 import BrandLogo from './components/BrandLogo';
 import { PWAInstallButton } from './components/PWAInstallButton';
-import { fmtHms } from './components/format';
+import RaceDayIgnitionModal from './components/RaceDayIgnitionModal';
+import RaceDayInfernoLayer from './components/RaceDayInfernoLayer';
+import { fmtHms, todayStr } from './components/format';
 import { clearSwUpdate, subscribeSwUpdate } from './swUpdate';
 
 export type AppTab = 'beranda' | 'program' | 'statistik' | 'profil';
@@ -33,6 +43,14 @@ export default function App() {
   const [newlyUnlocked, setNewlyUnlocked] = useState<AchievementStatus[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [swUpdateFn, setSwUpdateFn] = useState<(() => void) | null>(null);
+  const [racePhaseOverride, setRacePhaseOverride] = useState<RaceDayPhase | null>(null);
+  const [previewPhase, setPreviewPhase] = useState<RaceDayPhase | null>(null);
+  const [showStandardToday, setShowStandardToday] = useState(false);
+  const [fireEnabled, setFireEnabled] = useState(true);
+  const [ignitionOpen, setIgnitionOpen] = useState(false);
+  const [checklistHighlight, setChecklistHighlight] = useState(false);
+  const [scheduleVersion, setScheduleVersion] = useState(0);
+  const autoWelcomedDateRef = useRef<string | null>(null);
 
   const refreshAchievements = async (w: Workout[], p: UserProfile | null) => {
     try {
@@ -63,6 +81,11 @@ export default function App() {
     }
   };
 
+  const handleScheduleChanged = () => {
+    setScheduleVersion((v) => v + 1);
+    void refreshAchievements(workouts, profile ?? null);
+  };
+
   const reload = async () => {
     try {
       await migrateLegacyDatabase();
@@ -70,6 +93,10 @@ export default function App() {
       setProfile(p ?? null);
       setWorkouts(w);
       setLoadError(null);
+      if (p) {
+        syncMissedScheduleInStore(p, w, todayStr());
+        setScheduleVersion((v) => v + 1);
+      }
       void refreshAchievements(w, p ?? null);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : 'Penyimpanan lokal tidak dapat dibuka.');
@@ -92,6 +119,67 @@ export default function App() {
     }, 320);
     return () => window.clearTimeout(timer);
   }, []);
+
+  const now = Date.now();
+  const todayIso = todayStr(now);
+  const raceIso = profile && profile.targetRaceDate > 0 ? isoFromRaceTs(profile.targetRaceDate) : null;
+  const isActualRaceDay = raceIso != null && raceIso === todayIso;
+  const activeRaceDay = profile
+    ? isActualRaceDay
+      ? showStandardToday
+        ? null
+        : getRaceDayState(profile, workouts, { now, todayIso, previewPhase: racePhaseOverride })
+      : previewPhase
+        ? getRaceDayState(profile, workouts, { now, todayIso, previewPhase })
+        : null
+    : null;
+  const isInfernoActive = activeRaceDay != null;
+
+  useEffect(() => {
+    if (!profile || !isActualRaceDay || !activeRaceDay || activeRaceDay.isPreview) return;
+    if (autoWelcomedDateRef.current === activeRaceDay.raceDateIso) return;
+    autoWelcomedDateRef.current = activeRaceDay.raceDateIso;
+    if (!hasWelcomedRaceDay(activeRaceDay.raceDateIso)) {
+      setIgnitionOpen(true);
+    }
+  }, [profile, isActualRaceDay, activeRaceDay]);
+
+  useEffect(() => {
+    if (!checklistHighlight) return;
+    const scrollTimer = window.setTimeout(() => {
+      const card = document.getElementById('checklist-card');
+      card?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+    const clearTimer = window.setTimeout(() => {
+      setChecklistHighlight(false);
+    }, 1700);
+    return () => {
+      window.clearTimeout(scrollTimer);
+      window.clearTimeout(clearTimer);
+    };
+  }, [checklistHighlight]);
+
+  const dismissIgnition = () => {
+    if (isActualRaceDay && activeRaceDay) {
+      markRaceDayWelcomed(activeRaceDay.raceDateIso);
+    }
+    setIgnitionOpen(false);
+  };
+
+  const handleConfirmEnterRace = () => {
+    dismissIgnition();
+    setTab('beranda');
+    if (isActualRaceDay) setRacePhaseOverride('pre');
+    else setPreviewPhase('pre');
+  };
+
+  const handleCheckGearFromModal = () => {
+    dismissIgnition();
+    setTab('beranda');
+    if (isActualRaceDay) setRacePhaseOverride('pre');
+    else setPreviewPhase('pre');
+    setChecklistHighlight(true);
+  };
 
   if (loadError) {
     return (
@@ -130,11 +218,21 @@ export default function App() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#111312] text-zinc-100">
+    <div
+      className={`relative flex min-h-dvh flex-col text-zinc-100 ${
+        isInfernoActive ? 'race-day-active bg-[#0B0B0E]' : 'bg-[#111312]'
+      }`}
+    >
+      {isInfernoActive && <RaceDayInfernoLayer enabled={fireEnabled} />}
+
       {/* Desktop Left Sidebar (>= 768px): 3 Tab Utama + CTA Catat Lari */}
       <aside
         aria-label="Navigasi desktop"
-        className="hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-60 md:flex-col md:border-r md:border-white/10 md:bg-[#141715]/95 md:backdrop-blur-md lg:w-64"
+        className={`hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-60 md:flex-col md:border-r lg:w-64 ${
+          isInfernoActive
+            ? 'md:border-amber-500/20 md:bg-[#131317]/95'
+            : 'md:border-white/10 md:bg-[#141715]/95 md:backdrop-blur-md'
+        }`}
       >
         <div className="flex h-16 items-center px-5">
           <button
@@ -192,7 +290,13 @@ export default function App() {
       </aside>
 
       {/* Mobile Top Header (< 768px) — Logo + Ikon Profil Pojok Kanan Atas */}
-      <header className="sticky top-0 z-30 border-b border-white/10 bg-[#111312]/90 backdrop-blur-md md:hidden">
+      <header
+        className={`sticky top-0 z-30 border-b md:hidden ${
+          isInfernoActive
+            ? 'border-amber-500/20 bg-[#131317]/95'
+            : 'border-white/10 bg-[#111312]/90 backdrop-blur-md'
+        }`}
+      >
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4">
           <button
             type="button"
@@ -203,6 +307,17 @@ export default function App() {
             <BrandLogo size={30} showText />
           </button>
           <div className="flex items-center gap-2">
+            {isInfernoActive && (
+              <button
+                type="button"
+                onClick={() => setIgnitionOpen(true)}
+                aria-label="Putar ulang Pop-Up Hari H"
+                className="inline-flex h-11 items-center gap-1 rounded-full border border-orange-400/50 bg-orange-500/20 px-3 text-xs font-extrabold text-amber-200 transition hover:bg-orange-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              >
+                <Flame size={14} className="text-amber-300" aria-hidden />
+                <span>Hari H</span>
+              </button>
+            )}
             <PWAInstallButton compact />
             <button
               type="button"
@@ -222,9 +337,25 @@ export default function App() {
       </header>
 
       {/* Main Content Canvas */}
-      <div className="flex flex-1 min-h-0 flex-col md:pl-60 lg:pl-64">
+      <div className="relative z-10 flex flex-1 flex-col md:pl-60 lg:pl-64">
         {/* Desktop Top Utility Bar (>= 768px) — Install PWA + Ikon Profil Pojok Kanan Atas */}
-        <header className="sticky top-0 z-20 hidden h-14 items-center justify-end gap-2.5 border-b border-white/10 bg-[#111312]/90 px-6 backdrop-blur-md md:flex lg:px-8">
+        <header
+          className={`sticky top-0 z-20 hidden h-14 items-center justify-end gap-2.5 border-b px-6 md:flex lg:px-8 ${
+            isInfernoActive
+              ? 'border-amber-500/20 bg-[#131317]/95'
+              : 'border-white/10 bg-[#111312]/90 backdrop-blur-md'
+          }`}
+        >
+          {isInfernoActive && (
+            <button
+              type="button"
+              onClick={() => setIgnitionOpen(true)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-orange-400/50 bg-orange-500/20 px-3.5 text-xs font-extrabold text-amber-200 transition hover:bg-orange-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            >
+              <Flame size={14} className="text-amber-300" aria-hidden />
+              <span>Pop-Up Hari H</span>
+            </button>
+          )}
           <PWAInstallButton />
           <button
             type="button"
@@ -242,14 +373,36 @@ export default function App() {
           </button>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 min-h-0 px-4 pb-24 pt-5 sm:px-6 md:pb-12 md:pt-6 lg:px-8">
+        <main className="pb-28 pb-nav-safe mx-auto w-full max-w-7xl flex-1 px-4 pt-5 sm:px-6 md:pb-12 md:pt-6 lg:px-8">
           {tab === 'beranda' && (
             <Beranda
               profile={profile}
               workouts={workouts}
+              scheduleVersion={scheduleVersion}
+              onSaved={reload}
+              onScheduleChanged={handleScheduleChanged}
               onNavigate={setTab}
               onOpenStatistik={openStatistik}
               onOpenCatat={() => setCatatOpen(true)}
+              activeRaceDay={activeRaceDay}
+              isActualRaceDay={isActualRaceDay}
+              onChangeRacePhase={(nextPhase) => {
+                if (isActualRaceDay) setRacePhaseOverride(nextPhase);
+                else setPreviewPhase(nextPhase);
+              }}
+              onExitRaceView={() => {
+                if (isActualRaceDay) setShowStandardToday(true);
+                else setPreviewPhase(null);
+              }}
+              onEnterRaceView={() => {
+                setRacePhaseOverride(null);
+                setShowStandardToday(false);
+              }}
+              onStartRacePreview={() => setPreviewPhase('pre')}
+              onReplayIgnition={() => setIgnitionOpen(true)}
+              fireEnabled={fireEnabled}
+              onToggleFire={() => setFireEnabled((prev) => !prev)}
+              checklistHighlight={checklistHighlight}
             />
           )}
           {tab === 'program' && (
@@ -257,8 +410,9 @@ export default function App() {
               <Program
                 profile={profile}
                 workouts={workouts}
+                scheduleVersion={scheduleVersion}
                 onProfileChange={reload}
-                onScheduleChanged={() => void refreshAchievements(workouts, profile)}
+                onScheduleChanged={handleScheduleChanged}
               />
             </div>
           )}
@@ -297,9 +451,25 @@ export default function App() {
         />
       )}
 
+      {activeRaceDay && (
+        <RaceDayIgnitionModal
+          open={ignitionOpen}
+          state={activeRaceDay}
+          profile={profile}
+          workouts={workouts}
+          onClose={dismissIgnition}
+          onConfirmEnter={handleConfirmEnterRace}
+          onCheckGear={handleCheckGearFromModal}
+        />
+      )}
+
       {/* Mobile Fixed Bottom Navigation Bar (< 768px): 3 Tab Utama */}
       <div
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-40 border-t border-white/10 bg-[#111312]/95 backdrop-blur-md md:hidden"
+        className={`pointer-events-none fixed inset-x-0 bottom-0 z-40 border-t md:hidden ${
+          isInfernoActive
+            ? 'border-amber-500/20 bg-[#131317]/95'
+            : 'border-white/10 bg-[#111312]/95 backdrop-blur-md'
+        }`}
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         <nav

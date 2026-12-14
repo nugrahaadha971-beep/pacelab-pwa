@@ -60,6 +60,8 @@ export {
   type PresetTemplateId,
   type PresetTemplateOptions,
   type PresetSessionBlueprint,
+  type ScheduleStatus,
+  type ScheduleSessionMeta,
 } from './scheduleTemplates.ts';
 export {
   DEFAULT_SCHEDULE_STATE,
@@ -407,19 +409,23 @@ export function buildPlan(o: PlanOptions): Plan {
 export function applyScheduleState(plan: Plan, state: ScheduleState, raceIso: IsoDate): Plan {
   const lastAllowed = addDays(raceIso, -1);
   const deletedSet = new Set(state.deletedIds ?? []);
+  const withMeta = (s: PlanSession): PlanSession => {
+    const meta = state.sessionMeta?.[s.id];
+    return meta ? { ...s, ...meta } : s;
+  };
   let weeks: PlanWeek[] = plan.weeks.map((w) => ({
     ...w,
     sessions: state.clearedByUser
       ? []
       : state.customOnly
-        ? w.sessions.filter((s) => s.kind === 'race' && !deletedSet.has(s.id))
+        ? w.sessions.filter((s) => s.kind === 'race' && !deletedSet.has(s.id)).map(withMeta)
         : w.sessions
             .filter((s) => !deletedSet.has(s.id))
             .map((s) => {
-              if (s.kind === 'race') return s;
+              if (s.kind === 'race') return withMeta(s);
               let date = state.overrides[s.id] ?? addDays(s.baseDate, state.shift);
               if (dayNum(date) > dayNum(lastAllowed)) date = lastAllowed;
-              return { ...s, date };
+              return withMeta({ ...s, date });
             }),
   }));
 
@@ -443,7 +449,7 @@ export function applyScheduleState(plan: Plan, state: ScheduleState, raceIso: Is
       const phase: Phase = item.kind === 'race' ? 'race' : targetWeek.phase === 'race' ? 'build' : targetWeek.phase;
       weeks[targetIdx] = {
         ...targetWeek,
-        sessions: [...targetWeek.sessions, { ...item, weekNo: targetWeek.weekNo, phase }],
+        sessions: [...targetWeek.sessions, withMeta({ ...item, weekNo: targetWeek.weekNo, phase })],
       };
     }
     weeks = weeks.map((w) => ({
@@ -455,11 +461,13 @@ export function applyScheduleState(plan: Plan, state: ScheduleState, raceIso: Is
   };
 
   if (state.customSessions && state.customSessions.length > 0 && weeks.length > 0) {
-    const customMapped: PlanSession[] = state.customSessions.map((s) => {
-      let date = state.overrides[s.id] ?? s.date;
-      if (s.kind !== 'race' && dayNum(date) > dayNum(lastAllowed)) date = lastAllowed;
-      return { ...s, date };
-    });
+    const customMapped: PlanSession[] = state.customSessions
+      .filter((s) => !deletedSet.has(s.id))
+      .map((s) => {
+        let date = state.overrides[s.id] ?? s.date;
+        if (s.kind !== 'race' && dayNum(date) > dayNum(lastAllowed)) date = lastAllowed;
+        return withMeta({ ...s, date });
+      });
     insertOverlay(customMapped, true);
   }
 
@@ -469,11 +477,19 @@ export function applyScheduleState(plan: Plan, state: ScheduleState, raceIso: Is
 export const flattenPlan = (plan: Plan): PlanSession[] =>
   plan.weeks.flatMap((w) => w.sessions).sort((a, b) => dayNum(a.date) - dayNum(b.date) || a.weekNo - b.weekNo);
 
-/** Selesai bila dicentang manual, atau (tanggal ≤ hari ini) ada catatan latihan pada tanggal itu. */
+/** Selesai bila dicentang manual, tertaut workout, atau (tanggal ≤ hari ini) ada catatan latihan pada tanggal itu. */
 export function completedIds(sessions: PlanSession[], workoutDays: ReadonlySet<IsoDate>, state: ScheduleState, todayIso: IsoDate): Set<string> {
   const out = new Set<string>();
   for (const s of sessions) {
-    if (state.done[s.id] || (dayNum(s.date) <= dayNum(todayIso) && workoutDays.has(s.date))) out.add(s.id);
+    const meta = state.sessionMeta?.[s.id];
+    const isCompletedMeta =
+      s.status === 'completed' ||
+      Boolean(s.completedWorkoutId) ||
+      meta?.status === 'completed' ||
+      Boolean(meta?.completedWorkoutId);
+    if (isCompletedMeta || state.done[s.id] || (dayNum(s.date) <= dayNum(todayIso) && workoutDays.has(s.date))) {
+      out.add(s.id);
+    }
   }
   return out;
 }

@@ -64,6 +64,7 @@ interface Props {
   onSelectDate: (iso: IsoDate | null) => void;
   onScheduleChange: (next: ScheduleState) => void;
   onAddCustomSession: () => void;
+  onOpenSessionDetail: (session: PlanSession) => void;
   onEditSession: (
     session: PlanSession,
     baseIdsOnDate: string[],
@@ -85,6 +86,7 @@ export default function TrainingPlan({
   onSelectDate,
   onScheduleChange: update,
   onAddCustomSession,
+  onOpenSessionDetail,
   onEditSession,
 }: Props) {
   const todayIso = todayStr();
@@ -108,7 +110,11 @@ export default function TrainingPlan({
   const standaloneSessions: PlanSession[] = useStandalone
     ? [...(st.customSessions ?? [])]
         .filter((item) => !deletedSet.has(item.id))
-        .map((item) => ({ ...item, date: st.overrides[item.id] ?? item.date }))
+        .map((item) => ({
+          ...item,
+          ...(st.sessionMeta?.[item.id] ?? {}),
+          date: st.overrides[item.id] ?? item.date,
+        }))
         .sort((a, b) => dayNum(a.date) - dayNum(b.date))
     : [];
 
@@ -198,7 +204,7 @@ export default function TrainingPlan({
   };
 
   return (
-    <div className="space-y-3 pb-8">
+    <div className="space-y-3 pb-10">
       {/* Kalender Mingguan Horizontal (Sen–Min) */}
       <WeekStrip
         weekStartIso={weekStartIso}
@@ -340,15 +346,22 @@ export default function TrainingPlan({
             return (
               <article
                 key={s.id}
-                className={`sport-card space-y-2.5 p-3.5 transition hover:border-white/20 ${
+                role="button"
+                tabIndex={0}
+                onClick={() => onOpenSessionDetail(s)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onOpenSessionDetail(s);
+                  }
+                }}
+                aria-label={`Buka panduan & input hasil: ${sessionTitle}`}
+                className={`sport-card cursor-pointer space-y-2.5 p-3.5 transition hover:border-[#BEF264]/35 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                   isDone ? 'opacity-65' : ''
                 }`}
               >
                 <div className="flex items-center justify-between gap-2.5">
-                  <div
-                    onClick={openEditor}
-                    className="min-w-0 flex-1 cursor-pointer rounded-xl text-left"
-                  >
+                  <div className="min-w-0 flex-1 text-left">
                     <div className="flex flex-wrap items-center gap-2">
                       <span
                         className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold ${CATEGORY_BADGE_STYLE[s.kind]}`}
@@ -358,6 +371,23 @@ export default function TrainingPlan({
                       <span className="text-xs font-medium tabular-nums text-zinc-400">
                         {dateDisplay}
                       </span>
+                      {!isDone &&
+                        (s.status === 'missed' ||
+                          (s.status !== 'skipped_safe' && dayNum(s.date) < dayNum(todayIso))) && (
+                          <span className="inline-flex items-center rounded-md border border-rose-500/35 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-400">
+                            Terlewat
+                          </span>
+                        )}
+                      {!isDone && s.status === 'rescheduled' && (
+                        <span className="inline-flex items-center rounded-md border border-amber-400/35 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                          Digeser
+                        </span>
+                      )}
+                      {!isDone && s.status === 'skipped_safe' && (
+                        <span className="inline-flex items-center rounded-md border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-400">
+                          Dilewati Aman
+                        </span>
+                      )}
                     </div>
 
                     <h3 className="mt-1.5 truncate font-display text-sm font-bold text-white sm:text-base">
@@ -374,7 +404,10 @@ export default function TrainingPlan({
                   <div className="flex shrink-0 items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={openEditor}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditor();
+                      }}
                       aria-label={`Edit Struktur: ${sessionTitle}`}
                       title="Edit Struktur"
                       className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-[#18181D] text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635]"

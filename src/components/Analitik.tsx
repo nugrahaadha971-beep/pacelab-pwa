@@ -21,7 +21,8 @@ import {
   EF_DECLINE_PCT,
   EF_IMPROVEMENT_PCT,
 } from '../analytics/thresholds';
-import { acwr, acwrHistoryDays, DAY_MS, tanakaMaxHr, type AcwrStatus } from '../analytics/workload';
+import { calcWorkloadMetricsV2 } from '../analytics/engineV2';
+import { DAY_MS, tanakaMaxHr, type AcwrStatus } from '../analytics/workload';
 import { compareProgress } from '../analytics/progressSummary';
 import { resolveMaxHr } from '../plans/hrZones';
 import { fmtPace } from '../plans/pace';
@@ -135,8 +136,8 @@ export default function Analitik({
   const now = Date.now();
   const progress = compareProgress(workouts, now, days);
   const { current: cur } = progress;
-  const gauge = acwr(workouts, profile, now);
-  const acwrMeta = ACWR_PILL[gauge.status];
+  const workloadV2 = calcWorkloadMetricsV2(workouts, profile, now);
+  const acwrMeta = ACWR_PILL[workloadV2.status];
 
   const inRange = workouts.filter(
     (w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= days * DAY_MS,
@@ -256,17 +257,41 @@ export default function Analitik({
         />
       ) : (
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
-        {/* Kartu Risiko Cedera (ACWR) */}
-        <section aria-label="Risiko Cedera ACWR" className="sport-card flex flex-col justify-between p-5 lg:col-span-5">
+        {/* Kartu Risiko Cedera (EWMA ACWR) */}
+        <section aria-label="Risiko Cedera EWMA ACWR" className="sport-card flex flex-col justify-between p-5 lg:col-span-5">
           <div>
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold text-white">Risiko Cedera (ACWR)</h2>
+              <h2 className="font-display text-base font-bold text-white">Risiko Cedera (EWMA ACWR)</h2>
               <StatusPill tone={acwrMeta.tone}>{acwrMeta.label}</StatusPill>
             </div>
             <p className="mt-1 text-xs text-zinc-400">{acwrMeta.note}</p>
           </div>
           <div className="mt-4">
-            <AcwrGauge ratio={gauge.ratio} status={gauge.status} historyDays={acwrHistoryDays(workouts, now)} />
+            <AcwrGauge
+              ratio={workloadV2.ewmaAcwr}
+              status={workloadV2.status}
+              historyDays={workloadV2.historyDays}
+            />
+            <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-3 text-center text-xs">
+              <div>
+                <dt className="text-[11px] text-zinc-400">EWMA Akut</dt>
+                <dd className="mt-0.5 font-mono font-bold tabular-nums text-white">
+                  {dec(workloadV2.ewmaAcute)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-zinc-400">EWMA Kronis</dt>
+                <dd className="mt-0.5 font-mono font-bold tabular-nums text-zinc-200">
+                  {dec(workloadV2.ewmaChronic)}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-zinc-400">TRIMP 7h</dt>
+                <dd className="mt-0.5 font-mono font-bold tabular-nums text-[#BEF264]">
+                  {workloadV2.totalTrimp7d}
+                </dd>
+              </div>
+            </dl>
           </div>
         </section>
 
@@ -372,6 +397,59 @@ export default function Analitik({
               </button>
             </div>
           </div>
+
+          {/* Ringkasan V2: EF Z2–Z3 & Aerobic Decoupling (Pa:Hr) */}
+          {(workloadV2.efRecent != null || workloadV2.latestDecouplingPct != null) && (
+            <dl className="mt-3 grid grid-cols-1 gap-2 rounded-2xl border border-white/[0.07] bg-[#18181D]/70 p-3 text-xs sm:grid-cols-3">
+              <div>
+                <dt className="text-[11px] text-zinc-400">EF Zona 2–3 (14h)</dt>
+                <dd className="mt-0.5 font-mono text-sm font-bold tabular-nums text-sky-400">
+                  {workloadV2.efRecent != null ? dec(workloadV2.efRecent, 2) : '–'}
+                  {workloadV2.efChangePct != null && (
+                    <span
+                      className={`ml-1.5 text-[11px] ${
+                        workloadV2.efChangePct >= 0 ? 'text-[#BEF264]' : 'text-amber-300'
+                      }`}
+                    >
+                      {workloadV2.efChangePct >= 0 ? '+' : ''}
+                      {dec(workloadV2.efChangePct)}%
+                    </span>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-zinc-400">Decoupling (Pa:Hr) Terakhir</dt>
+                <dd
+                  className={`mt-0.5 font-mono text-sm font-bold tabular-nums ${
+                    workloadV2.latestDecouplingPct == null
+                      ? 'text-zinc-300'
+                      : workloadV2.latestDecouplingPct < 6
+                        ? 'text-[#BEF264]'
+                        : workloadV2.latestDecouplingPct <= 8
+                          ? 'text-amber-300'
+                          : 'text-rose-400'
+                  }`}
+                >
+                  {workloadV2.latestDecouplingPct != null
+                    ? `${dec(workloadV2.latestDecouplingPct)}%`
+                    : '–'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[11px] text-zinc-400">Rata-rata Pa:Hr (≥25 mnt)</dt>
+                <dd className="mt-0.5 font-mono text-sm font-bold tabular-nums text-zinc-200">
+                  {workloadV2.avgDecouplingPct != null
+                    ? `${dec(workloadV2.avgDecouplingPct)}%`
+                    : '–'}
+                  {workloadV2.decouplingSampleCount > 0 && (
+                    <span className="ml-1.5 text-[11px] font-normal text-zinc-400">
+                      ({workloadV2.decouplingSampleCount} sesi)
+                    </span>
+                  )}
+                </dd>
+              </div>
+            </dl>
+          )}
 
           <div className="mt-4">
             {trendKind === 'ef' ? (

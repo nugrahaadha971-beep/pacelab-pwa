@@ -15,18 +15,29 @@ import {
   setProgramTitle,
   setSleepScore,
   updateCustomSession,
+  upsertEditedSession,
 } from './schedule.ts';
 import type {
   CustomSessionInput,
   IsoDate,
+  PlanSession,
   PresetTemplateId,
   PresetTemplateOptions,
   ScheduleState,
 } from './schedule.ts';
+import type { UserProfile, Workout } from '../analytics/types.ts';
+import {
+  applyMissedRecoveryAction,
+  completeScheduleSession,
+  resolveScheduleItems,
+  syncScheduleStateMissed,
+  type MissedScheduleAdvice,
+} from './scheduleAdherence.ts';
 import { normalizePlanMode } from './planSelector.ts';
 import type { PlanMode } from './planSelector.ts';
 import { normalizeMafAdj } from './maf.ts';
 import type { MafAdjustment } from './maf.ts';
+import { resolveRecoveryZ1Z2HrRange } from '../analytics/engineV2.ts';
 
 export const SCHEDULE_KEY = 'laju_schedule_v1';
 export const SLEEP_SCORE_KEY = 'laju_sleep_score_v1';
@@ -168,6 +179,80 @@ export function applyPresetTemplateState(
 
 export function setProgramTitleState(current: ScheduleState, title: string): ScheduleState {
   const next = setProgramTitle(current, title);
+  saveScheduleState(next);
+  return next;
+}
+
+export function syncMissedScheduleInStore(
+  profile: UserProfile,
+  workouts: readonly Workout[],
+  todayIso: IsoDate,
+  now = Date.now(),
+): { state: ScheduleState; items: PlanSession[]; changed: boolean } {
+  const current = loadScheduleState();
+  const items = resolveScheduleItems(profile, workouts, current, todayIso, now);
+  const result = syncScheduleStateMissed(current, items, workouts, todayIso);
+  if (result.changed) {
+    saveScheduleState(result.state);
+  }
+  return result;
+}
+
+export function completeScheduleSessionState(
+  current: ScheduleState,
+  session: Pick<PlanSession, 'id'>,
+  workoutId: string,
+  completedAt = Date.now(),
+): ScheduleState {
+  const next = completeScheduleSession(current, session, workoutId, completedAt);
+  saveScheduleState(next);
+  return next;
+}
+
+export function applyMissedRecoveryActionState(
+  current: ScheduleState,
+  advice: MissedScheduleAdvice,
+  items: readonly PlanSession[],
+  profile: UserProfile,
+  workouts: readonly Workout[],
+  todayIso: IsoDate,
+): ScheduleState {
+  const next = applyMissedRecoveryAction(current, advice, items, profile, workouts, todayIso);
+  saveScheduleState(next);
+  return next;
+}
+
+export function downgradeTodaySessionToEasyState(
+  current: ScheduleState,
+  session: Pick<PlanSession, 'id' | 'date' | 'kind' | 'name'>,
+  profile: UserProfile,
+  workouts: readonly Workout[],
+  todayIso: IsoDate,
+  reasons: readonly string[] = [],
+): ScheduleState {
+  const z1z2Hr = resolveRecoveryZ1Z2HrRange(profile, workouts);
+  const reasonText =
+    reasons.length > 0
+      ? `Alasan: ${reasons.join('; ')}.`
+      : 'Disesuaikan untuk menjaga pemulihan dan mencegah overtraining.';
+  const next = upsertEditedSession(
+    current,
+    { id: session.id, date: session.date },
+    {
+      date: todayIso,
+      kind: 'recovery',
+      name: 'Recovery / Easy Run Z1–Z2',
+      durationMin: 25,
+      distanceKm: 3.5,
+      hr: z1z2Hr,
+      steps: [
+        '5 menit pemanasan jalan cepat & ayunan kaki berdiri',
+        '15 menit lari sangat santai di Zona 1–2 (napas nyaman, bisa mengobrol)',
+        '5 menit pendinginan jalan santai',
+      ],
+      note: `Diturunkan dari ${session.name}. ${reasonText} Atau pilih istirahat penuh bila tubuh masih sangat lelah.`,
+    },
+  );
   saveScheduleState(next);
   return next;
 }

@@ -103,6 +103,9 @@ export function normalizeWorkout(raw: unknown): Workout | null {
     ...(pos(raw.walkPaceSecPerKm) ? { walkPaceSecPerKm: raw.walkPaceSecPerKm } : {}),
     ...(pos(raw.walkAvgHr) ? { walkAvgHr: Math.round(raw.walkAvgHr) } : {}),
     ...(intervalLaps.length > 0 ? { intervalLaps } : {}),
+    ...(typeof raw.linkedScheduleId === 'string' && raw.linkedScheduleId.trim()
+      ? { linkedScheduleId: raw.linkedScheduleId.trim() }
+      : {}),
   };
 }
 
