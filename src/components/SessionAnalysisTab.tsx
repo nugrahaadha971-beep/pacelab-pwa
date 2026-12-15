@@ -39,6 +39,7 @@ const PROGRAM_BADGE_LABEL: Record<CurriculumId, string> = {
 };
 import { fmtPace } from '../plans/pace';
 import { fmtDate, fmtHms } from './format';
+import { IntervalLapsAccordion } from './IntervalLapsAccordion';
 import { StatusPill, type Tone } from './ui';
 
 type StatusFilter = 'all' | 'optimal' | 'caution' | 'off_target';
@@ -80,12 +81,6 @@ const dec2 = (x: number) => x.toFixed(2).replace('.', ',');
 const fmtMinShort = (sec: number) => Math.round(sec / 60);
 const fmtPaceSafe = (sec: number) => {
   if (!Number.isFinite(sec) || sec <= 0) return '–';
-  const s = Math.max(0, Math.round(sec));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-const fmtLapDur = (sec: number) => {
-  if (!Number.isFinite(sec) || sec <= 0) return '–';
-  if (sec >= 3600) return fmtHms(sec);
   const s = Math.max(0, Math.round(sec));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
@@ -274,7 +269,6 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
 
   const hasLapCadCol = w.laps.some((l) => l.avgCadence != null && l.avgCadence > 0);
   const hasLapStepCol = w.laps.some((l) => l.avgStepLengthM != null && l.avgStepLengthM > 0);
-  const intervalLaps = w.intervalLaps ?? [];
 
   return (
     <div className="space-y-4">
@@ -575,51 +569,8 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
         ))}
       </ul>
 
-      {/* Split per Lap (Interval) dari FIT */}
-      {intervalLaps.length > 0 && (
-        <details className="group rounded-2xl border border-white/[0.08] bg-[#18181D]/70">
-          <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">
-            <span>Split per Lap (Interval) ({intervalLaps.length} lap)</span>
-            <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
-          </summary>
-          <div className="overflow-x-auto border-t border-white/[0.06] px-3.5 py-2.5">
-            <table className="w-full min-w-[360px] text-xs">
-              <thead className="text-left text-[11px] font-semibold text-zinc-400">
-                <tr>
-                  <th className="py-1.5 pr-2">Lap</th>
-                  <th className="py-1.5 pr-2">Durasi / Jarak</th>
-                  <th className="py-1.5 pr-2">Pace</th>
-                  <th className="py-1.5 pr-2 text-right">HR</th>
-                  <th className="py-1.5 pr-2 text-right">Kadens</th>
-                  <th className="py-1.5 text-right">Langkah</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.06]">
-                {intervalLaps.map((l) => (
-                  <tr key={l.lap}>
-                    <td className="py-1.5 pr-2 font-semibold text-zinc-300">Lap {l.lap}</td>
-                    <td className="py-1.5 pr-2 font-mono tabular-nums text-zinc-300">
-                      {fmtLapDur(l.durationSec)} · {l.distanceKm.toFixed(2)} km
-                    </td>
-                    <td className="py-1.5 pr-2 font-mono font-bold tabular-nums text-[#BEF264]">
-                      {l.paceSec != null ? `${fmtPaceSafe(l.paceSec)} /km` : '–'}
-                    </td>
-                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-sky-400">
-                      {l.avgHr != null ? `${Math.round(l.avgHr)}` : '–'}
-                    </td>
-                    <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-amber-400">
-                      {l.avgCadence != null ? `${Math.round(l.avgCadence)}` : '–'}
-                    </td>
-                    <td className="py-1.5 text-right font-mono tabular-nums text-zinc-300">
-                      {l.avgStepLengthM != null ? `${dec2(l.avgStepLengthM)} m` : '–'}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </details>
-      )}
+      {/* Split per Lap asli FIT di atas Split per km */}
+      <IntervalLapsAccordion key={w.id ?? w.date} workout={w} />
 
       {/* Tabel Split per Km */}
       {w.laps.length > 0 && (

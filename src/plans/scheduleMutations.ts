@@ -22,6 +22,7 @@ import type {
   PresetTemplateOptions,
   ScheduleSessionMeta,
   ScheduleStatus,
+  SleepBaselineSnapshot,
 } from './scheduleTemplates.ts';
 
 export interface ScheduleState {
@@ -51,6 +52,8 @@ export interface ScheduleState {
   adaptationDecisions?: Record<string, 'accepted' | 'rejected'>;
   /** Metadata kepatuhan jadwal per id sesi (status, workoutId tertaut, asal rescheduling). */
   sessionMeta?: Record<string, ScheduleSessionMeta>;
+  /** Snapshot sesi asli per tanggal lokal sebelum penyesuaian durasi tidur diterapkan (mencegah reduksi bertumpuk). */
+  sleepBaselines?: Record<IsoDate, SleepBaselineSnapshot>;
 }
 
 export type AdaptationDecisionStatus = 'pending' | 'accepted' | 'rejected';
@@ -166,6 +169,10 @@ function normalizeStoredSession(raw: unknown): PlanSession | null {
         : undefined;
   const structuredSteps = normalizeStructuredSteps(r.structuredSteps);
   const meta = normalizeSessionMetaEntry(r);
+  const convertedFrom =
+    typeof r.convertedFrom === 'string' && CUSTOM_KINDS.includes(r.convertedFrom as SessionKind)
+      ? (r.convertedFrom as SessionKind)
+      : undefined;
 
   return {
     id,
@@ -183,6 +190,7 @@ function normalizeStoredSession(raw: unknown): PlanSession | null {
     hr,
     ...(pace ? { pace } : {}),
     ...(note ? { note } : {}),
+    ...(convertedFrom ? { convertedFrom } : {}),
     ...(meta ?? {}),
   };
 }
@@ -238,6 +246,33 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
     }
   }
 
+  const sleepBaselines: Record<IsoDate, SleepBaselineSnapshot> = {};
+  if (typeof r.sleepBaselines === 'object' && r.sleepBaselines !== null) {
+    for (const [k, v] of Object.entries(r.sleepBaselines)) {
+      if (!isValidIso(k) || typeof v !== 'object' || v === null) continue;
+      const entry = v as Record<string, unknown>;
+      const sessionId = typeof entry.sessionId === 'string' ? entry.sessionId.trim() : '';
+      const effectiveId = typeof entry.effectiveId === 'string' ? entry.effectiveId.trim() : '';
+      const appliedSleep = entry.appliedSleep;
+      const original = normalizeStoredSession(entry.original);
+      if (
+        sessionId &&
+        effectiveId &&
+        (appliedSleep === 'cukup' || appliedSleep === 'kurang' || appliedSleep === 'pendek') &&
+        original
+      ) {
+        sleepBaselines[k] = {
+          sessionId,
+          effectiveId,
+          date: k,
+          appliedSleep,
+          wasBaseSession: entry.wasBaseSession === true,
+          original,
+        };
+      }
+    }
+  }
+
   const out: ScheduleState = { days: days.length ? days : [...DEFAULT_SCHEDULE_STATE.days], shift, overrides, done };
   if (customSessions.length > 0) out.customSessions = customSessions;
   if (programTitle) out.programTitle = programTitle;
@@ -248,6 +283,7 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
   if (Object.keys(sleepScores).length > 0) out.sleepScores = sleepScores;
   if (Object.keys(adaptationDecisions).length > 0) out.adaptationDecisions = adaptationDecisions;
   if (Object.keys(sessionMeta).length > 0) out.sessionMeta = sessionMeta;
+  if (Object.keys(sleepBaselines).length > 0) out.sleepBaselines = sleepBaselines;
   return out;
 }
 
@@ -268,6 +304,7 @@ export function resetSchedule(state: ScheduleState): ScheduleState {
     deletedIds: _deletedIds,
     adaptationDecisions: _adaptationDecisions,
     sessionMeta: _sessionMeta,
+    sleepBaselines: _sleepBaselines,
     ...rest
   } = state;
   return { ...rest, shift: 0, overrides: {} };
@@ -409,7 +446,26 @@ export function updateCustomSession(
     .map((s) => (s.id === id ? updated : s))
     .sort((a, b) => dayNum(a.date) - dayNum(b.date));
 
-  return { ...state, overrides, customSessions };
+  let sleepBaselines = state.sleepBaselines;
+  if (sleepBaselines) {
+    const cleaned = { ...sleepBaselines };
+    let touched = false;
+    for (const [k, snap] of Object.entries(cleaned)) {
+      if (snap.effectiveId === id || snap.sessionId === id) {
+        delete cleaned[k];
+        touched = true;
+      }
+    }
+    sleepBaselines = touched ? (Object.keys(cleaned).length > 0 ? cleaned : undefined) : sleepBaselines;
+  }
+
+  const { sleepBaselines: _oldSb, ...rest } = state;
+  return {
+    ...rest,
+    overrides,
+    customSessions,
+    ...(sleepBaselines ? { sleepBaselines } : {}),
+  };
 }
 
 export function deleteCustomSession(state: ScheduleState, id: string): ScheduleState {
@@ -422,11 +478,25 @@ export function deleteCustomSession(state: ScheduleState, id: string): ScheduleS
   const sessionMeta = state.sessionMeta ? { ...state.sessionMeta } : undefined;
   if (sessionMeta) delete sessionMeta[id];
 
-  const { customSessions: _old, sessionMeta: _oldMeta, ...rest } = state;
+  let sleepBaselines = state.sleepBaselines;
+  if (sleepBaselines) {
+    const cleaned = { ...sleepBaselines };
+    let touched = false;
+    for (const [k, snap] of Object.entries(cleaned)) {
+      if (snap.effectiveId === id || snap.sessionId === id) {
+        delete cleaned[k];
+        touched = true;
+      }
+    }
+    sleepBaselines = touched ? (Object.keys(cleaned).length > 0 ? cleaned : undefined) : sleepBaselines;
+  }
+
+  const { customSessions: _old, sessionMeta: _oldMeta, sleepBaselines: _oldSb, ...rest } = state;
   return {
     ...rest,
     overrides,
     done,
+    ...(sleepBaselines ? { sleepBaselines } : {}),
     ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(nextList.length > 0 ? { customSessions: nextList } : {}),
   };
@@ -466,7 +536,20 @@ export function upsertEditedSession(
     (a, b) => dayNum(a.date) - dayNum(b.date),
   );
 
-  const { deletedIds: _oldDel, ...rest } = state;
+  let sleepBaselines = state.sleepBaselines;
+  if (sleepBaselines) {
+    const cleaned = { ...sleepBaselines };
+    let touched = false;
+    for (const [k, snap] of Object.entries(cleaned)) {
+      if (snap.effectiveId === original.id || snap.sessionId === original.id || k === input.date) {
+        delete cleaned[k];
+        touched = true;
+      }
+    }
+    sleepBaselines = touched ? (Object.keys(cleaned).length > 0 ? cleaned : undefined) : sleepBaselines;
+  }
+
+  const { deletedIds: _oldDel, sleepBaselines: _oldSb, ...rest } = state;
 
   return {
     ...rest,
@@ -474,6 +557,7 @@ export function upsertEditedSession(
     overrides,
     done,
     customSessions,
+    ...(sleepBaselines ? { sleepBaselines } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
     ...(state.programTitle ? {} : { programTitle: 'Program Latihan Saya' }),
   };
@@ -503,7 +587,20 @@ export function deleteSession(
   }
   const deletedIds = [...deletedSet];
 
-  const { customSessions: _oldC, deletedIds: _oldD, sessionMeta: _oldMeta, ...rest } = state;
+  let sleepBaselines = state.sleepBaselines;
+  if (sleepBaselines) {
+    const cleaned = { ...sleepBaselines };
+    let touched = false;
+    for (const [k, snap] of Object.entries(cleaned)) {
+      if (snap.effectiveId === targetId || snap.sessionId === targetId) {
+        delete cleaned[k];
+        touched = true;
+      }
+    }
+    sleepBaselines = touched ? (Object.keys(cleaned).length > 0 ? cleaned : undefined) : sleepBaselines;
+  }
+
+  const { customSessions: _oldC, deletedIds: _oldD, sessionMeta: _oldMeta, sleepBaselines: _oldSb, ...rest } = state;
 
   return {
     ...rest,
@@ -511,6 +608,7 @@ export function deleteSession(
     ...(opts?.markClearedIfEmpty ? { clearedByUser: true } : {}),
     overrides,
     done,
+    ...(sleepBaselines ? { sleepBaselines } : {}),
     ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(nextCustom.length > 0 ? { customSessions: nextCustom } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
@@ -547,18 +645,27 @@ export function deleteSessionsOnDate(
   }
   const deletedIds = [...deletedSet];
 
-  const { customSessions: _oldC, deletedIds: _oldD, sessionMeta: _oldMeta, ...rest } = state;
+  const { customSessions: _oldC, deletedIds: _oldD, sessionMeta: _oldMeta, sleepBaselines: _oldSb, ...rest } = state;
+  const nextSleepBaselines = state.sleepBaselines ? { ...state.sleepBaselines } : undefined;
+  if (nextSleepBaselines) delete nextSleepBaselines[dateIso];
 
   return {
     ...rest,
     initialized: true,
-    ...(markClearedIfEmpty ? { clearedByUser: true } : {}),
+    ...(optsFallback(markClearedIfEmpty)),
     overrides,
     done,
+    ...(nextSleepBaselines && Object.keys(nextSleepBaselines).length > 0
+      ? { sleepBaselines: nextSleepBaselines }
+      : {}),
     ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(nextCustom.length > 0 ? { customSessions: nextCustom } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
   };
+}
+
+function optsFallback(markClearedIfEmpty: boolean): { clearedByUser?: true } {
+  return markClearedIfEmpty ? { clearedByUser: true } : {};
 }
 
 /** Kosongkan seluruh sesi jadwal secara eksplisit oleh pengguna. */
@@ -567,6 +674,7 @@ export function clearAllSessions(state: ScheduleState): ScheduleState {
     customSessions: _oldC,
     deletedIds: _oldD,
     sessionMeta: _oldMeta,
+    sleepBaselines: _oldSb,
     ...rest
   } = state;
   return {
@@ -598,6 +706,7 @@ export function applyPresetTemplate(
     clearedByUser: _cleared,
     deletedIds: _deleted,
     sessionMeta: _oldMeta,
+    sleepBaselines: _oldSb,
     ...rest
   } = state;
   const overrides: Record<string, IsoDate> = {};

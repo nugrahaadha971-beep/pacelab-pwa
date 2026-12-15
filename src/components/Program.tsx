@@ -5,8 +5,10 @@ import {
   ChevronDown,
   Copy,
   Download,
+  Moon,
   Pencil,
   Plus,
+  RefreshCw,
   Sparkles,
   Trash2,
   Upload,
@@ -68,11 +70,17 @@ import {
 } from '../plans/scheduleAdherence';
 import {
   applyMissedRecoveryActionState,
+  applySleepAdjustmentToTodayState,
   downgradeTodaySessionToEasyState,
   loadScheduleState,
   saveScheduleState,
   syncMissedScheduleInStore,
 } from '../plans/scheduleStore';
+import {
+  isSleepAdjustmentSynced,
+  SLEEP_MODERATE_NOTE,
+  SLEEP_PENDEK_NOTE,
+} from '../plans/sleepScheduleAdaptation';
 import {
   categoryToKind,
   kindToCategory,
@@ -244,6 +252,34 @@ export default function Program({
       }),
     [todayIso, todaySleep, workloadV2, workouts, todayScheduledSession, profile], // eslint-disable-line react-hooks/exhaustive-deps
   );
+
+  const isTodaySleepSynced = useMemo(
+    () => isSleepAdjustmentSynced(st, todayIso, todaySleep, todayScheduledSession),
+    [st, todayIso, todaySleep, todayScheduledSession],
+  );
+
+  const handleSyncSleepToday = () => {
+    if (!todaySleep) return;
+    const res = applySleepAdjustmentToTodayState(
+      st,
+      todayIso,
+      todaySleep,
+      todayScheduledSession,
+      profile,
+      workouts,
+    );
+    if (res.changed) {
+      setSt(res.state);
+      onScheduleChanged?.();
+    }
+    setProgramNotice(
+      todaySleep === 'cukup'
+        ? 'Target sesi hari ini dipulihkan ke 100% rencana asli.'
+        : todaySleep === 'kurang'
+          ? 'Penyesuaian tidur 5–6 jam (-20% volume, HR -5 bpm) diterapkan pada jadwal hari ini.'
+          : 'Sesi hari ini dialihkan ke Pemulihan Ringan Z1 (maks 20 mnt · 125–138 bpm).',
+    );
+  };
 
   const handleDowngradeToday = () => {
     if (!todayScheduledSession) return;
@@ -770,8 +806,61 @@ export default function Program({
         )}
       </section>
 
-      {/* Peringatan Kesiapan Harian (Tidur Pendek / EWMA ACWR Tinggi) */}
-      {dailyReadiness.shouldDowngrade && todayScheduledSession && (
+      {/* Info / Sinkronisasi Penyesuaian Tidur Hari Ini */}
+      {todayScheduledSession && (todaySleep === 'kurang' || todaySleep === 'pendek' || !isTodaySleepSynced) && (
+        <section
+          aria-label="Penyesuaian jadwal tidur hari ini"
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-3xl border p-4 text-xs ${
+            todaySleep === 'pendek'
+              ? 'border-sky-400/35 bg-sky-500/[0.08] text-sky-100'
+              : 'border-amber-400/35 bg-amber-400/[0.08] text-amber-100'
+          }`}
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-2.5">
+            <Moon size={17} className="mt-0.5 shrink-0 text-sky-400" aria-hidden />
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-sm font-extrabold text-white">
+                  {todaySleep === 'pendek'
+                    ? 'Mode Pemulihan Z1 Aktif'
+                    : todaySleep === 'kurang'
+                      ? 'Penyesuaian Tidur 5–6 Jam (-20%)'
+                      : 'Pemulihan Jadwal Hari Ini'}
+                </h2>
+                {isTodaySleepSynced && (
+                  <span className="font-mono text-[11px] font-bold text-[#BEF264]">
+                    ✓ Tersinkron
+                  </span>
+                )}
+              </div>
+              <p className="leading-relaxed text-zinc-200">
+                {todaySleep === 'pendek'
+                  ? SLEEP_PENDEK_NOTE
+                  : todaySleep === 'kurang'
+                    ? SLEEP_MODERATE_NOTE
+                    : 'Kembalikan sesi hari ini ke target rencana asli.'}
+              </p>
+            </div>
+          </div>
+          {!isTodaySleepSynced && (
+            <button
+              type="button"
+              onClick={handleSyncSleepToday}
+              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-[#BEF264] px-4 font-display text-xs font-extrabold text-[#111312] transition hover:bg-[#d4f98a] sm:w-auto"
+            >
+              <RefreshCw size={14} aria-hidden />
+              <span>Terapkan ke Jadwal Hari Ini</span>
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* Peringatan Kesiapan Harian (EWMA ACWR > 1.35) */}
+      {dailyReadiness.shouldDowngrade &&
+        todayScheduledSession &&
+        dailyReadiness.ewmaAcwr != null &&
+        dailyReadiness.ewmaAcwr > 1.35 &&
+        todaySleep !== 'pendek' && (
         <section
           role="alert"
           aria-label="Penyesuaian intensitas jadwal hari ini"

@@ -62,6 +62,7 @@ export {
   type PresetSessionBlueprint,
   type ScheduleStatus,
   type ScheduleSessionMeta,
+  type SleepBaselineSnapshot,
 } from './scheduleTemplates.ts';
 export {
   DEFAULT_SCHEDULE_STATE,

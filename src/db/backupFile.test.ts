@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { DATA_URI_MAX_CHARS, saveBackupFile, type SaveEnv } from './backupFile.ts';
+import {
+  assertBackupFileSize,
+  DATA_URI_MAX_CHARS,
+  MAX_BACKUP_FILE_BYTES,
+  saveBackupFile,
+  type SaveEnv,
+} from './backupFile.ts';
 
 const JSON_TEXT = JSON.stringify({ version: 3, note: 'cadangan "uji" & spasi' });
 const NAME = 'laju-backup-2026-12-12.json';
@@ -161,4 +167,17 @@ test('Bukan native (native.isNative = false) → jalur web seperti biasa', async
   const r = rig({ picker: 'ok' });
   r.env.native = { isNative: () => false, save: async () => { throw new Error('tidak boleh dipanggil'); } };
   assert.equal(await saveBackupFile(JSON_TEXT, NAME, r.env), 'saved');
+});
+
+test('assertBackupFileSize menerima berkas <= 20 MB dan menolak berkas > 20 MB', () => {
+  assert.doesNotThrow(() => assertBackupFileSize({ size: 0 }));
+  assert.doesNotThrow(() => assertBackupFileSize({ size: MAX_BACKUP_FILE_BYTES }));
+  assert.throws(
+    () => assertBackupFileSize({ size: MAX_BACKUP_FILE_BYTES + 1 }),
+    /Ukuran berkas cadangan terlalu besar/,
+  );
+  assert.throws(
+    () => assertBackupFileSize({ size: 25 * 1024 * 1024 }),
+    /25,0 MB.*20 MB/,
+  );
 });

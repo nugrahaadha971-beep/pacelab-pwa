@@ -55,6 +55,15 @@ export interface ScheduleSessionMeta {
   rescheduledFromDate?: IsoDate;
 }
 
+export interface SleepBaselineSnapshot {
+  sessionId: string;
+  effectiveId: string;
+  date: IsoDate;
+  appliedSleep: 'cukup' | 'kurang' | 'pendek';
+  wasBaseSession: boolean;
+  original: PlanSession;
+}
+
 export interface PlanSession {
   id: string;
   weekNo: number; // 1..totalWeeks

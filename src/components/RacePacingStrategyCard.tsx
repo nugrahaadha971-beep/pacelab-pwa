@@ -1,17 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import {
-  AlertTriangle,
-  Calculator,
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  Info,
-  Lightbulb,
-  RotateCcw,
-  Sun,
-  ThermometerSun,
-  Watch,
-} from 'lucide-react';
+import { Calculator, RotateCcw, Sun, ThermometerSun } from 'lucide-react';
 import { calcWorkloadMetricsV2 } from '../analytics/engineV2';
 import { distanceToKm } from '../analytics/predictor';
 import type { RaceDistance, UserProfile, Workout } from '../analytics/types';
@@ -25,10 +13,14 @@ import {
   saveRaceChecklist,
   type RacePacingStrategy,
   type RaceWeatherCondition,
-  type TacticalPacingPhase,
   type TacticalPhaseId,
 } from '../plans/raceDay';
 import { fmtHms } from './format';
+import RacePacingReadinessBanner from './RacePacingReadinessBanner';
+import {
+  GarminWatchChecklistSection,
+  RacePacingPhasesAndSplits,
+} from './RacePacingPhasesAndSplits';
 
 export type DistanceOption = '5K' | '10K' | '21.1K' | '42.2K' | 'Custom';
 
@@ -91,15 +83,6 @@ const TIME_PRESETS_BY_DISTANCE: Partial<
     { label: '5:30:00', seconds: 330 * 60 },
   ],
 };
-
-const PHASE_TONE_ACCENT: Record<TacticalPacingPhase['tone'], string> = {
-  sky: 'text-sky-300',
-  lime: 'text-[#BEF264]',
-  amber: 'text-amber-300',
-  orange: 'text-orange-300',
-};
-
-const dec = (n: number, digits = 1) => n.toFixed(digits).replace('.', ',');
 
 function formatEditableDuration(totalSec: number): string {
   const safe = Number.isFinite(totalSec) && totalSec > 0 ? Math.round(totalSec) : 2390;
@@ -174,7 +157,6 @@ export default function RacePacingStrategyCard({
     setLocalCheckedMap(loadRaceChecklist(checklistKey));
   }, [checklistKey, externalCheckedMap]);
 
-  // Sinkronkan ulang jika target profil berubah dari tab Profil / Modal
   useEffect(() => {
     setDistancePreset(profileDistance);
     setCustomKmInput(String(profileCustomKm));
@@ -294,7 +276,6 @@ export default function RacePacingStrategyCard({
     ],
   );
 
-  const readiness = strategy.readiness;
   const timePresets = TIME_PRESETS_BY_DISTANCE[distancePreset] ?? [];
 
   useEffect(() => {
@@ -305,17 +286,12 @@ export default function RacePacingStrategyCard({
     setExpandedPhases((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const garminDoneCount = strategy.garminSetupChecklist.filter((item) =>
-    Boolean(activeCheckedMap[item.id]),
-  ).length;
-
   return (
     <div className={`space-y-4 ${className}`}>
       <section
         aria-label="Kalkulator dan strategi pacing taktis negative split"
         className="sport-card space-y-4 p-5"
       >
-        {/* Header + Toggle Kondisi Cuaca Lomba */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
@@ -376,7 +352,6 @@ export default function RacePacingStrategyCard({
           </div>
         </div>
 
-        {/* Panel Input Kalkulator Split Negatif */}
         <div className="sport-subcard space-y-3 p-3.5 sm:p-4">
           <div className="flex items-center justify-between gap-2">
             <span className="truncate text-xs font-bold text-zinc-200">
@@ -463,7 +438,6 @@ export default function RacePacingStrategyCard({
             </label>
           )}
 
-          {/* Blok Target Waktu Finish + Stepper + Preset 4 Kolom */}
           <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
             <div className="flex items-center justify-between gap-2">
               <label
@@ -542,553 +516,25 @@ export default function RacePacingStrategyCard({
           )}
         </div>
 
-        {/* Analisis Kesiapan & Probabilitas Finis V2 (db.workouts) */}
-        {readiness && (
-          <div aria-live="polite" className="space-y-2.5">
-            {(readiness.status === 'unrealistic_danger' ||
-              readiness.status === 'high_risk') && (
-              <div
-                role="alert"
-                className={`space-y-3 rounded-2xl border p-4 ${
-                  readiness.status === 'unrealistic_danger'
-                    ? 'border-rose-500/50 bg-rose-950/40 text-rose-100'
-                    : 'border-orange-500/50 bg-orange-950/35 text-orange-100'
-                }`}
-              >
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle
-                    size={18}
-                    className={`mt-0.5 shrink-0 ${
-                      readiness.status === 'unrealistic_danger'
-                        ? 'text-rose-400'
-                        : 'text-orange-400'
-                    }`}
-                    aria-hidden
-                  />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-display text-sm font-extrabold text-white">
-                        {readiness.headline}
-                      </h4>
-                      {readiness.targetSuccessProbabilityPct != null && (
-                        <span
-                          className={`inline-flex items-center rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-extrabold tabular-nums ${
-                            readiness.status === 'unrealistic_danger'
-                              ? 'border-rose-400/50 bg-rose-500/20 text-rose-200'
-                              : 'border-orange-400/50 bg-orange-500/20 text-orange-200'
-                          }`}
-                        >
-                          {readiness.targetSuccessProbabilityPct}% Peluang Berhasil
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs leading-relaxed text-zinc-200">
-                      {readiness.detailMessage}
-                    </p>
-                  </div>
-                </div>
+        <RacePacingReadinessBanner
+          readiness={strategy.readiness}
+          strategy={strategy}
+          onApplyRealisticSeconds={(sec) => setTargetTimeInput(formatEditableDuration(sec))}
+        />
 
-                <dl className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-black/35 p-3 text-xs sm:grid-cols-4">
-                  <div>
-                    <dt className="text-[11px] text-zinc-400">Target Pace Diminta</dt>
-                    <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-rose-300">
-                      {readiness.targetPaceLabel}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-zinc-400">Prediksi Realistis</dt>
-                    <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-[#BEF264]">
-                      {readiness.predictedRaceFormatted ?? '–'}
-                      {readiness.predictedPaceLabel && (
-                        <span className="block text-[11px] font-semibold text-zinc-300">
-                          {readiness.predictedPaceLabel}
-                        </span>
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-zinc-400">Rentang Riwayat</dt>
-                    <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-white">
-                      {readiness.optimisticFormatted && readiness.conservativeFormatted
-                        ? `${readiness.optimisticFormatted}–${readiness.conservativeFormatted}`
-                        : '–'}
-                      <span className="block text-[10px] font-medium text-zinc-400">
-                        Keyakinan {readiness.confidenceLabel} · Exp {dec(readiness.riegelExponent, 2)}
-                      </span>
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-zinc-400">Pace Terbaik / Harian</dt>
-                    <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-zinc-200">
-                      {readiness.bestRecentPaceLabel ?? '–'}
-                      <span className="block text-[10px] font-medium text-zinc-400">
-                        Harian: {readiness.avgEasyPaceLabel ?? '–'}
-                      </span>
-                    </dd>
-                  </div>
-                </dl>
-
-                {readiness.speedProof && (
-                  <p className="rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
-                    <strong className="text-white">Speed Proof (28h): </strong>
-                    {readiness.speedProof.evidenceSummary}
-                  </p>
-                )}
-
-                {readiness.predictedRaceSeconds != null &&
-                  readiness.predictedRaceFormatted != null && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTargetTimeInput(
-                          formatEditableDuration(readiness.predictedRaceSeconds!),
-                        )
-                      }
-                      className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#BEF264] px-4 font-display text-xs font-extrabold text-[#111312] transition hover:bg-[#d4f98a] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:w-auto"
-                    >
-                      <span>
-                        Terapkan Target Realistis ({readiness.predictedRaceFormatted})
-                      </span>
-                    </button>
-                  )}
-              </div>
-            )}
-
-            {readiness.status === 'stretch' && (
-              <div
-                role="status"
-                className="space-y-3 rounded-2xl border border-amber-400/40 bg-amber-500/10 p-4 text-amber-100"
-              >
-                <div className="flex items-start gap-2.5">
-                  <AlertTriangle
-                    size={17}
-                    className="mt-0.5 shrink-0 text-amber-300"
-                    aria-hidden
-                  />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-display text-sm font-bold text-amber-200">
-                        {readiness.headline}
-                      </h4>
-                      {readiness.targetSuccessProbabilityPct != null && (
-                        <span className="inline-flex items-center rounded-full border border-amber-400/45 bg-amber-400/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-amber-200">
-                          {readiness.targetSuccessProbabilityPct}% Peluang Berhasil
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs leading-relaxed text-amber-100/90">
-                      {readiness.detailMessage}
-                    </p>
-                  </div>
-                </div>
-
-                <dl className="grid grid-cols-2 gap-2 rounded-xl border border-amber-400/20 bg-black/30 p-3 text-xs sm:grid-cols-4">
-                  <div>
-                    <dt className="text-[11px] text-zinc-400">Target Pace Diminta</dt>
-                    <dd className="mt-0.5 font-mono text-sm font-bold tabular-nums text-amber-300">
-                      {readiness.targetPaceLabel}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-zinc-400">Prediksi Realistis</dt>
-                    <dd className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#BEF264]">
-                      {readiness.predictedRaceFormatted ?? '–'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-zinc-400">Rentang Riwayat</dt>
-                    <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-white">
-                      {readiness.optimisticFormatted && readiness.conservativeFormatted
-                        ? `${readiness.optimisticFormatted}–${readiness.conservativeFormatted}`
-                        : '–'}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[11px] text-zinc-400">Speed Proof (28h)</dt>
-                    <dd
-                      className={`mt-0.5 text-xs font-bold ${
-                        readiness.speedProof?.passed ? 'text-[#BEF264]' : 'text-amber-300'
-                      }`}
-                    >
-                      {readiness.speedProof?.passed
-                        ? `Terbukti (${dec(readiness.speedProof.qualifyingKm)} km)`
-                        : 'Belum tercapai'}
-                    </dd>
-                  </div>
-                </dl>
-
-                {readiness.predictedRaceSeconds != null &&
-                  readiness.predictedRaceFormatted != null && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setTargetTimeInput(
-                          formatEditableDuration(readiness.predictedRaceSeconds!),
-                        )
-                      }
-                      className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[#BEF264]/45 bg-[#BEF264]/15 px-3.5 text-xs font-bold text-[#BEF264] transition hover:bg-[#BEF264]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-                    >
-                      Terapkan Target Realistis ({readiness.predictedRaceFormatted})
-                    </button>
-                  )}
-              </div>
-            )}
-
-            {readiness.status === 'realistic' &&
-              (readiness.validSessionCount === 0 ? (
-                <div className="flex items-start gap-2.5 rounded-2xl border border-white/10 bg-[#111312]/70 px-4 py-3 text-xs leading-relaxed text-zinc-300">
-                  <Info size={16} className="mt-0.5 shrink-0 text-zinc-400" aria-hidden />
-                  <div>
-                    <p className="font-bold text-zinc-200">{readiness.headline}</p>
-                    <p className="mt-0.5 text-zinc-400">{readiness.detailMessage}</p>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-2 rounded-2xl border border-[#BEF264]/35 bg-[#BEF264]/[0.07] px-4 py-3 text-xs text-zinc-200">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-bold text-[#BEF264]">
-                      <CheckCircle2 size={15} aria-hidden />
-                      <span>✓ {readiness.headline}</span>
-                    </span>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {readiness.targetSuccessProbabilityPct != null && (
-                        <span className="inline-flex items-center rounded-full border border-[#BEF264]/45 bg-[#BEF264]/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-[#BEF264]">
-                          {readiness.targetSuccessProbabilityPct}% Peluang Berhasil
-                        </span>
-                      )}
-                      <span className="font-mono text-[11px] tabular-nums text-zinc-300">
-                        {readiness.validSessionCount} sesi (56h)
-                      </span>
-                    </div>
-                  </div>
-                  <p className="leading-relaxed text-zinc-300">
-                    Prediksi realistis:{' '}
-                    <span className="font-mono font-bold tabular-nums text-white">
-                      {readiness.predictedRaceFormatted}
-                    </span>{' '}
-                    ({readiness.predictedPaceLabel}) · Rentang:{' '}
-                    <span className="font-mono font-semibold tabular-nums text-zinc-200">
-                      {readiness.optimisticFormatted}–{readiness.conservativeFormatted}
-                    </span>{' '}
-                    · Speed Proof:{' '}
-                    <span className="font-semibold text-zinc-100">
-                      {readiness.speedProof?.passed ? 'Lulus (≥1 km)' : 'Perlu latihan pace'}
-                    </span>
-                  </p>
-                </div>
-              ))}
-
-            {readiness.historyWarning && readiness.validSessionCount > 0 && (
-              <p className="px-1 text-[11px] text-amber-300/90">
-                Catatan: {readiness.historyWarning}
-              </p>
-            )}
-
-            {strategy.acwrWarning && (
-              <div
-                role="status"
-                className="flex items-start gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-100"
-              >
-                <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
-                <p>{strategy.acwrWarning}</p>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* Catatan Cuaca Panas/Lembap */}
-        {strategy.weatherNote && (
-          <div
-            role="status"
-            className="flex items-start gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-100"
-          >
-            <ThermometerSun size={16} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
-            <div>
-              <p className="font-bold text-amber-200">
-                Kompensasi Cardiac Drift (+{strategy.hrDriftOffsetBpm} bpm) Aktif
-              </p>
-              <p className="mt-0.5 text-amber-100/90">{strategy.weatherNote}</p>
-            </div>
-          </div>
-        )}
-
-        {/* Grid 4 Fase Taktis + Tabel Split Kumulatif Per KM */}
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Kolom Kiri: 4 Fase Taktis Expandable */}
-          <div className="space-y-2.5 lg:col-span-7">
-            <div className="flex items-baseline justify-between gap-2 text-xs">
-              <span className="font-semibold text-zinc-300">
-                4 Fase Taktis (Ketuk untuk detail napas, cadence &amp; instruksi)
-              </span>
-              <span className="font-mono text-[11px] tabular-nums text-zinc-400">
-                Conservative Start
-              </span>
-            </div>
-
-            <ol className="space-y-2.5">
-              {strategy.phases.map((item) => {
-                const isOpen = expandedPhases[item.id];
-                return (
-                  <li key={item.id} className="sport-subcard overflow-hidden transition-colors">
-                    <button
-                      type="button"
-                      aria-expanded={isOpen}
-                      onClick={() => togglePhaseDetail(item.id)}
-                      className="flex min-h-[56px] w-full items-center justify-between gap-3 p-3.5 text-left transition duration-150 hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#BEF264]"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-zinc-400">
-                          <span className="font-mono font-bold tabular-nums text-zinc-300">
-                            0{item.phaseNumber}
-                          </span>
-                          <span aria-hidden>·</span>
-                          <span className="font-mono font-semibold tabular-nums text-zinc-300">
-                            {item.rangeLabel}
-                          </span>
-                          <span aria-hidden>·</span>
-                          <span>{item.subtitle}</span>
-                        </div>
-                        <div className="mt-0.5 text-xs font-bold text-white sm:text-sm">
-                          {item.title}
-                        </div>
-                      </div>
-
-                      <div className="flex shrink-0 items-center gap-3">
-                        <div className="text-right tabular-nums">
-                          <div
-                            className={`font-mono text-sm font-extrabold sm:text-base ${PHASE_TONE_ACCENT[item.tone]}`}
-                          >
-                            {item.paceLabel}
-                          </div>
-                          <div className="font-mono text-[11px] text-zinc-400">
-                            {item.hrRangeLabel}
-                          </div>
-                        </div>
-                        <ChevronDown
-                          size={16}
-                          aria-hidden
-                          className={`shrink-0 text-zinc-400 transition-transform duration-150 ${
-                            isOpen ? 'rotate-180 text-white' : ''
-                          }`}
-                        />
-                      </div>
-                    </button>
-
-                    {isOpen && (
-                      <div className="space-y-3 border-t border-white/[0.08] px-3.5 pb-3.5 pt-3">
-                        <dl className="grid grid-cols-3 gap-2 border-b border-white/[0.06] pb-3 text-xs">
-                          <div>
-                            <dt className="text-[11px] text-zinc-400">
-                              Zona HR ({item.hrZoneLabel})
-                            </dt>
-                            <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-white sm:text-sm">
-                              {item.hrRangeLabel}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-[11px] text-zinc-400">Target Cadence</dt>
-                            <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-[#BEF264] sm:text-sm">
-                              {item.cadenceTarget}
-                            </dd>
-                          </div>
-                          <div>
-                            <dt className="text-[11px] text-zinc-400">Pola Napas</dt>
-                            <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-sky-300 sm:text-sm">
-                              {item.breathingPattern}
-                            </dd>
-                          </div>
-                        </dl>
-
-                        {item.historyComparison && (
-                          <div className="rounded-xl border border-white/10 bg-[#111312]/80 px-3 py-2 text-[11px] leading-relaxed text-zinc-300">
-                            <span className="font-semibold text-[#BEF264]">Konteks Riwayat: </span>
-                            <span>{item.historyComparison}</span>
-                          </div>
-                        )}
-
-                        <p className="text-xs font-semibold leading-relaxed text-zinc-100">
-                          {item.focusCue}
-                        </p>
-
-                        <ul className="space-y-1.5 text-xs leading-relaxed text-zinc-400">
-                          {item.instructions.map((step, idx) => (
-                            <li key={idx} className="flex items-start gap-2">
-                              <span
-                                aria-hidden
-                                className="font-mono text-[11px] font-bold text-zinc-500"
-                              >
-                                {idx + 1}.
-                              </span>
-                              <span>{step}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                  </li>
-                );
-              })}
-            </ol>
-
-            <div className="flex items-start gap-2.5 rounded-2xl border border-[#BEF264]/20 bg-[#BEF264]/10 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-200">
-              <Lightbulb size={15} className="mt-0.5 shrink-0 text-[#BEF264]" aria-hidden />
-              <span>{strategy.goldenRule}</span>
-            </div>
-          </div>
-
-          {/* Kolom Kanan: Tabel Split Kumulatif Per KM */}
-          <div className="flex flex-col justify-between space-y-3 lg:col-span-5">
-            <div className="sport-subcard overflow-hidden">
-              <div className="flex items-baseline justify-between gap-2 border-b border-white/[0.08] px-4 py-3">
-                <h4 className="font-display text-sm font-bold text-white">
-                  Tabel Split Kumulatif Per KM
-                </h4>
-                <span className="font-mono text-xs font-semibold tabular-nums text-[#BEF264]">
-                  Target {strategy.targetClockLabel}
-                </span>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full border-collapse text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-white/[0.08] text-[11px] font-medium text-zinc-400">
-                      <th scope="col" className="px-4 py-2.5">
-                        Patok
-                      </th>
-                      <th scope="col" className="px-2 py-2.5">
-                        Target Pace
-                      </th>
-                      <th scope="col" className="px-2 py-2.5">
-                        Kumulatif
-                      </th>
-                      <th scope="col" className="px-4 py-2.5 text-right">
-                        Fase
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.06]">
-                    {strategy.splits.map((split) => (
-                      <tr
-                        key={split.kmIndex}
-                        className={split.isFinish ? 'bg-[#BEF264]/[0.06]' : undefined}
-                      >
-                        <td className="px-4 py-2.5 font-mono font-bold tabular-nums text-white">
-                          {split.label}
-                        </td>
-                        <td className="px-2 py-2.5 font-mono tabular-nums text-zinc-200">
-                          {split.targetPaceLabel}
-                        </td>
-                        <td
-                          className={`px-2 py-2.5 font-mono font-bold tabular-nums ${
-                            split.isFinish ? 'text-[#BEF264]' : 'text-white'
-                          }`}
-                        >
-                          {split.cumulativeLabel}
-                        </td>
-                        <td className="px-4 py-2.5 text-right text-[11px] font-medium text-zinc-400">
-                          {split.phaseShortLabel}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                  <tfoot>
-                    <tr className="border-t border-white/15 bg-black/40">
-                      <td className="px-4 py-3 font-display text-xs font-extrabold text-[#BEF264]">
-                        Finis
-                      </td>
-                      <td className="px-2 py-3 font-mono text-xs font-bold tabular-nums text-zinc-200">
-                        {strategy.avgPaceLabel}
-                      </td>
-                      <td className="px-2 py-3 font-mono text-sm font-extrabold tabular-nums text-[#BEF264]">
-                        {strategy.targetClockLabel}
-                      </td>
-                      <td className="px-4 py-3 text-right text-[11px] font-semibold text-zinc-300">
-                        {dec(strategy.distanceKm, strategy.distanceKm % 1 === 0 ? 0 : 1)} km
-                      </td>
-                    </tr>
-                  </tfoot>
-                </table>
-              </div>
-            </div>
-
-            <p className="px-1 text-[11px] leading-relaxed text-zinc-400">
-              Cocokkan kolom <strong className="text-zinc-200">Kumulatif</strong> di setiap patok kilometer dengan waktu total pada layar jam Garmin kamu.
-            </p>
-          </div>
-        </div>
+        <RacePacingPhasesAndSplits
+          strategy={strategy}
+          expandedPhases={expandedPhases}
+          onTogglePhase={togglePhaseDetail}
+        />
       </section>
 
-      {/* Checklist Pengaturan Jam Garmin Pra Flag-Off */}
       {showGarminChecklist && (
-        <section
-          aria-label="Checklist pengaturan jam Garmin sebelum flag-off"
-          className="sport-card space-y-3 p-5"
-        >
-          <div className="flex items-baseline justify-between gap-2">
-            <div className="flex items-start gap-2.5">
-              <Watch size={18} className="mt-0.5 shrink-0 text-[#BEF264]" aria-hidden />
-              <div>
-                <h3 className="font-display text-base font-bold text-white">
-                  Checklist Pengaturan Jam Garmin
-                </h3>
-                <p className="mt-0.5 text-xs text-zinc-400">
-                  Pastikan setelan jam sebelum masuk starting corral
-                </p>
-              </div>
-            </div>
-            <span
-              aria-live="polite"
-              className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#BEF264]"
-            >
-              {garminDoneCount}/{strategy.garminSetupChecklist.length} Siap
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {strategy.garminSetupChecklist.map((item) => {
-              const done = Boolean(activeCheckedMap[item.id]);
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={done}
-                  onClick={() => handleToggleChecklist(item.id)}
-                  className={`sport-subcard flex min-h-[56px] w-full items-start gap-3 p-3.5 text-left transition duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                    done ? 'border-[#BEF264]/30 bg-[#BEF264]/[0.06]' : 'hover:border-white/15'
-                  }`}
-                >
-                  <span
-                    aria-hidden
-                    className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
-                      done
-                        ? 'border-[#BEF264] bg-[#BEF264] text-[#111312]'
-                        : 'border-zinc-500 bg-[#111312]'
-                    }`}
-                  >
-                    {done && <Check size={13} strokeWidth={3} />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-baseline justify-between gap-2">
-                      <span
-                        className={`text-xs font-bold sm:text-sm ${
-                          done ? 'text-zinc-400 line-through' : 'text-white'
-                        }`}
-                      >
-                        {item.title}
-                      </span>
-                      <span className="font-mono text-[11px] font-bold tabular-nums text-[#BEF264]">
-                        {item.valueLabel}
-                      </span>
-                    </span>
-                    <span className="mt-0.5 block text-[11px] leading-snug text-zinc-400">
-                      {item.detail}
-                    </span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
+        <GarminWatchChecklistSection
+          items={strategy.garminSetupChecklist}
+          checkedMap={activeCheckedMap}
+          onToggleCheck={handleToggleChecklist}
+        />
       )}
     </div>
   );

@@ -1,0 +1,607 @@
+import { useMemo, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
+import { Directory, Filesystem } from '@capacitor/filesystem';
+import { Share as NativeShare } from '@capacitor/share';
+import { Check, Download, Share2, X } from 'lucide-react';
+import { calcZoneWeightedTrimpV2 } from '../analytics/engineV2';
+import type { UserProfile, Workout } from '../analytics/types';
+import { tanakaMaxHr } from '../analytics/workload';
+import { resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
+import { fmtPace } from '../plans/pace';
+import { useDialog } from './useDialog';
+import {
+  buildWorkoutSplitAnalysis,
+  fmtCompactDuration,
+  fmtFullDateId,
+  formatWorkoutDisplayTitle,
+} from './statistikHelpers';
+
+export type PosterTheme = 'oled' | 'story' | 'fire';
+
+const THEME_OPTIONS: ReadonlyArray<{ id: PosterTheme; label: string }> = [
+  { id: 'oled', label: 'Gelap Neon' },
+  { id: 'story', label: 'Transparan Story' },
+  { id: 'fire', label: 'Energi Api' },
+];
+
+interface ShareRunModalProps {
+  workout: Workout;
+  profile: UserProfile;
+  allWorkouts?: ReadonlyArray<Workout>;
+  onClose: () => void;
+}
+
+function drawRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+export default function ShareRunModal({
+  workout,
+  profile,
+  allWorkouts = [],
+  onClose,
+}: ShareRunModalProps) {
+  const dialogRef = useDialog<HTMLDivElement>(onClose, true);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const [theme, setTheme] = useState<PosterTheme>('oled');
+  const [showSplits, setShowSplits] = useState(true);
+  const [showHr, setShowHr] = useState(true);
+  const [busyMode, setBusyMode] = useState<'download' | 'share' | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  const splitAnalysis = useMemo(() => buildWorkoutSplitAnalysis(workout), [workout]);
+  const title = useMemo(() => formatWorkoutDisplayTitle(workout), [workout]);
+  const dateLabel = useMemo(() => fmtFullDateId(workout.date), [workout.date]);
+  const durationLabel = useMemo(() => fmtCompactDuration(workout.durationSec), [workout.durationSec]);
+  const avgPaceNumStr = useMemo(() => fmtPace(workout.avgPaceSecPerKm), [workout.avgPaceSecPerKm]);
+  const trimpPts = useMemo(() => {
+    const maxHr = resolveMaxHr(profile, [...allWorkouts]) ?? (profile.age > 0 ? tanakaMaxHr(profile.age) : 190);
+    const restingHr = zoneRestingHr(profile) ?? 60;
+    const val = workout.trimp ?? calcZoneWeightedTrimpV2(workout, { restingHr, maxHr });
+    return Math.round(val);
+  }, [workout, profile, allWorkouts]);
+  const cadenceVal = useMemo(() => {
+    const c = workout.runAvgCadence ?? workout.avgCadence;
+    return c != null && Number.isFinite(c) && c > 0 ? `${Math.round(c)} spm` : '–';
+  }, [workout]);
+  const hrVal = useMemo(
+    () => (workout.avgHr != null && workout.avgHr > 0 ? `${Math.round(workout.avgHr)} bpm` : '–'),
+    [workout.avgHr],
+  );
+
+  const accentHex = theme === 'fire' ? '#FACC15' : '#BEF264';
+  const previewBgStyle =
+    theme === 'story'
+      ? {
+          background:
+            'linear-gradient(180deg, rgba(9,9,11,0.72) 0%, rgba(9,9,11,0.35) 50%, rgba(9,9,11,0.82) 100%)',
+        }
+      : theme === 'fire'
+        ? {
+            background: 'radial-gradient(circle at 50% 105%, #7C2D12, #180C09 55%, #09090B 100%)',
+          }
+        : {
+            background: 'radial-gradient(circle at top right, #1D2614, #09090B 62%)',
+          };
+
+  const displaySplits = splitAnalysis.blocks.slice(0, 6);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    window.setTimeout(() => {
+      setToastMsg((cur) => (cur === msg ? null : cur));
+    }, 3400);
+  };
+
+  const renderCanvasAndExport = async (mode: 'download' | 'share') => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    setBusyMode(mode);
+    try {
+      const W = 1080;
+      const H = 1350;
+      ctx.clearRect(0, 0, W, H);
+
+      // Background
+      if (theme === 'oled') {
+        const grad = ctx.createRadialGradient(W * 0.85, H * 0.1, 60, W * 0.5, H * 0.5, W * 0.95);
+        grad.addColorStop(0, '#1F2B14');
+        grad.addColorStop(0.6, '#09090B');
+        grad.addColorStop(1, '#050507');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+      } else if (theme === 'fire') {
+        const grad = ctx.createRadialGradient(W * 0.5, H * 1.05, 80, W * 0.5, H * 0.5, H * 0.9);
+        grad.addColorStop(0, '#9A3412');
+        grad.addColorStop(0.55, '#1C0D0A');
+        grad.addColorStop(1, '#09090B');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+      } else {
+        // Transparan Story PNG (latar transparan + vignette halus untuk overlay IG Story)
+        const grad = ctx.createLinearGradient(0, 0, 0, H);
+        grad.addColorStop(0, 'rgba(9, 9, 11, 0.78)');
+        grad.addColorStop(0.5, 'rgba(9, 9, 11, 0.24)');
+        grad.addColorStop(1, 'rgba(9, 9, 11, 0.86)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      // Outer border
+      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.lineWidth = 4;
+      drawRoundRect(ctx, 24, 24, W - 48, H - 48, 44);
+      ctx.stroke();
+
+      // Brand Header
+      ctx.fillStyle = accentHex;
+      drawRoundRect(ctx, 72, 72, 64, 64, 16);
+      ctx.fill();
+      ctx.fillStyle = '#09090B';
+      ctx.font = '800 38px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('L', 104, 117);
+
+      ctx.fillStyle = accentHex;
+      ctx.font = 'italic 800 42px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('LAJU', 154, 118);
+
+      ctx.fillStyle = '#D4D4D8';
+      ctx.font = '600 28px "JetBrains Mono", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(dateLabel, W - 72, 114);
+
+      // Subtitle & Workout Title
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#A1A1AA';
+      ctx.font = '700 26px "Plus Jakarta Sans", sans-serif';
+      const targetBadge = profile.targetDistance ? `PROGRAM ${profile.targetDistance}` : 'SESI LARI LAJU';
+      ctx.fillText(targetBadge, 72, 224);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '800 46px "Plus Jakarta Sans", sans-serif';
+      ctx.fillText(title.slice(0, 32), 72, 288);
+
+      // 3 Hero Metrics
+      const metrics = [
+        { label: 'JARAK', val: `${workout.distanceKm.toFixed(2)} km`, color: '#FFFFFF' },
+        { label: 'WAKTU', val: durationLabel, color: '#FFFFFF' },
+        { label: 'AVG PACE', val: `${avgPaceNumStr} /km`, color: accentHex },
+      ];
+      metrics.forEach((m, idx) => {
+        const colX = 72 + idx * 320;
+        ctx.fillStyle = '#A1A1AA';
+        ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
+        ctx.fillText(m.label, colX, 386);
+
+        ctx.fillStyle = m.color;
+        ctx.font = '800 52px "JetBrains Mono", monospace';
+        ctx.fillText(m.val, colX, 452);
+      });
+
+      // Split Pace Blocks
+      if (showSplits && displaySplits.length > 0) {
+        const boxY = 520;
+        const boxH = 540;
+        ctx.fillStyle = 'rgba(19, 19, 23, 0.85)';
+        drawRoundRect(ctx, 72, boxY, W - 144, boxH, 32);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#A1A1AA';
+        ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText('GRAFIK BLOK SPLIT PACE /KM', 112, boxY + 54);
+
+        ctx.fillStyle = accentHex;
+        ctx.font = '800 24px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'right';
+        ctx.fillText(splitAnalysis.strategyLabel, W - 112, boxY + 54);
+
+        const maxRows = displaySplits.length;
+        const rowGap = (boxH - 110) / maxRows;
+        displaySplits.forEach((s, idx) => {
+          const ry = boxY + 95 + idx * rowGap;
+          const barH = Math.min(44, rowGap - 18);
+          const pct = s.widthPct / 100;
+          const trackX = 215;
+          const trackW = W - 460;
+
+          ctx.fillStyle = '#E4E4E7';
+          ctx.font = '800 26px "JetBrains Mono", monospace';
+          ctx.textAlign = 'left';
+          ctx.fillText(s.kmLabel, 112, ry + barH * 0.72);
+
+          ctx.fillStyle = 'rgba(255,255,255,0.08)';
+          drawRoundRect(ctx, trackX, ry, trackW, barH, 12);
+          ctx.fill();
+
+          ctx.fillStyle = s.isFastest ? accentHex : s.zone === 'push' ? '#F59E0B' : '#38BDF8';
+          drawRoundRect(ctx, trackX, ry, Math.max(40, trackW * pct), barH, 12);
+          ctx.fill();
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '800 26px "JetBrains Mono", monospace';
+          ctx.textAlign = 'right';
+          ctx.fillText(`${s.paceStr}/km`, W - 112, ry + barH * 0.72);
+        });
+      }
+
+      // Footer HR & Cadence
+      if (showHr) {
+        const footY = 1140;
+        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(72, footY);
+        ctx.lineTo(W - 72, footY);
+        ctx.stroke();
+
+        const footStats = [
+          { label: 'AVG HEART RATE', val: hrVal, color: '#F43F5E' },
+          { label: 'AVG CADENCE', val: cadenceVal, color: '#38BDF8' },
+          { label: 'BEBAN TRIMP', val: `${trimpPts} pts`, color: accentHex },
+        ];
+        footStats.forEach((f, idx) => {
+          const fx = 72 + idx * 320;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#A1A1AA';
+          ctx.font = '700 22px "Plus Jakarta Sans", sans-serif';
+          ctx.fillText(f.label, fx, footY + 54);
+
+          ctx.fillStyle = f.color;
+          ctx.font = '800 40px "JetBrains Mono", monospace';
+          ctx.fillText(f.val, fx, footY + 106);
+        });
+      }
+
+      const fileName = `LAJU-${workout.id ?? workout.date}-${theme}.png`;
+
+      // Jalur Native APK Capacitor
+      if (Capacitor.isNativePlatform() && mode === 'share') {
+        const dataUrl = canvas.toDataURL('image/png');
+        const base64Data = dataUrl.split(',')[1] ?? '';
+        const { uri } = await Filesystem.writeFile({
+          path: fileName,
+          data: base64Data,
+          directory: Directory.Cache,
+        });
+        await NativeShare.share({
+          title: `LAJU • ${title}`,
+          text: `${workout.distanceKm.toFixed(2)} km dalam ${durationLabel} (${avgPaceNumStr} /km)`,
+          url: uri,
+          dialogTitle: 'Bagikan Kartu Lari LAJU',
+        });
+        showToast('Kartu poster siap dibagikan!');
+        return;
+      }
+
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob((b) => resolve(b), 'image/png'),
+      );
+      if (!blob) {
+        showToast('Gagal merender gambar PNG.');
+        return;
+      }
+
+      if (mode === 'share' && typeof navigator !== 'undefined' && navigator.share && navigator.canShare) {
+        const file = new File([blob], fileName, { type: 'image/png' });
+        if (navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({
+              title: `LAJU • ${title}`,
+              text: `${workout.distanceKm.toFixed(2)} km dalam ${durationLabel} (${avgPaceNumStr} /km)`,
+              files: [file],
+            });
+            showToast('Kartu poster berhasil dibagikan via Share Sheet!');
+            return;
+          } catch (err) {
+            // Jika user membatalkan dialog share secara eksplisit, jangan unduh paksa
+            if (err instanceof DOMException && err.name === 'AbortError') {
+              return;
+            }
+          }
+        }
+      }
+
+      // Fallback otomatis ke Unduh PNG
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = fileName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(
+        mode === 'share'
+          ? `Share file belum didukung di browser ini — poster (${fileName}) otomatis diunduh!`
+          : `Berhasil mengunduh poster resolusi tinggi (${fileName})!`,
+      );
+    } finally {
+      setBusyMode(null);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex flex-col justify-end bg-black/85 sm:items-center sm:justify-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="share-poster-judul"
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[94dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-[#BEF264]/40 bg-[#131317] shadow-2xl sm:rounded-[28px] sm:border"
+      >
+        {/* Header Modal */}
+        <div className="flex shrink-0 items-center justify-between border-b border-[#23232A] px-5 pb-3 pt-3.5">
+          <div>
+            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BEF264]">
+              Poster Generator • 1080×1350 PNG
+            </span>
+            <h3 id="share-poster-judul" className="font-display text-base font-extrabold text-white">
+              Bagikan Kartu Hasil Lari
+            </h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup share poster"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#23232A] bg-[#1A1A20] text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          >
+            <X size={16} aria-hidden />
+          </button>
+        </div>
+
+        {/* Scrollable Body (pb-10 agar tombol tidak tertutup) */}
+        <div
+          className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 pb-10 pt-3.5"
+          style={{ paddingBottom: 'calc(2.5rem + env(safe-area-inset-bottom))' }}
+        >
+          {toastMsg && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center gap-2 rounded-2xl border border-[#BEF264]/50 bg-[#171E13] px-3.5 py-2.5 text-xs font-semibold text-white"
+            >
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#BEF264] text-[#09090B]">
+                <Check size={12} strokeWidth={3} aria-hidden />
+              </span>
+              <span>{toastMsg}</span>
+            </div>
+          )}
+
+          {/* Theme Selector Pills */}
+          <div
+            role="group"
+            aria-label="Pilih tema kartu poster"
+            className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#23232A] bg-[#09090B] p-1"
+          >
+            {THEME_OPTIONS.map((t) => {
+              const active = theme === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setTheme(t.id)}
+                  className={`min-h-[38px] rounded-lg px-2 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                    active
+                      ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
+                      : 'font-bold text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Element Toggles */}
+          <div className="grid grid-cols-2 gap-2">
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-[#26262F] bg-[#1A1A20] px-3 py-2">
+              <span className="text-[11px] font-bold text-zinc-200">Blok Split /km</span>
+              <input
+                type="checkbox"
+                checked={showSplits}
+                onChange={(e) => setShowSplits(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#BEF264]"
+              />
+            </label>
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-[#26262F] bg-[#1A1A20] px-3 py-2">
+              <span className="text-[11px] font-bold text-zinc-200">HR &amp; Kadens</span>
+              <input
+                type="checkbox"
+                checked={showHr}
+                onChange={(e) => setShowHr(e.target.checked)}
+                className="h-4 w-4 rounded accent-[#BEF264]"
+              />
+            </label>
+          </div>
+
+          {/* Live 4:5 Poster Preview */}
+          <div
+            className="mx-auto aspect-[4/5] w-full max-w-[295px] overflow-hidden rounded-2xl border border-white/15 shadow-2xl"
+            style={
+              theme === 'story'
+                ? {
+                    backgroundColor: '#141418',
+                    backgroundImage:
+                      'linear-gradient(45deg, #1d1d24 25%, transparent 25%), linear-gradient(-45deg, #1d1d24 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1d1d24 75%), linear-gradient(-45deg, transparent 75%, #1d1d24 75%)',
+                    backgroundSize: '16px 16px',
+                    backgroundPosition: '0 0, 0 8px, 8px -8px, -8px 0',
+                  }
+                : undefined
+            }
+          >
+            <div
+              className="relative flex h-full w-full flex-col justify-between p-4 text-white"
+              style={previewBgStyle}
+            >
+              {/* Brand Top */}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-black text-[#09090B]"
+                    style={{ backgroundColor: accentHex }}
+                  >
+                    L
+                  </span>
+                  <span
+                    className="text-xs font-extrabold italic tracking-wider"
+                    style={{ color: accentHex }}
+                  >
+                    LAJU
+                  </span>
+                </div>
+                <span className="font-mono text-[9px] font-semibold text-zinc-300">{dateLabel}</span>
+              </div>
+
+              {/* Hero Metrics + Split Preview */}
+              <div className="my-auto space-y-2 py-1">
+                <div>
+                  <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">
+                    {profile.targetDistance ? `PROGRAM ${profile.targetDistance}` : 'SESI LARI LAJU'}
+                  </p>
+                  <h4 className="mt-0.5 truncate text-sm font-extrabold leading-tight text-white">
+                    {title}
+                  </h4>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 font-mono">
+                  <div>
+                    <p className="font-sans text-[9px] text-zinc-400">Jarak</p>
+                    <p className="text-base font-extrabold leading-tight text-white">
+                      {workout.distanceKm.toFixed(2)}
+                      <span className="text-[10px] font-normal">km</span>
+                    </p>
+                  </div>
+                  <div>
+                    <p className="font-sans text-[9px] text-zinc-400">Waktu</p>
+                    <p className="text-base font-extrabold leading-tight text-white">{durationLabel}</p>
+                  </div>
+                  <div>
+                    <p className="font-sans text-[9px] text-zinc-400">Avg Pace</p>
+                    <p
+                      className="text-base font-extrabold leading-tight"
+                      style={{ color: accentHex }}
+                    >
+                      {avgPaceNumStr}
+                    </p>
+                  </div>
+                </div>
+
+                {showSplits && displaySplits.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl border border-white/10 bg-black/55 p-2.5">
+                    <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wider text-zinc-400">
+                      <span>Split Pace /km</span>
+                      <span style={{ color: accentHex }}>{splitAnalysis.strategyLabel}</span>
+                    </div>
+                    <div className="space-y-1">
+                      {displaySplits.map((s) => {
+                        const barColor = s.isFastest
+                          ? accentHex
+                          : s.zone === 'push'
+                            ? '#F59E0B'
+                            : '#38BDF8';
+                        return (
+                          <div key={s.kmNum} className="flex items-center gap-1.5 font-mono text-[9px]">
+                            <span className="w-7 font-bold text-zinc-300">{s.kmLabel}</span>
+                            <div className="h-3 flex-1 overflow-hidden rounded bg-white/10">
+                              <div
+                                className="h-full rounded"
+                                style={{ width: `${s.widthPct}%`, backgroundColor: barColor }}
+                              />
+                            </div>
+                            <span className="w-9 text-right font-extrabold text-white">
+                              {s.paceStr}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer HR, Cadence, TRIMP */}
+              <div>
+                {showHr && (
+                  <div className="grid grid-cols-3 gap-1.5 border-t border-white/15 pt-2 text-center font-mono">
+                    <div>
+                      <p className="font-sans text-[8px] uppercase text-zinc-400">Avg HR</p>
+                      <p className="text-[11px] font-extrabold text-[#F43F5E]">{hrVal}</p>
+                    </div>
+                    <div>
+                      <p className="font-sans text-[8px] uppercase text-zinc-400">Cadence</p>
+                      <p className="text-[11px] font-extrabold text-[#38BDF8]">{cadenceVal}</p>
+                    </div>
+                    <div>
+                      <p className="font-sans text-[8px] uppercase text-zinc-400">TRIMP</p>
+                      <p className="text-[11px] font-extrabold" style={{ color: accentHex }}>
+                        {trimpPts} pts
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* 2 Action Buttons: Unduh PNG & Share Sheet */}
+          <div className="grid grid-cols-2 gap-2.5 pt-1">
+            <button
+              type="button"
+              disabled={busyMode !== null}
+              onClick={() => void renderCanvasAndExport('download')}
+              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-[#1A1A20] px-3 py-2.5 text-xs font-extrabold text-white transition hover:bg-white/10 active:scale-[0.98] disabled:opacity-50"
+            >
+              <Download size={15} aria-hidden />
+              <span>{busyMode === 'download' ? 'Menyimpan...' : 'Unduh PNG'}</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={busyMode !== null}
+              onClick={() => void renderCanvasAndExport('share')}
+              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#BEF264] px-3 py-2.5 text-xs font-extrabold text-[#09090B] shadow-lg shadow-[#BEF264]/20 transition hover:bg-[#d2f88c] active:scale-[0.98] disabled:opacity-50"
+            >
+              <Share2 size={15} aria-hidden />
+              <span>{busyMode === 'share' ? 'Membuka...' : 'Share Sheet'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Hidden High-Res Offscreen Canvas 1080×1350 */}
+        <canvas ref={canvasRef} width={1080} height={1350} className="hidden" aria-hidden="true" />
+      </div>
+    </div>
+  );
+}

@@ -214,7 +214,7 @@ const EASY_WALK_RABU: DaySessionTemplate = {
       instruction: 'Jalan cepat ritme konstan untuk sirkulasi pemulihan.',
     },
   ],
-  notes: 'Boleh dijadikan libur penuh jika shift kerja sedang padat.',
+  notes: 'Boleh dijadikan libur penuh jika aktivitas kerja sedang padat.',
 };
 
 const RECOVERY_MINGGU = (durationMin = 20): DaySessionTemplate => ({

@@ -1,0 +1,975 @@
+// Mesin Analitik Perkembangan Lari (100% lokal-first dari db.workouts & UserProfile).
+// Memisahkan fase lari aktif (pace < 10:30/km atau lap kerja) dari fase jalan kaki agar
+// metrik perkembangan EF, Pace, Kadens, Head-to-Head, dan Proyeksi 5K tidak terdistorsi.
+import type { UserProfile, Workout, WorkoutType } from './types.ts';
+import { ACWR_SWEET_SPOT_MAX } from './thresholds.ts';
+import { DAY_MS, efficiencyFactor, safeDivide } from './workload.ts';
+import { classifyHrZoneIndex, resolveHrBoundsV2 } from './engineV2Types.ts';
+import { calcWorkloadMetricsV2 } from './engineV2Workload.ts';
+import {
+  calculate5KPrediction,
+  fmtRaceClock,
+  TARGET_5K_SUB40_SEC as UNIFIED_TARGET_5K_SUB40_SEC,
+} from './racePrediction.ts';
+import { fmtPace } from '../plans/pace.ts';
+
+/** Batas pace fase lari aktif: < 10:30/km (630 dtk/km) untuk tren sesi; prediksi 5K memakai Single Source of Truth < 10:00/km. */
+export const ACTIVE_RUN_PACE_MAX_SEC = 630;
+/** Target 5K Sub-40: 40 menit = 2400 detik (08:00 /km). */
+export const TARGET_5K_SUB40_SEC = UNIFIED_TARGET_5K_SUB40_SEC;
+/** Rentang target kadens lari ideal untuk pemula–menengah. */
+export const CADENCE_TARGET_RANGE: readonly [number, number] = [160, 168];
+
+export interface ActiveRunMetrics {
+  paceSecPerKm: number;
+  avgHr: number | null;
+  ef: number | null;
+  cadenceSpm: number | null;
+  stepLengthM: number | null;
+  activeDistanceKm: number;
+  activeDurationSec: number;
+  usedActivePhase: boolean;
+}
+
+export type DevelopmentBadgeStatus =
+  | 'Berkembang Positif'
+  | 'Adaptasi Stabil'
+  | 'Beban Terlalu Cepat'
+  | 'Butuh Pemulihan'
+  | 'Data Awal';
+
+export type DevelopmentTone = 'good' | 'info' | 'warn' | 'bad' | 'neutral';
+
+export interface DevelopmentStatus30d {
+  hasData: boolean;
+  runs30dCount: number;
+  runsCurrent14Count: number;
+  runsPrev14Count: number;
+  badge: DevelopmentBadgeStatus;
+  tone: DevelopmentTone;
+  summaryText: string;
+  easyPace: {
+    currentSec: number | null;
+    previousSec: number | null;
+    deltaSec: number | null; // negatif = lebih cepat
+  };
+  aerobicEf: {
+    currentEf: number | null;
+    previousEf: number | null;
+    deltaPct: number | null; // positif = jantung lebih hemat
+    currentAvgHr: number | null;
+    previousAvgHr: number | null;
+    hrDeltaBpm: number | null;
+  };
+  cadence: {
+    currentSpm: number | null;
+    previousSpm: number | null;
+    deltaSpm: number | null; // positif = meningkat
+    targetStatus: 'optimal' | 'below' | 'above' | 'unknown';
+  };
+  ewmaAcwr: number | null;
+}
+
+export type ProgressionRangeFilter = '4w' | '8w' | 'all';
+export type ProgressionTypeFilter = 'all' | 'easy_long' | 'speed';
+
+export interface ProgressionPoint {
+  id: string;
+  dateMs: number;
+  shortLabel: string;
+  dateFull: string;
+  title: string;
+  isWeeklyBucket: boolean;
+  sessionCount: number;
+  ef: number | null;
+  paceSecPerKm: number;
+  avgHr: number | null;
+  cadenceSpm: number | null;
+}
+
+export interface ProgressionChartData {
+  points: ProgressionPoint[];
+  hasData: boolean;
+  isWeeklyGrouped: boolean;
+  avgEf: number | null;
+  avgPaceSecPerKm: number | null;
+  avgHr: number | null;
+  avgCadenceSpm: number | null;
+}
+
+export interface HeadToHeadMetricRow {
+  id: 'pace' | 'hr' | 'ef' | 'cadence_step';
+  label: string;
+  latestDisplay: string;
+  baselineDisplay: string;
+  deltaDisplay: string;
+  tone: 'good' | 'bad' | 'neutral';
+}
+
+export interface HeadToHeadComparison {
+  available: boolean;
+  workoutTypeLabel: string;
+  latestDateLabel: string;
+  baselineDateLabel: string;
+  daysBetween: number | null;
+  latestTitle: string;
+  baselineTitle: string;
+  usedActivePhaseLatest: boolean;
+  usedActivePhaseBaseline: boolean;
+  rows: HeadToHeadMetricRow[];
+}
+
+export interface Sub40Projection {
+  hasData: boolean;
+  estimatedSec: number | null;
+  estimatedFormatted: string | null;
+  estimatedPaceSecPerKm: number | null;
+  estimatedPaceFormatted: string | null;
+  targetSec: number;
+  targetFormatted: string;
+  targetPaceFormatted: string;
+  gapSec: number | null; // > 0 berarti masih perlu memangkas waktu; <= 0 berarti sudah Sub-40
+  achieved: boolean;
+  progressPct: number;
+  successProbabilityPct: number | null;
+  vdotScore: number | null;
+  basisLabel: string | null;
+  qualifyingSessions30d: number;
+  statusMessage: string;
+}
+
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const SHORT_DAYS = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+
+const TYPE_LABEL_ID: Record<WorkoutType, string> = {
+  easy: 'Easy Run',
+  tempo: 'Tempo Run',
+  interval: 'Interval',
+  long_run: 'Long Run',
+  race: 'Race Day',
+  walk: 'Jalan Kaki',
+};
+
+const avgNums = (nums: ReadonlyArray<number>): number | null =>
+  nums.length > 0 ? nums.reduce((s, n) => s + n, 0) / nums.length : null;
+
+const isValidRunWorkout = (w: Workout, now: number): boolean =>
+  w.workoutType !== 'walk' &&
+  Number.isFinite(w.date) &&
+  w.date <= now &&
+  Number.isFinite(w.distanceKm) &&
+  w.distanceKm > 0 &&
+  Number.isFinite(w.durationSec) &&
+  w.durationSec > 0;
+
+function fmtShortDate(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getDate()} ${SHORT_MONTHS[d.getMonth()]}`;
+}
+
+function fmtShortWeekdayDate(ts: number): string {
+  const d = new Date(ts);
+  return `${SHORT_DAYS[d.getDay()]}, ${d.getDate()} ${SHORT_MONTHS[d.getMonth()]}`;
+}
+
+function fmtClockMinSec(totalSec: number): string {
+  if (!Number.isFinite(totalSec) || totalSec <= 0) return '0:00';
+  const sec = Math.round(totalSec);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = sec % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+
+function formatRunTitle(w: Pick<Workout, 'workoutType' | 'distanceKm' | 'note'>): string {
+  const cleanNote = w.note?.trim();
+  if (cleanNote) {
+    return cleanNote.length > 42 ? `${cleanNote.slice(0, 39)}...` : cleanNote;
+  }
+  const base = TYPE_LABEL_ID[w.workoutType] ?? 'Lari';
+  return `${base} ${w.distanceKm.toFixed(2).replace(/\.00$/, '')} km`;
+}
+
+function computeEfFromPaceHr(paceSecPerKm: number, avgHr: number | null): number | null {
+  if (!Number.isFinite(paceSecPerKm) || paceSecPerKm <= 0 || avgHr == null || !Number.isFinite(avgHr) || avgHr <= 0) {
+    return null;
+  }
+  const speedMPerMin = safeDivide(60_000, paceSecPerKm, 0);
+  const ef = safeDivide(speedMPerMin, avgHr, 0);
+  return ef > 0 && Number.isFinite(ef) ? ef : null;
+}
+
+function weightedField(
+  items: ReadonlyArray<{ val: number | null | undefined; weight: number }>,
+  minValid = 0,
+  maxValid = Infinity,
+): number | null {
+  let sum = 0;
+  let wSum = 0;
+  for (const it of items) {
+    if (it.val != null && Number.isFinite(it.val) && it.val > minValid && it.val < maxValid && it.weight > 0) {
+      sum += it.val * it.weight;
+      wSum += it.weight;
+    }
+  }
+  return wSum > 0 ? sum / wSum : null;
+}
+
+/**
+ * Mengekstrak metrik fase lari aktif (pace < 10:30/km atau lap kerja) agar sesi run-walk
+ * maupun interval tidak terdistorsi oleh segmen jalan kaki atau pemulihan.
+ */
+export function extractActiveRunMetrics(w: Workout): ActiveRunMetrics {
+  const basePace =
+    Number.isFinite(w.avgPaceSecPerKm) && w.avgPaceSecPerKm > 0
+      ? w.avgPaceSecPerKm
+      : safeDivide(w.durationSec, w.distanceKm, 0);
+
+  let paceSecPerKm = basePace;
+  let avgHr: number | null = w.avgHr != null && Number.isFinite(w.avgHr) && w.avgHr > 0 ? w.avgHr : null;
+  let cadenceSpm: number | null =
+    w.avgCadence != null && Number.isFinite(w.avgCadence) && w.avgCadence > 0 && w.avgCadence < 260
+      ? w.avgCadence
+      : null;
+  let stepLengthM: number | null =
+    w.avgStepLengthM != null && Number.isFinite(w.avgStepLengthM) && w.avgStepLengthM > 0 && w.avgStepLengthM < 3
+      ? w.avgStepLengthM
+      : null;
+  let ef: number | null =
+    w.efficiencyFactor != null && Number.isFinite(w.efficiencyFactor) && w.efficiencyFactor > 0
+      ? w.efficiencyFactor
+      : efficiencyFactor(w);
+  let activeDistanceKm = w.distanceKm;
+  let activeDurationSec = w.durationSec;
+  let usedActivePhase = false;
+
+  // 1. Prioritas tertinggi: lap kerja interval (intervalLaps) dengan pace aktif < 10:30/km
+  if (Array.isArray(w.intervalLaps) && w.intervalLaps.length >= 2) {
+    const workLaps = w.intervalLaps.filter(
+      (l) =>
+        l.paceSec != null &&
+        Number.isFinite(l.paceSec) &&
+        l.paceSec > 0 &&
+        l.paceSec < ACTIVE_RUN_PACE_MAX_SEC &&
+        Number.isFinite(l.distanceKm) &&
+        l.distanceKm > 0 &&
+        Number.isFinite(l.durationSec) &&
+        l.durationSec > 0,
+    );
+    if (workLaps.length > 0 && (workLaps.length < w.intervalLaps.length || w.workoutType === 'interval')) {
+      const workDist = workLaps.reduce((s, l) => s + l.distanceKm, 0);
+      const workDur = workLaps.reduce((s, l) => s + l.durationSec, 0);
+      if (workDist > 0 && workDur > 0) {
+        paceSecPerKm = workDur / workDist;
+        activeDistanceKm = Math.round(workDist * 1000) / 1000;
+        activeDurationSec = Math.round(workDur);
+        avgHr =
+          weightedField(
+            workLaps.map((l) => ({ val: l.avgHr, weight: l.durationSec })),
+            0,
+            240,
+          ) ??
+          (w.runAvgHr != null && w.runAvgHr > 0 ? w.runAvgHr : avgHr);
+        cadenceSpm =
+          weightedField(
+            workLaps.map((l) => ({ val: l.avgCadence, weight: l.durationSec })),
+            0,
+            260,
+          ) ??
+          (w.runAvgCadence != null && w.runAvgCadence > 0 ? w.runAvgCadence : cadenceSpm);
+        stepLengthM =
+          weightedField(
+            workLaps.map((l) => ({ val: l.avgStepLengthM, weight: l.durationSec })),
+            0,
+            3,
+          ) ??
+          (w.runAvgStepLengthM != null && w.runAvgStepLengthM > 0 ? w.runAvgStepLengthM : stepLengthM);
+        ef = computeEfFromPaceHr(paceSecPerKm, avgHr);
+        usedActivePhase = true;
+      }
+    }
+  }
+
+  // 2. Bidang run-phase terpisah hasil segmentasi parser FIT/GPX
+  if (
+    !usedActivePhase &&
+    ((w.runPaceSecPerKm != null &&
+      Number.isFinite(w.runPaceSecPerKm) &&
+      w.runPaceSecPerKm > 0 &&
+      w.runPaceSecPerKm < ACTIVE_RUN_PACE_MAX_SEC) ||
+      w.runEfficiencyFactor != null ||
+      w.runAvgCadence != null ||
+      w.runAvgHr != null)
+  ) {
+    const hasActivePace =
+      w.runPaceSecPerKm != null &&
+      Number.isFinite(w.runPaceSecPerKm) &&
+      w.runPaceSecPerKm > 0 &&
+      w.runPaceSecPerKm < ACTIVE_RUN_PACE_MAX_SEC;
+    if (hasActivePace) {
+      paceSecPerKm = w.runPaceSecPerKm as number;
+    }
+    if (w.runAvgHr != null && Number.isFinite(w.runAvgHr) && w.runAvgHr > 0) {
+      avgHr = w.runAvgHr;
+    }
+    if (w.runAvgCadence != null && Number.isFinite(w.runAvgCadence) && w.runAvgCadence > 0 && w.runAvgCadence < 260) {
+      cadenceSpm = w.runAvgCadence;
+    }
+    if (w.runAvgStepLengthM != null && Number.isFinite(w.runAvgStepLengthM) && w.runAvgStepLengthM > 0) {
+      stepLengthM = w.runAvgStepLengthM;
+    }
+    if (w.runSec != null && Number.isFinite(w.runSec) && w.runSec > 0 && paceSecPerKm > 0) {
+      activeDurationSec = Math.round(w.runSec);
+      activeDistanceKm = Math.round((w.runSec / paceSecPerKm) * 1000) / 1000;
+    }
+    ef =
+      w.runEfficiencyFactor != null && Number.isFinite(w.runEfficiencyFactor) && w.runEfficiencyFactor > 0
+        ? w.runEfficiencyFactor
+        : computeEfFromPaceHr(paceSecPerKm, avgHr) ?? ef;
+    usedActivePhase = true;
+  }
+
+  // 3. Filter lap per-km (`laps`) dengan pace aktif < 10:30/km
+  if (!usedActivePhase && Array.isArray(w.laps) && w.laps.length > 0) {
+    const activeLaps = w.laps.filter(
+      (l) => Number.isFinite(l.paceSec) && l.paceSec > 0 && l.paceSec < ACTIVE_RUN_PACE_MAX_SEC,
+    );
+    if (activeLaps.length > 0) {
+      const totalLapSec = activeLaps.reduce((s, l) => s + l.paceSec, 0);
+      paceSecPerKm = totalLapSec / activeLaps.length;
+      avgHr =
+        weightedField(
+          activeLaps.map((l) => ({ val: l.avgHr, weight: l.paceSec })),
+          0,
+          240,
+        ) ?? avgHr;
+      cadenceSpm =
+        weightedField(
+          activeLaps.map((l) => ({ val: l.avgCadence, weight: l.paceSec })),
+          0,
+          260,
+        ) ?? cadenceSpm;
+      stepLengthM =
+        weightedField(
+          activeLaps.map((l) => ({ val: l.avgStepLengthM, weight: l.paceSec })),
+          0,
+          3,
+        ) ?? stepLengthM;
+      activeDurationSec = Math.round(totalLapSec);
+      activeDistanceKm = activeLaps.length;
+      ef = computeEfFromPaceHr(paceSecPerKm, avgHr) ?? ef;
+      usedActivePhase = activeLaps.length < w.laps.length;
+    }
+  }
+
+  // Fallback panjang langkah dari kecepatan lari & kadens apabila sensor tidak menyimpan step length eksplisit
+  if (stepLengthM == null && paceSecPerKm > 0 && cadenceSpm != null && cadenceSpm > 0) {
+    const speedMPerMin = safeDivide(60_000, paceSecPerKm, 0);
+    const derived = safeDivide(speedMPerMin, cadenceSpm, 0);
+    if (derived > 0.3 && derived < 2.5) {
+      stepLengthM = Math.round(derived * 100) / 100;
+    }
+  }
+
+  return {
+    paceSecPerKm: Math.round(paceSecPerKm * 10) / 10,
+    avgHr: avgHr != null ? Math.round(avgHr * 10) / 10 : null,
+    ef: ef != null ? Math.round(ef * 1000) / 1000 : null,
+    cadenceSpm: cadenceSpm != null ? Math.round(cadenceSpm * 10) / 10 : null,
+    stepLengthM: stepLengthM != null ? Math.round(stepLengthM * 100) / 100 : null,
+    activeDistanceKm,
+    activeDurationSec,
+    usedActivePhase,
+  };
+}
+
+function isEasyZ2Run(
+  w: Workout,
+  metrics: ActiveRunMetrics,
+  hrBounds: { restingHr: number; maxHr: number },
+): boolean {
+  if (w.workoutType === 'interval' || w.workoutType === 'tempo' || w.workoutType === 'race') {
+    return false;
+  }
+  if (w.workoutType === 'easy' || w.workoutType === 'long_run') {
+    return true;
+  }
+  if (metrics.avgHr != null && metrics.avgHr > 0) {
+    const z = classifyHrZoneIndex(metrics.avgHr, hrBounds.restingHr, hrBounds.maxHr);
+    return z <= 1;
+  }
+  return false;
+}
+
+/**
+ * 1. Status Perkembangan (30 Hari Terakhir):
+ * Membandingkan 14 hari terakhir vs 14–28 hari sebelumnya (khusus sesi lari, kecualikan jalan kaki).
+ */
+export function computeDevelopmentStatus30d(
+  workouts: ReadonlyArray<Workout>,
+  profile: UserProfile,
+  now = Date.now(),
+): DevelopmentStatus30d {
+  const hrBounds = resolveHrBoundsV2(profile, workouts);
+  const runs = workouts.filter((w) => isValidRunWorkout(w, now));
+  const runs30d = runs.filter((w) => w.date > now - 30 * DAY_MS);
+  const currentRuns = runs.filter((w) => w.date > now - 14 * DAY_MS);
+  const prevRuns = runs.filter((w) => w.date > now - 28 * DAY_MS && w.date <= now - 14 * DAY_MS);
+
+  const workload = calcWorkloadMetricsV2(workouts, profile, now);
+  const ewmaAcwr = workload.ewmaAcwr;
+
+  const summarizeWindow = (list: ReadonlyArray<Workout>) => {
+    const items = list.map((w) => ({ w, m: extractActiveRunMetrics(w) }));
+    const z2Paces = items
+      .filter(({ w, m }) => isEasyZ2Run(w, m, hrBounds) && m.paceSecPerKm > 0)
+      .map(({ m }) => m.paceSecPerKm);
+    const efs = items.map(({ m }) => m.ef).filter((v): v is number => v != null && v > 0);
+    const hrs = items.map(({ m }) => m.avgHr).filter((v): v is number => v != null && v > 0);
+    const cadences = items.map(({ m }) => m.cadenceSpm).filter((v): v is number => v != null && v > 0);
+    return {
+      easyPace: avgNums(z2Paces),
+      ef: avgNums(efs),
+      hr: avgNums(hrs),
+      cadence: avgNums(cadences),
+    };
+  };
+
+  const cur = summarizeWindow(currentRuns);
+  const prev = summarizeWindow(prevRuns);
+
+  const easyPaceDeltaSec =
+    cur.easyPace != null && prev.easyPace != null ? Math.round(cur.easyPace - prev.easyPace) : null;
+  const efDeltaPct =
+    cur.ef != null && prev.ef != null && prev.ef > 0
+      ? Math.round(((cur.ef - prev.ef) / prev.ef) * 1000) / 10
+      : null;
+  const hrDeltaBpm =
+    cur.hr != null && prev.hr != null ? Math.round(cur.hr - prev.hr) : null;
+  const cadenceDeltaSpm =
+    cur.cadence != null && prev.cadence != null ? Math.round(cur.cadence - prev.cadence) : null;
+
+  const currentCadenceRounded = cur.cadence != null ? Math.round(cur.cadence) : null;
+  const cadenceTargetStatus: DevelopmentStatus30d['cadence']['targetStatus'] =
+    currentCadenceRounded == null
+      ? 'unknown'
+      : currentCadenceRounded < CADENCE_TARGET_RANGE[0]
+        ? 'below'
+        : currentCadenceRounded > CADENCE_TARGET_RANGE[1]
+          ? 'above'
+          : 'optimal';
+
+  if (runs30d.length === 0) {
+    return {
+      hasData: false,
+      runs30dCount: 0,
+      runsCurrent14Count: 0,
+      runsPrev14Count: 0,
+      badge: 'Data Awal',
+      tone: 'neutral',
+      summaryText:
+        'Belum ada sesi lari dalam 30 hari terakhir. Catat atau impor file .FIT/.GPX untuk mulai melacak perkembangan performa Anda.',
+      easyPace: { currentSec: null, previousSec: null, deltaSec: null },
+      aerobicEf: {
+        currentEf: null,
+        previousEf: null,
+        deltaPct: null,
+        currentAvgHr: null,
+        previousAvgHr: null,
+        hrDeltaBpm: null,
+      },
+      cadence: { currentSpm: null, previousSpm: null, deltaSpm: null, targetStatus: 'unknown' },
+      ewmaAcwr,
+    };
+  }
+
+  let badge: DevelopmentBadgeStatus = 'Adaptasi Stabil';
+  let tone: DevelopmentTone = 'info';
+
+  if (ewmaAcwr != null && ewmaAcwr > ACWR_SWEET_SPOT_MAX) {
+    badge = 'Beban Terlalu Cepat';
+    tone = 'bad';
+  } else if (
+    (efDeltaPct != null && efDeltaPct <= -3) ||
+    (hrDeltaBpm != null && hrDeltaBpm >= 5 && (easyPaceDeltaSec == null || easyPaceDeltaSec >= 0))
+  ) {
+    badge = 'Butuh Pemulihan';
+    tone = 'warn';
+  } else if (
+    (efDeltaPct != null && efDeltaPct >= 1.5) ||
+    (easyPaceDeltaSec != null && easyPaceDeltaSec <= -4) ||
+    (cadenceDeltaSpm != null && cadenceDeltaSpm >= 3 && (efDeltaPct == null || efDeltaPct >= -1))
+  ) {
+    badge = 'Berkembang Positif';
+    tone = 'good';
+  }
+
+  // Rangkai kesimpulan konkret berbasis data pengguna (1–2 kalimat)
+  const sentences: string[] = [];
+  if (badge === 'Beban Terlalu Cepat' && ewmaAcwr != null) {
+    sentences.push(
+      `Rasio beban EWMA ACWR naik ke ${ewmaAcwr.toFixed(2).replace('.', ',')} (di atas batas aman 1,30), menandakan lonjakan beban terlalu cepat dalam 7 hari terakhir.`,
+    );
+    sentences.push(
+      efDeltaPct != null && efDeltaPct < 0
+        ? `Efisiensi aerobik ikut turun ${Math.abs(efDeltaPct).toFixed(1).replace('.', ',')}% — kurangi intensitas atau beri 1–2 hari pemulihan ringan.`
+        : 'Prioritaskan lari santai Z2 atau istirahat agar tubuh menyerap adaptasi tanpa risiko cedera.',
+    );
+  } else if (badge === 'Butuh Pemulihan') {
+    const parts: string[] = [];
+    if (efDeltaPct != null && efDeltaPct < 0) {
+      parts.push(`efisiensi aerobik turun ${Math.abs(efDeltaPct).toFixed(1).replace('.', ',')}%`);
+    }
+    if (hrDeltaBpm != null && hrDeltaBpm > 0) {
+      parts.push(`rata-rata HR naik +${hrDeltaBpm} bpm`);
+    }
+    sentences.push(
+      parts.length > 0
+        ? `Dibandingkan 2 minggu sebelumnya, ${parts.join(' dan ')} pada fase lari aktif.`
+        : 'Respons detak jantung saat lari terlihat lebih tinggi dari baseline biasanya.',
+    );
+    sentences.push('Sisipkan sesi mudah atau tidur cukup 1–2 hari sebelum kembali ke sesi tempo/interval.');
+  } else if (prevRuns.length === 0) {
+    const parts: string[] = [];
+    if (cur.easyPace != null) parts.push(`pace santai ${fmtPace(cur.easyPace)} /km`);
+    if (cur.ef != null) parts.push(`EF ${cur.ef.toFixed(2).replace('.', ',')}`);
+    if (currentCadenceRounded != null) parts.push(`kadens ${currentCadenceRounded} spm`);
+    sentences.push(
+      `Tercatat ${currentRuns.length} sesi lari dalam 14 hari terakhir (${parts.join(', ')}).`,
+    );
+    sentences.push('Pertahankan ritme konsisten selama 2 minggu ke depan agar perbandingan delta periode terbuka lengkap.');
+  } else {
+    const highlights: string[] = [];
+    if (efDeltaPct != null) {
+      if (efDeltaPct >= 1) {
+        highlights.push(`Efisiensi aerobik naik +${efDeltaPct.toFixed(1).replace('.', ',')}%`);
+      } else if (efDeltaPct <= -1) {
+        highlights.push(`Efisiensi aerobik sedikit turun ${efDeltaPct.toFixed(1).replace('.', ',')}%`);
+      } else if (cur.ef != null) {
+        highlights.push(`Efisiensi aerobik stabil di ${cur.ef.toFixed(2).replace('.', ',')}`);
+      }
+    }
+    if (cur.cadence != null && prev.cadence != null && cadenceDeltaSpm != null && Math.abs(cadenceDeltaSpm) >= 2) {
+      highlights.push(
+        `rata-rata kadens lari ${cadenceDeltaSpm > 0 ? 'meningkat' : 'bergeser'} dari ${Math.round(prev.cadence)} ke ${Math.round(cur.cadence)} spm`,
+      );
+    } else if (currentCadenceRounded != null) {
+      highlights.push(`kadens lari terjaga di ${currentCadenceRounded} spm`);
+    }
+    if (easyPaceDeltaSec != null && easyPaceDeltaSec <= -3 && cur.easyPace != null) {
+      highlights.push(`pace Z2 membaik ${Math.abs(easyPaceDeltaSec)} dtk/km (${fmtPace(cur.easyPace)} /km)`);
+    }
+
+    let tail = '';
+    if (hrDeltaBpm != null && hrDeltaBpm <= -2) {
+      tail = ` dengan rata-rata HR lebih hemat ${Math.abs(hrDeltaBpm)} bpm.`;
+    } else if (ewmaAcwr != null && ewmaAcwr <= ACWR_SWEET_SPOT_MAX) {
+      tail = ' dengan HR dan beban latihan yang tetap terkendali.';
+    } else {
+      tail = '.';
+    }
+
+    if (highlights.length >= 2) {
+      sentences.push(`${highlights[0]} dan ${highlights.slice(1).join(', ')}${tail}`);
+    } else if (highlights.length === 1) {
+      sentences.push(`${highlights[0]}${tail}`);
+    } else {
+      sentences.push(
+        `Performa ${currentRuns.length} sesi lari 14 hari terakhir berada dalam fase adaptasi stabil dibanding 2 minggu sebelumnya.`,
+      );
+    }
+  }
+
+  return {
+    hasData: true,
+    runs30dCount: runs30d.length,
+    runsCurrent14Count: currentRuns.length,
+    runsPrev14Count: prevRuns.length,
+    badge,
+    tone,
+    summaryText: sentences.join(' '),
+    easyPace: {
+      currentSec: cur.easyPace != null ? Math.round(cur.easyPace) : null,
+      previousSec: prev.easyPace != null ? Math.round(prev.easyPace) : null,
+      deltaSec: easyPaceDeltaSec,
+    },
+    aerobicEf: {
+      currentEf: cur.ef != null ? Math.round(cur.ef * 100) / 100 : null,
+      previousEf: prev.ef != null ? Math.round(prev.ef * 100) / 100 : null,
+      deltaPct: efDeltaPct,
+      currentAvgHr: cur.hr != null ? Math.round(cur.hr) : null,
+      previousAvgHr: prev.hr != null ? Math.round(prev.hr) : null,
+      hrDeltaBpm,
+    },
+    cadence: {
+      currentSpm: currentCadenceRounded,
+      previousSpm: prev.cadence != null ? Math.round(prev.cadence) : null,
+      deltaSpm: cadenceDeltaSpm,
+      targetStatus: cadenceTargetStatus,
+    },
+    ewmaAcwr,
+  };
+}
+
+function startOfWeekMondayMs(ts: number): number {
+  const d = new Date(ts);
+  const day = d.getDay();
+  const diff = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diff);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/**
+ * 2. Data Grafik Tren Perkembangan:
+ * Filter rentang (`4w` | `8w` | `all`) & tipe sesi (`all` | `easy_long` | `speed`),
+ * memplot EF, Rata-rata Pace vs Rata-rata HR, dan Kadens Lari fase aktif.
+ */
+export function buildProgressionChartData(
+  workouts: ReadonlyArray<Workout>,
+  _profile: UserProfile,
+  rangeFilter: ProgressionRangeFilter,
+  typeFilter: ProgressionTypeFilter,
+  now = Date.now(),
+): ProgressionChartData {
+  const rangeDays = rangeFilter === '4w' ? 28 : rangeFilter === '8w' ? 56 : null;
+  const cutoff = rangeDays != null ? now - rangeDays * DAY_MS : -Infinity;
+
+  const filtered = workouts
+    .filter((w) => {
+      if (!isValidRunWorkout(w, now)) return false;
+      if (w.date < cutoff) return false;
+      if (typeFilter === 'easy_long') {
+        return w.workoutType === 'easy' || w.workoutType === 'long_run';
+      }
+      if (typeFilter === 'speed') {
+        return w.workoutType === 'interval' || w.workoutType === 'tempo' || w.workoutType === 'race';
+      }
+      return true;
+    })
+    .sort((a, b) => a.date - b.date);
+
+  if (filtered.length === 0) {
+    return {
+      points: [],
+      hasData: false,
+      isWeeklyGrouped: false,
+      avgEf: null,
+      avgPaceSecPerKm: null,
+      avgHr: null,
+      avgCadenceSpm: null,
+    };
+  }
+
+  let points: ProgressionPoint[] = [];
+  let isWeeklyGrouped = false;
+
+  if (filtered.length <= 14) {
+    points = filtered.map((w) => {
+      const m = extractActiveRunMetrics(w);
+      return {
+        id: `${w.id ?? w.date}`,
+        dateMs: w.date,
+        shortLabel: fmtShortDate(w.date),
+        dateFull: fmtShortWeekdayDate(w.date),
+        title: formatRunTitle(w),
+        isWeeklyBucket: false,
+        sessionCount: 1,
+        ef: m.ef != null ? Math.round(m.ef * 100) / 100 : null,
+        paceSecPerKm: Math.round(m.paceSecPerKm),
+        avgHr: m.avgHr != null ? Math.round(m.avgHr) : null,
+        cadenceSpm: m.cadenceSpm != null ? Math.round(m.cadenceSpm) : null,
+      };
+    });
+  } else {
+    isWeeklyGrouped = true;
+    const buckets = new Map<number, Array<{ w: Workout; m: ActiveRunMetrics }>>();
+    for (const w of filtered) {
+      const wk = startOfWeekMondayMs(w.date);
+      const arr = buckets.get(wk) ?? [];
+      arr.push({ w, m: extractActiveRunMetrics(w) });
+      buckets.set(wk, arr);
+    }
+
+    const sortedWeeks = Array.from(buckets.entries())
+      .sort((a, b) => a[0] - b[0])
+      .slice(-14);
+
+    points = sortedWeeks.map(([wkMs, entries]) => {
+      const paces = entries.map((e) => e.m.paceSecPerKm).filter((v) => v > 0);
+      const efs = entries.map((e) => e.m.ef).filter((v): v is number => v != null && v > 0);
+      const hrs = entries.map((e) => e.m.avgHr).filter((v): v is number => v != null && v > 0);
+      const cads = entries.map((e) => e.m.cadenceSpm).filter((v): v is number => v != null && v > 0);
+      const avgPace = avgNums(paces) ?? 480;
+      const avgEfVal = avgNums(efs);
+      const avgHrVal = avgNums(hrs);
+      const avgCadVal = avgNums(cads);
+      return {
+        id: `wk-${wkMs}`,
+        dateMs: wkMs,
+        shortLabel: fmtShortDate(wkMs),
+        dateFull: `Minggu ${fmtShortDate(wkMs)}`,
+        title: `Rata-rata Mingguan (${entries.length} sesi)`,
+        isWeeklyBucket: true,
+        sessionCount: entries.length,
+        ef: avgEfVal != null ? Math.round(avgEfVal * 100) / 100 : null,
+        paceSecPerKm: Math.round(avgPace),
+        avgHr: avgHrVal != null ? Math.round(avgHrVal) : null,
+        cadenceSpm: avgCadVal != null ? Math.round(avgCadVal) : null,
+      };
+    });
+  }
+
+  const allEfs = points.map((p) => p.ef).filter((v): v is number => v != null && v > 0);
+  const allPaces = points.map((p) => p.paceSecPerKm).filter((v) => v > 0);
+  const allHrs = points.map((p) => p.avgHr).filter((v): v is number => v != null && v > 0);
+  const allCads = points.map((p) => p.cadenceSpm).filter((v): v is number => v != null && v > 0);
+
+  const avgEfRaw = avgNums(allEfs);
+  const avgPaceRaw = avgNums(allPaces);
+  const avgHrRaw = avgNums(allHrs);
+  const avgCadRaw = avgNums(allCads);
+
+  return {
+    points,
+    hasData: true,
+    isWeeklyGrouped,
+    avgEf: avgEfRaw != null ? Math.round(avgEfRaw * 100) / 100 : null,
+    avgPaceSecPerKm: avgPaceRaw != null ? Math.round(avgPaceRaw) : null,
+    avgHr: avgHrRaw != null ? Math.round(avgHrRaw) : null,
+    avgCadenceSpm: avgCadRaw != null ? Math.round(avgCadRaw) : null,
+  };
+}
+
+/**
+ * 3. Perbandingan Head-to-Head (Sesi Terbaru vs Baseline Awal 2–4 Minggu Sebelumnya):
+ * Mencari sesi terakhir + sesi bertipe sama 14–28 hari sebelumnya (fallback hingga 35 hari).
+ */
+export function computeHeadToHeadComparison(
+  workouts: ReadonlyArray<Workout>,
+  now = Date.now(),
+): HeadToHeadComparison {
+  const runs = workouts
+    .filter((w) => isValidRunWorkout(w, now))
+    .sort((a, b) => b.date - a.date);
+
+  if (runs.length === 0) {
+    return {
+      available: false,
+      workoutTypeLabel: 'Lari',
+      latestDateLabel: '–',
+      baselineDateLabel: '–',
+      daysBetween: null,
+      latestTitle: 'Belum ada data',
+      baselineTitle: 'Belum ada data',
+      usedActivePhaseLatest: false,
+      usedActivePhaseBaseline: false,
+      rows: [],
+    };
+  }
+
+  const latest = runs[0];
+  const typeLabel = TYPE_LABEL_ID[latest.workoutType] ?? 'Lari';
+  const sameTypePrior = runs.filter((w) => w.workoutType === latest.workoutType && w.date < latest.date);
+
+  // Prioritaskan sesi bertipe sama pada jendela 14–28 hari sebelum sesi terbaru (baseline paling awal di rentang itu)
+  const in2to4Weeks = sameTypePrior
+    .filter((w) => {
+      const diff = latest.date - w.date;
+      return diff >= 14 * DAY_MS && diff <= 28 * DAY_MS;
+    })
+    .sort((a, b) => a.date - b.date);
+
+  // Toleransi hingga 35 hari bila belum ada persis di 14–28 hari
+  const in2to5Weeks =
+    in2to4Weeks.length > 0
+      ? in2to4Weeks
+      : sameTypePrior
+          .filter((w) => {
+            const diff = latest.date - w.date;
+            return diff >= 14 * DAY_MS && diff <= 35 * DAY_MS;
+          })
+          .sort((a, b) => Math.abs(latest.date - b.date - 21 * DAY_MS) - Math.abs(latest.date - a.date - 21 * DAY_MS));
+
+  const baseline = in2to5Weeks[0] ?? null;
+
+  if (!baseline) {
+    return {
+      available: false,
+      workoutTypeLabel: typeLabel,
+      latestDateLabel: fmtShortWeekdayDate(latest.date),
+      baselineDateLabel: '–',
+      daysBetween: null,
+      latestTitle: formatRunTitle(latest),
+      baselineTitle: 'Belum tersedia',
+      usedActivePhaseLatest: false,
+      usedActivePhaseBaseline: false,
+      rows: [],
+    };
+  }
+
+  const mLat = extractActiveRunMetrics(latest);
+  const mBase = extractActiveRunMetrics(baseline);
+  const daysBetween = Math.max(1, Math.round((latest.date - baseline.date) / DAY_MS));
+
+  // Baris 1: Pace Rata-rata
+  const paceDelta = Math.round(mLat.paceSecPerKm - mBase.paceSecPerKm);
+  const paceRow: HeadToHeadMetricRow = {
+    id: 'pace',
+    label: 'Pace Rata-rata',
+    latestDisplay: `${fmtPace(mLat.paceSecPerKm)} /km`,
+    baselineDisplay: `${fmtPace(mBase.paceSecPerKm)} /km`,
+    deltaDisplay:
+      paceDelta === 0
+        ? 'Sama'
+        : paceDelta < 0
+          ? `${paceDelta} dtk/km`
+          : `+${paceDelta} dtk/km`,
+    tone: paceDelta <= -2 ? 'good' : paceDelta >= 4 ? 'bad' : 'neutral',
+  };
+
+  // Baris 2: Detak Jantung Rata-rata
+  const hrDelta =
+    mLat.avgHr != null && mBase.avgHr != null ? Math.round(mLat.avgHr - mBase.avgHr) : null;
+  const hrRow: HeadToHeadMetricRow = {
+    id: 'hr',
+    label: 'Detak Jantung',
+    latestDisplay: mLat.avgHr != null ? `${Math.round(mLat.avgHr)} bpm` : '–',
+    baselineDisplay: mBase.avgHr != null ? `${Math.round(mBase.avgHr)} bpm` : '–',
+    deltaDisplay:
+      hrDelta == null ? '–' : hrDelta === 0 ? '0 bpm' : `${hrDelta > 0 ? '+' : ''}${hrDelta} bpm`,
+    tone: hrDelta == null ? 'neutral' : hrDelta <= -2 ? 'good' : hrDelta >= 4 ? 'bad' : 'neutral',
+  };
+
+  // Baris 3: Efficiency Factor (EF)
+  const efPct =
+    mLat.ef != null && mBase.ef != null && mBase.ef > 0
+      ? Math.round(((mLat.ef - mBase.ef) / mBase.ef) * 1000) / 10
+      : null;
+  const efRow: HeadToHeadMetricRow = {
+    id: 'ef',
+    label: 'Efficiency (EF)',
+    latestDisplay: mLat.ef != null ? mLat.ef.toFixed(2).replace('.', ',') : '–',
+    baselineDisplay: mBase.ef != null ? mBase.ef.toFixed(2).replace('.', ',') : '–',
+    deltaDisplay:
+      efPct == null ? '–' : `${efPct > 0 ? '+' : ''}${efPct.toFixed(1).replace('.', ',')}%`,
+    tone: efPct == null ? 'neutral' : efPct >= 1.5 ? 'good' : efPct <= -2 ? 'bad' : 'neutral',
+  };
+
+  // Baris 4: Kadens & Panjang Langkah
+  const fmtCadStep = (m: ActiveRunMetrics) => {
+    const cad = m.cadenceSpm != null ? `${Math.round(m.cadenceSpm)} spm` : '–';
+    const step = m.stepLengthM != null ? `${m.stepLengthM.toFixed(2).replace('.', ',')} m` : null;
+    return step ? `${cad} · ${step}` : cad;
+  };
+  const cadDelta =
+    mLat.cadenceSpm != null && mBase.cadenceSpm != null
+      ? Math.round(mLat.cadenceSpm - mBase.cadenceSpm)
+      : null;
+  const cadRow: HeadToHeadMetricRow = {
+    id: 'cadence_step',
+    label: 'Kadens & Langkah',
+    latestDisplay: fmtCadStep(mLat),
+    baselineDisplay: fmtCadStep(mBase),
+    deltaDisplay:
+      cadDelta == null ? '–' : cadDelta === 0 ? '0 spm' : `${cadDelta > 0 ? '+' : ''}${cadDelta} spm`,
+    tone: cadDelta == null ? 'neutral' : cadDelta >= 2 ? 'good' : cadDelta <= -4 ? 'bad' : 'neutral',
+  };
+
+  return {
+    available: true,
+    workoutTypeLabel: typeLabel,
+    latestDateLabel: fmtShortWeekdayDate(latest.date),
+    baselineDateLabel: fmtShortWeekdayDate(baseline.date),
+    daysBetween,
+    latestTitle: formatRunTitle(latest),
+    baselineTitle: formatRunTitle(baseline),
+    usedActivePhaseLatest: mLat.usedActivePhase,
+    usedActivePhaseBaseline: mBase.usedActivePhase,
+    rows: [paceRow, hrRow, efRow, cadRow],
+  };
+}
+
+/**
+ * 4. Proyeksi Target 5K Sub-40:00:
+ * Memakai utility tunggal `calculate5KPrediction` (Single Source of Truth) agar
+ * estimasi waktu 5K, pace, VDOT, peluang berhasil, dan basis sesi 100% identik dengan Modal Prediksi Lomba.
+ */
+export function computeSub40Projection(
+  workouts: ReadonlyArray<Workout>,
+  _profile: UserProfile,
+  now = Date.now(),
+): Sub40Projection {
+  const pred = calculate5KPrediction(workouts, {
+    targetSeconds: TARGET_5K_SUB40_SEC,
+    now,
+  });
+
+  if (!pred.hasData || pred.estimatedSec == null || pred.estimatedFormatted == null || pred.estimatedPaceFormatted == null) {
+    return {
+      hasData: false,
+      estimatedSec: null,
+      estimatedFormatted: null,
+      estimatedPaceSecPerKm: null,
+      estimatedPaceFormatted: null,
+      targetSec: TARGET_5K_SUB40_SEC,
+      targetFormatted: '40:00',
+      targetPaceFormatted: '08:00/km',
+      gapSec: null,
+      achieved: false,
+      progressPct: 0,
+      successProbabilityPct: null,
+      vdotScore: null,
+      basisLabel: null,
+      qualifyingSessions30d: 0,
+      statusMessage:
+        `Catat minimal 1 sesi lari dengan fase lari aktif ≥ 1,5 km dalam ${pred.windowDays} hari terakhir untuk menghitung proyeksi Sub-40.`,
+    };
+  }
+
+  const estimatedSec = pred.estimatedSec;
+  const estimatedFormatted = pred.estimatedFormatted;
+  const estimatedPaceFormatted = pred.estimatedPaceFormatted.replace(' /km', '/km');
+  const gapSec = estimatedSec - TARGET_5K_SUB40_SEC;
+  const achieved = gapSec <= 0;
+
+  // Skala progress bar dari baseline 60:00 (3600s) menuju 40:00 (2400s)
+  const BASELINE_5K_SEC = 3600;
+  const progressPct = achieved
+    ? 100
+    : Math.max(
+        6,
+        Math.min(
+          99,
+          Math.round(((BASELINE_5K_SEC - estimatedSec) / (BASELINE_5K_SEC - TARGET_5K_SUB40_SEC)) * 100),
+        ),
+      );
+
+  const statusMessage = achieved
+    ? gapSec === 0
+      ? `Estimasi saat ini ${estimatedFormatted} — tepat menyentuh target Sub-40:00!`
+      : `Target Sub-40 tercapai! Estimasi saat ini ${estimatedFormatted} (lebih cepat ${fmtRaceClock(Math.abs(gapSec))} dari 40:00).`
+    : `Estimasi saat ini ${estimatedFormatted} — kurang ${fmtRaceClock(gapSec)} lagi menuju Sub-40`;
+
+  return {
+    hasData: true,
+    estimatedSec,
+    estimatedFormatted,
+    estimatedPaceSecPerKm: pred.estimatedPaceSecPerKm,
+    estimatedPaceFormatted,
+    targetSec: TARGET_5K_SUB40_SEC,
+    targetFormatted: '40:00',
+    targetPaceFormatted: '08:00/km',
+    gapSec,
+    achieved,
+    progressPct,
+    successProbabilityPct: pred.successProbabilityPct,
+    vdotScore: pred.vdotScore,
+    basisLabel: pred.basisTitle,
+    qualifyingSessions30d: pred.validSessionCount,
+    statusMessage,
+  };
+}

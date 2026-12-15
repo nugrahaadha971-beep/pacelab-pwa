@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Sparkles,
   Upload,
+  Watch,
   Wind,
   X,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ import ImportConfirmationModal, {
 } from './ImportConfirmationModal';
 import type { NextSession } from './nextSession';
 import { KIND_LABEL } from './sessionMeta';
+import { StructuredWorkoutPreview } from './IntervalStepEditor';
 import { Field, PrimaryButton, SegmentedTabs, SelectField } from './ui';
 import { useDialog } from './useDialog';
 
@@ -147,7 +149,7 @@ export default function ScheduleSessionModal({
     setErrorMsg(null);
     setSuccessMsg(null);
     setPendingImport(null);
-  }, [open, session.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, session.id, session.durationMin, session.distanceKm, session.kind, session.hr?.[0], session.hr?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!successMsg) return;
@@ -476,6 +478,20 @@ export default function ScheduleSessionModal({
                 {session.note && (
                   <p className="mt-2 text-xs leading-relaxed text-zinc-300">{session.note}</p>
                 )}
+              </section>
+            )}
+
+            {session.structuredSteps && session.structuredSteps.length > 0 && (
+              <section className="rounded-2xl border border-white/10 bg-[#18181D] p-3.5">
+                <div className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
+                  <Watch size={13} className="text-sky-400" aria-hidden />
+                  <span>Parameter Blok Garmin</span>
+                </div>
+                <StructuredWorkoutPreview
+                  blocks={session.structuredSteps}
+                  maxHr={maxHr ?? 195}
+                  restingHr={zoneRestingHr(profile)}
+                />
               </section>
             )}
 

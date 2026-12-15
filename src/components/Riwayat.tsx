@@ -1,11 +1,12 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, Search, Share2, SlidersHorizontal, X } from 'lucide-react';
 import { db } from '../db/database';
 import { editWorkout } from '../db/workoutEdit';
+import { calcZoneWeightedTrimpV2 } from '../analytics/engineV2';
 import type { UserProfile, Workout, WorkoutType } from '../analytics/types';
 import { currentVdot, defaultWeeklyKmFor, predictAll, RACE_KM, velocityFor, ZONE_FRACTION } from '../analytics/predictor';
 import { analyzeWorkoutSession } from '../analytics/sessionAnalysis';
-import { DAY_MS } from '../analytics/workload';
+import { DAY_MS, tanakaMaxHr } from '../analytics/workload';
 import { parseDuration } from '../parsers/manual';
 import { applyAcceptedSuggestions, buildAdaptiveSuggestions, evaluateAdaptation, gatherAdaptiveInput } from '../plans/adaptiveEngine';
 import { customProgramToPlanSessions, getActiveCustomProgramId, loadCustomProgramsLocal } from '../plans/customProgramStore';
@@ -20,9 +21,18 @@ import { loadShoes } from '../plans/shoeStore';
 import { fmtDate, fmtHms, todayStr } from './format';
 import { filterWorkouts, type DistFilter, type SourceFilter, type TypeFilter } from './historyFilter';
 import { SessionDetailView } from './SessionAnalysisTab';
+import ShareRunModal from './ShareRunModal';
+import {
+  buildWorkoutSplitAnalysis,
+  fmtCompactDuration,
+  fmtShortWeekdayDate,
+  formatWorkoutDisplayTitle,
+  type SplitBlockZone,
+} from './statistikHelpers';
 import { Button, Field, ScreenHeader, SelectField } from './ui';
 import ConfirmDialog from './ConfirmDialog';
 import Sheet from './Sheet';
+import { useDialog } from './useDialog';
 
 const DISTS: DistFilter[] = ['all', '5K', '10K', '21.1K', '42.2K'];
 const SOURCES: SourceFilter[] = ['all', 'fit', 'gpx', 'manual'];
@@ -37,22 +47,16 @@ const TYPE_LABEL: Record<WorkoutType, string> = {
 };
 const TYPE_IDS = Object.keys(TYPE_LABEL) as WorkoutType[];
 
-const TYPE_BORDER: Record<WorkoutType, string> = {
-  easy: 'border-l-[#BEF264]',
-  tempo: 'border-l-amber-400',
-  interval: 'border-l-rose-500',
-  long_run: 'border-l-sky-400',
-  race: 'border-l-rose-500',
-  walk: 'border-l-teal-400',
+const SPARK_COLOR: Record<SplitBlockZone, string> = {
+  steady: 'bg-[#38BDF8]',
+  target: 'bg-[#BEF264]',
+  push: 'bg-[#F59E0B]',
 };
 
-const TYPE_BADGE: Record<WorkoutType, string> = {
-  easy: 'border-[#BEF264]/30 bg-[#BEF264]/15 text-[#BEF264]',
-  tempo: 'border-amber-400/35 bg-amber-400/15 text-amber-300',
-  interval: 'border-rose-500/35 bg-rose-500/15 text-rose-400',
-  long_run: 'border-sky-400/30 bg-sky-400/15 text-sky-300',
-  race: 'border-rose-500/40 bg-rose-500/20 text-rose-400',
-  walk: 'border-teal-400/35 bg-teal-400/15 text-teal-300',
+const BLOCK_GRADIENT: Record<SplitBlockZone, string> = {
+  steady: 'from-[#0284C7] to-[#38BDF8]',
+  target: 'from-[#84CC16] to-[#BEF264]',
+  push: 'from-[#EA580C] to-[#F59E0B]',
 };
 
 interface Filters { dist: DistFilter; source: SourceFilter; type: TypeFilter }
@@ -170,6 +174,7 @@ export default function Riwayat({
   const [activityMode, setActivityMode] = useState<'all' | 'run' | 'walk'>('all');
   const [panel, setPanel] = useState(false);
   const [sel, setSel] = useState<Workout | null>(null);
+  const [shareTarget, setShareTarget] = useState<Workout | null>(null);
   const [ask, setAsk] = useState<Workout | null>(null);
 
   const sorted = useMemo(() => [...workouts].sort((a, b) => b.date - a.date), [workouts]);
@@ -202,43 +207,61 @@ export default function Riwayat({
   };
 
   return (
-    <div className="space-y-4">
-      {!embedded && <ScreenHeader title="Riwayat" subtitle="Ketuk sesi untuk melihat detail analisis" />}
+    <div className="space-y-3.5">
+      {!embedded && <ScreenHeader title="Riwayat" subtitle="Ketuk sesi untuk melihat blok split atau bagikan kartu PNG" />}
 
+      {/* Header Sub-section + Quick Count */}
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <h2 className="font-display text-sm font-extrabold text-white">Riwayat Lari &amp; Split Per KM</h2>
+          <p className="text-[11px] text-zinc-400">Ketuk sesi untuk grafik blok split atau bagikan poster PNG</p>
+        </div>
+        {sorted.length > 0 && (
+          <span
+            aria-live="polite"
+            className="shrink-0 rounded-full border border-[#BEF264]/30 bg-[#BEF264]/15 px-2.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums text-[#BEF264]"
+          >
+            {list.length} Sesi
+          </span>
+        )}
+      </div>
+
+      {/* Search & Filter Drawer Trigger */}
       <div className="flex gap-2">
         <label className="relative block flex-1">
           <span className="sr-only">Cari sesi</span>
-          <Search size={18} aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <Search size={17} aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             type="search"
             placeholder="Cari sesi atau catatan"
-            className="block min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#121215] py-2 pl-10 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#BEF264] focus:outline-none focus:ring-2 focus:ring-[#BEF264]/35"
+            className="block min-h-[44px] w-full rounded-2xl border border-[#23232A] bg-[#131317] py-2 pl-10 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#BEF264] focus:outline-none focus:ring-2 focus:ring-[#BEF264]/35"
           />
         </label>
         <button
           type="button"
           onClick={() => setPanel(true)}
           aria-haspopup="dialog"
-          className="flex min-h-[44px] items-center gap-2 rounded-2xl border border-white/10 bg-[#121215] px-3.5 text-sm font-bold text-zinc-100 transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          className="flex min-h-[44px] items-center gap-2 rounded-2xl border border-[#23232A] bg-[#131317] px-3.5 text-xs font-extrabold text-zinc-100 transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
         >
-          <SlidersHorizontal size={16} aria-hidden />
+          <SlidersHorizontal size={15} aria-hidden />
           <span>Filter</span>
           {active.length > 0 && (
-            <span className="rounded-full bg-[#BEF264] px-1.5 text-xs font-extrabold text-[#09090B]">
+            <span className="rounded-full bg-[#BEF264] px-1.5 text-[11px] font-extrabold text-[#09090B]">
               {active.length}
             </span>
           )}
         </button>
       </div>
 
-      <div role="group" aria-label="Filter cepat jenis aktivitas" className="flex flex-wrap gap-2">
+      {/* Filter Pills: Semua | Lari | Jalan */}
+      <div role="group" aria-label="Filter jenis aktivitas" className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#23232A] bg-[#131317] p-1">
         {(
           [
             { id: 'all', label: 'Semua' },
-            { id: 'run', label: 'Lari saja' },
-            { id: 'walk', label: 'Jalan Kaki' },
+            { id: 'run', label: 'Lari' },
+            { id: 'walk', label: 'Jalan' },
           ] as const
         ).map((mode) => {
           const on = activityMode === mode.id;
@@ -252,10 +275,10 @@ export default function Riwayat({
                 if (mode.id === 'run' && f.type === 'walk') setF({ ...f, type: 'all' });
                 if (mode.id === 'walk' && f.type !== 'all' && f.type !== 'walk') setF({ ...f, type: 'all' });
               }}
-              className={`min-h-[40px] rounded-xl border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`min-h-[38px] rounded-lg px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                 on
-                  ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
-                  : 'border-white/10 bg-[#121215] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                  ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
+                  : 'font-bold text-zinc-400 hover:text-zinc-100'
               }`}
             >
               {mode.label}
@@ -272,16 +295,16 @@ export default function Riwayat({
               type="button"
               onClick={() => setF({ ...f, [a.key]: 'all' })}
               aria-label={`Hapus filter ${a.label}`}
-              className="flex min-h-[44px] items-center gap-1 rounded-full border border-[#BEF264]/40 bg-[#BEF264]/10 pl-3.5 pr-2.5 text-xs font-bold text-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="flex min-h-[38px] items-center gap-1 rounded-full border border-[#BEF264]/40 bg-[#BEF264]/10 pl-3 pr-2.5 text-xs font-bold text-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
             >
               {a.label}
-              <X size={14} aria-hidden />
+              <X size={13} aria-hidden />
             </button>
           ))}
           <button
             type="button"
             onClick={() => setF(NO_FILTER)}
-            className="min-h-[44px] px-2 text-xs font-semibold text-zinc-400 underline hover:text-zinc-200"
+            className="min-h-[38px] px-2 text-xs font-semibold text-zinc-400 underline hover:text-zinc-200"
           >
             Hapus semua
           </button>
@@ -289,17 +312,13 @@ export default function Riwayat({
       )}
 
       {sorted.length === 0 && (
-        <p className="sport-card p-5 text-sm text-zinc-300">
+        <div className="rounded-[20px] border border-[#23232A] bg-[#131317] p-5 text-sm text-zinc-300">
           Belum ada sesi tercatat. Catat lari atau unggah file <strong className="text-[#BEF264]">.FIT</strong> dari tab <strong className="text-white">Hari Ini</strong>.
-        </p>
+        </div>
       )}
-      {sorted.length > 0 && (
-        <p className="text-xs font-mono tabular-nums text-zinc-400" aria-live="polite">
-          {list.length} dari {sorted.length} sesi
-        </p>
-      )}
+
       {sorted.length > 0 && list.length === 0 && (
-        <div className="sport-card space-y-3 p-4 text-sm text-zinc-300">
+        <div className="space-y-3 rounded-[20px] border border-[#23232A] bg-[#131317] p-4 text-sm text-zinc-300">
           <p>Tidak ada sesi yang cocok dengan filter ini.</p>
           <Button variant="secondary" onClick={() => { setQ(''); setF(NO_FILTER); setActivityMode('all'); }}>
             Reset filter
@@ -307,55 +326,93 @@ export default function Riwayat({
         </div>
       )}
 
-      <div className="space-y-2.5">
-        {list.map((w, i) => (
-          <button
-            key={w.id ?? i}
-            type="button"
-            onClick={() => setSel(w)}
-            className={`sport-card block w-full border-l-[3px] p-4 text-left transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${TYPE_BORDER[w.workoutType]}`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-display text-sm font-bold text-white">{fmtDate(w.date)}</span>
-              <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${TYPE_BADGE[w.workoutType]}`}>
-                {TYPE_LABEL[w.workoutType]}
-              </span>
-            </div>
+      {/* Daftar Kartu Aktivitas + Mini Split Spark-Bars + Quick Bagikan */}
+      <div className="space-y-3">
+        {list.map((w, i) => {
+          const splitInfo = buildWorkoutSplitAnalysis(w);
+          const title = formatWorkoutDisplayTitle(w);
+          const previewBlocks = splitInfo.blocks.slice(0, 6);
 
-            <dl className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-              <div>
-                <dt className="text-[11px] font-medium text-zinc-400">Jarak</dt>
-                <dd className="mt-0.5 font-mono text-base font-extrabold tabular-nums text-sky-400 sm:text-lg">
-                  {w.distanceKm.toFixed(2)} <span className="font-sans text-xs font-semibold text-zinc-400">km</span>
-                </dd>
+          return (
+            <div
+              key={w.id ?? i}
+              role="button"
+              tabIndex={0}
+              onClick={() => setSel(w)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setSel(w);
+                }
+              }}
+              className="cursor-pointer space-y-3 rounded-[20px] border border-[#23232A] bg-[#131317] p-3.5 transition hover:border-[#BEF264]/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+                    <span className="font-semibold">{fmtShortWeekdayDate(w.date)}</span>
+                    <span aria-hidden>•</span>
+                    <span className="font-bold text-[#38BDF8]">{splitInfo.strategyLabel}</span>
+                  </div>
+                  <h3 className="mt-0.5 truncate font-display text-sm font-extrabold text-white">
+                    {title}
+                  </h3>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setShareTarget(w);
+                  }}
+                  aria-label={`Bagikan ${title}`}
+                  className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-2.5 py-1.5 text-[11px] font-extrabold text-[#BEF264] transition hover:bg-[#BEF264]/20 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                >
+                  <Share2 size={13} aria-hidden />
+                  <span>Bagikan</span>
+                </button>
               </div>
-              <div>
-                <dt className="text-[11px] font-medium text-zinc-400">Pace Rata-rata</dt>
-                <dd className="mt-0.5 font-mono text-base font-extrabold tabular-nums text-[#BEF264] sm:text-lg">
-                  {fmtPace(w.avgPaceSecPerKm)} <span className="font-sans text-xs font-semibold text-zinc-400">/km</span>
-                </dd>
+
+              {/* Main 4-Stat Row */}
+              <div className="grid grid-cols-4 gap-2 border-t border-[#23232A] pt-2.5 font-mono text-xs tabular-nums">
+                <div>
+                  <p className="font-sans text-[10px] text-zinc-500">Jarak</p>
+                  <p className="font-extrabold text-white">{w.distanceKm.toFixed(2)} km</p>
+                </div>
+                <div>
+                  <p className="font-sans text-[10px] text-zinc-500">Waktu</p>
+                  <p className="font-extrabold text-white">{fmtCompactDuration(w.durationSec)}</p>
+                </div>
+                <div>
+                  <p className="font-sans text-[10px] text-zinc-500">Pace</p>
+                  <p className="font-extrabold text-[#BEF264]">{fmtPace(w.avgPaceSecPerKm)} /km</p>
+                </div>
+                <div>
+                  <p className="font-sans text-[10px] text-zinc-500">Avg HR</p>
+                  <p className="font-extrabold text-[#F43F5E]">
+                    {w.avgHr != null && w.avgHr > 0 ? `${Math.round(w.avgHr)} bpm` : '–'}
+                  </p>
+                </div>
               </div>
-              <div>
-                <dt className="text-[11px] font-medium text-zinc-400">Durasi</dt>
-                <dd className="mt-0.5 font-mono text-base font-extrabold tabular-nums text-white sm:text-lg">
-                  {fmtHms(w.durationSec)}
-                </dd>
+
+              {/* Mini Preview Spark-Bars of Splits + CTA */}
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#23232A]/80 bg-[#0D0D10] px-3 py-2">
+                <div className="max-w-[175px] flex-1 space-y-1">
+                  {previewBlocks.map((b) => (
+                    <div
+                      key={b.kmNum}
+                      className={`h-1.5 rounded-full ${SPARK_COLOR[b.zone]}`}
+                      style={{ width: `${b.widthPct}%` }}
+                    />
+                  ))}
+                </div>
+                <span className="shrink-0 text-[11px] font-extrabold text-[#BEF264]">
+                  Detail Split ›
+                </span>
               </div>
-              <div>
-                <dt className="text-[11px] font-medium text-zinc-400">Rata-rata HR</dt>
-                <dd className="mt-0.5 font-mono text-base font-extrabold tabular-nums text-zinc-200 sm:text-lg">
-                  {w.avgHr != null ? (
-                    <>
-                      {Math.round(w.avgHr)} <span className="font-sans text-xs font-semibold text-zinc-400">bpm</span>
-                    </>
-                  ) : (
-                    '–'
-                  )}
-                </dd>
-              </div>
-            </dl>
-          </button>
-        ))}
+            </div>
+          );
+        })}
       </div>
 
       {panel && (
@@ -367,12 +424,19 @@ export default function Riwayat({
           onClose={() => setPanel(false)}
         />
       )}
+
       {sel && (
-        <Detail
+        <DetailModal
           key={sel.id ?? sel.date}
           w={sel}
+          allWorkouts={workouts}
           analysisCtx={analysisCtx}
           onClose={() => setSel(null)}
+          onOpenShare={() => {
+            const target = sel;
+            setSel(null);
+            setShareTarget(target);
+          }}
           onDelete={() => setAsk(sel)}
           onSaved={(updated) => {
             setSel(updated);
@@ -380,6 +444,16 @@ export default function Riwayat({
           }}
         />
       )}
+
+      {shareTarget && (
+        <ShareRunModal
+          workout={shareTarget}
+          profile={profile}
+          allWorkouts={workouts}
+          onClose={() => setShareTarget(null)}
+        />
+      )}
+
       {ask && (
         <ConfirmDialog
           id="hapus-sesi"
@@ -440,19 +514,24 @@ function maskDuration(raw: string): string {
   return `${p.slice(0, 2)}:${p.slice(2, 4)}:${p.slice(4)}`;
 }
 
-function Detail({
+function DetailModal({
   w,
+  allWorkouts,
   analysisCtx,
   onClose,
+  onOpenShare,
   onDelete,
   onSaved,
 }: {
   w: Workout;
+  allWorkouts: ReadonlyArray<Workout>;
   analysisCtx: ReturnType<typeof buildAnalysisContext>;
   onClose: () => void;
+  onOpenShare: () => void;
   onDelete: () => void;
   onSaved: (updated: Workout) => void;
 }) {
+  const dialogRef = useDialog<HTMLDivElement>(onClose, true);
   const isManual = w.source === 'manual';
   const origDateStr = isoFromLocal(w.date);
   const [dateStr, setDateStr] = useState(origDateStr);
@@ -473,10 +552,21 @@ function Detail({
     shoes.find((s) => !s.retired && s.isDefault)?.name ??
     shoes.find((s) => !s.retired)?.name ??
     null;
+
   const analysis = useMemo(
     () => analyzeWorkoutSession({ ...w, workoutType: type }, analysisCtx),
     [w, type, analysisCtx],
   );
+  const splitAnalysis = useMemo(() => buildWorkoutSplitAnalysis({ ...w, workoutType: type }), [w, type]);
+  const trimpVal = useMemo(() => {
+    const maxHr = resolveMaxHr(analysisCtx.profile, [...allWorkouts]) ?? (analysisCtx.profile.age > 0 ? tanakaMaxHr(analysisCtx.profile.age) : 190);
+    const restingHr = zoneRestingHr(analysisCtx.profile) ?? 60;
+    const val = w.trimp ?? calcZoneWeightedTrimpV2(w, { restingHr, maxHr });
+    return Math.round(val);
+  }, [w, analysisCtx.profile, allWorkouts]);
+
+  const title = formatWorkoutDisplayTitle({ ...w, workoutType: type, note });
+  const cadenceVal = w.runAvgCadence ?? w.avgCadence;
 
   const save = async () => {
     setErrMsg(null);
@@ -530,140 +620,307 @@ function Detail({
   };
 
   return (
-    <Sheet title={`${fmtDate(w.date)} · ${TYPE_LABEL[type]}`} titleId="detail-judul" onClose={onClose} wide>
-      <div className="space-y-4">
-        <div className="grid grid-cols-3 gap-2.5 text-center">
-          <div className="sport-subcard p-3">
-            <div className="text-[11px] font-medium text-zinc-400">Jarak</div>
-            <div className="mt-0.5 font-mono text-lg font-extrabold tabular-nums text-sky-400">
-              {w.distanceKm.toFixed(2)} km
+    <div
+      className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 sm:items-center sm:justify-center sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="detail-aktivitas-judul"
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border-t border-[#23232A] bg-[#131317] shadow-2xl sm:rounded-[28px] sm:border"
+      >
+        {/* Sticky Modal Header */}
+        <div className="shrink-0 border-b border-[#23232A] px-5 pb-3 pt-3">
+          <div aria-hidden className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-zinc-700 sm:hidden" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <span className="text-[11px] font-bold text-[#38BDF8]">
+                {fmtDate(w.date)} • {TYPE_LABEL[type]} ({w.source.toUpperCase()})
+              </span>
+              <h3 id="detail-aktivitas-judul" className="mt-0.5 font-display text-base font-extrabold leading-snug text-white">
+                {title}
+              </h3>
             </div>
-          </div>
-          <div className="sport-subcard p-3">
-            <div className="text-[11px] font-medium text-zinc-400">Pace</div>
-            <div className="mt-0.5 font-mono text-lg font-extrabold tabular-nums text-[#BEF264]">
-              {fmtPace(w.avgPaceSecPerKm)} /km
-            </div>
-          </div>
-          <div className="sport-subcard p-3">
-            <div className="text-[11px] font-medium text-zinc-400">Durasi</div>
-            <div className="mt-0.5 font-mono text-lg font-extrabold tabular-nums text-white">
-              {fmtHms(w.durationSec)}
-            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup detail sesi"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#23232A] bg-[#1A1A20] text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            >
+              <X size={16} aria-hidden />
+            </button>
           </div>
         </div>
 
-        <SessionDetailView item={analysis} shoeName={resolvedShoeName} />
+        {/* Scrollable Modal Body */}
+        <div
+          className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-10 pt-4"
+          style={{ paddingBottom: 'calc(2.5rem + env(safe-area-inset-bottom))' }}
+        >
+          {/* 6-Metric Summary Grid */}
+          <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
+            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+              <p className="font-sans text-[10px] text-zinc-400">Jarak</p>
+              <p className="mt-0.5 text-sm font-extrabold text-white">{w.distanceKm.toFixed(2)} km</p>
+            </div>
+            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+              <p className="font-sans text-[10px] text-zinc-400">Waktu</p>
+              <p className="mt-0.5 text-sm font-extrabold text-white">{fmtCompactDuration(w.durationSec)}</p>
+            </div>
+            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+              <p className="font-sans text-[10px] text-zinc-400">Avg Pace</p>
+              <p className="mt-0.5 text-sm font-extrabold text-[#BEF264]">{fmtPace(w.avgPaceSecPerKm)} /km</p>
+            </div>
+            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+              <p className="font-sans text-[10px] text-zinc-400">Avg HR</p>
+              <p className="mt-0.5 text-sm font-extrabold text-[#F43F5E]">
+                {w.avgHr != null && w.avgHr > 0 ? `${Math.round(w.avgHr)} bpm` : '–'}
+              </p>
+            </div>
+            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+              <p className="font-sans text-[10px] text-zinc-400">Cadence</p>
+              <p className="mt-0.5 text-sm font-extrabold text-[#38BDF8]">
+                {cadenceVal != null && cadenceVal > 0 ? `${Math.round(cadenceVal)} spm` : '–'}
+              </p>
+            </div>
+            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+              <p className="font-sans text-[10px] text-zinc-400">TRIMP</p>
+              <p className="mt-0.5 text-sm font-extrabold text-[#F59E0B]">{trimpVal} pts</p>
+            </div>
+          </div>
 
-        <details className="group rounded-2xl border border-white/[0.08] bg-[#18181D]/70">
-          <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">
-            <span>Edit sesi & catatan</span>
-            <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
-          </summary>
-          <div className="space-y-3 border-t border-white/[0.06] p-3.5">
-            <Field
-              label="Tanggal"
-              type="date"
-              value={dateStr}
-              max={todayStr()}
-              onChange={(e) => { setDateStr(e.target.value); setSaved(false); setErrMsg(null); }}
-            />
-
-            <div className="grid grid-cols-2 gap-3">
-              <Field
-                label="Jarak"
-                term="km"
-                inputMode="decimal"
-                disabled={!isManual}
-                value={distanceText}
-                onChange={(e) => { setDistanceText(e.target.value); setSaved(false); setErrMsg(null); }}
-                hint={!isManual ? 'Terkunci pada sesi impor' : undefined}
-              />
-              <Field
-                label="Durasi"
-                term="HH:MM:SS"
-                inputMode="numeric"
-                disabled={!isManual}
-                value={durationText}
-                onChange={(e) => { setDurationText(maskDuration(e.target.value)); setSaved(false); setErrMsg(null); }}
-                hint={!isManual ? 'Terkunci pada sesi impor' : undefined}
-              />
+          {/* GRAFIK BLOK HORIZONTAL SPLIT PACE PER KM */}
+          <div className="space-y-3 rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h4 className="font-display text-xs font-extrabold text-white">
+                  Grafik Blok Split Pace /km
+                </h4>
+                <p className="text-[10px] text-zinc-400">
+                  {splitAnalysis.isEstimated
+                    ? 'Estimasi ritme per km (input manual tanpa lap)'
+                    : 'Blok lebih panjang = pace lebih cepat'}
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full border border-[#BEF264]/30 bg-[#BEF264]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#BEF264]">
+                {splitAnalysis.strategyLabel}
+              </span>
             </div>
 
-            <div>
-              <div className="text-sm font-semibold text-zinc-200">
-                Tingkat usaha <span className="font-normal text-zinc-400">(RPE 1–10)</span>
+            <div className="flex flex-wrap items-center gap-3 text-[10px] text-zinc-400">
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-sm bg-[#38BDF8]" />
+                Stabil / Z2
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-sm bg-[#BEF264]" />
+                Cepat / Target
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="h-2 w-2 rounded-sm bg-[#F59E0B]" />
+                Push / Finis
+              </span>
+            </div>
+
+            {/* Horizontal Block Chart Container dengan Garis Referensi Vertikal Avg Pace */}
+            <div className="relative pb-1 pt-5">
+              <div
+                className="pointer-events-none absolute bottom-0 top-0 z-10 border-l border-dashed border-white/45"
+                style={{
+                  left: `calc(48px + (100% - 120px) * ${(splitAnalysis.avgBarWidthPct / 100).toFixed(3)})`,
+                }}
+              >
+                <span className="inline-block -translate-x-1/2 whitespace-nowrap rounded border border-white/20 bg-[#09090B] px-1.5 py-0.5 font-mono text-[9px] font-bold text-zinc-200">
+                  Avg {fmtPace(splitAnalysis.avgPaceSec)}
+                </span>
               </div>
-              <div role="radiogroup" aria-label="Tingkat berat sesi, 1 sampai 10" className="mt-1.5 grid grid-cols-5 gap-1.5">
-                {RPE_VALUES.map((n) => {
-                  const on = rpe === n;
+
+              <div className="space-y-2.5 pt-2">
+                {splitAnalysis.blocks.map((s) => {
+                  const deltaText =
+                    s.deltaSec === 0
+                      ? '0 dtk'
+                      : s.deltaSec < 0
+                        ? `${s.deltaSec} dtk`
+                        : `+${s.deltaSec} dtk`;
+                  const deltaColor = s.deltaSec <= 0 ? 'text-[#BEF264]' : 'text-zinc-400';
+
                   return (
-                    <button
-                      key={n}
-                      type="button"
-                      role="radio"
-                      aria-checked={on}
-                      onClick={() => { setRpe(on && w.avgHr != null ? null : n); setSaved(false); setErrMsg(null); }}
-                      className={`min-h-[44px] rounded-xl border font-mono text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                        on ? 'border-transparent bg-[#BEF264] text-[#09090B]' : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/20'
-                      }`}
-                    >
-                      {n}
-                    </button>
+                    <div key={s.kmNum} className="flex items-center gap-2">
+                      <span className="w-10 shrink-0 font-mono text-[11px] font-extrabold text-zinc-300">
+                        {s.kmLabel}
+                      </span>
+                      <div className="relative flex h-8 flex-1 items-center rounded-xl border border-[#23232A] bg-[#131317] p-1">
+                        <div
+                          className={`flex h-full items-center justify-between rounded-lg bg-gradient-to-r px-2.5 ${BLOCK_GRADIENT[s.zone]}`}
+                          style={{ width: `${s.widthPct}%` }}
+                        >
+                          <span className="whitespace-nowrap font-mono text-[11px] font-extrabold text-[#09090B]">
+                            {s.paceStr} /km
+                          </span>
+                          {s.isFastest && (
+                            <span className="ml-1 whitespace-nowrap rounded bg-[#09090B]/85 px-1.5 py-0.5 text-[9px] font-extrabold text-[#BEF264]">
+                              ⚡ Tercepat
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="w-16 shrink-0 text-right font-mono leading-tight tabular-nums">
+                        <p className={`text-[10px] font-extrabold ${deltaColor}`}>{deltaText}</p>
+                        <p className="text-[9px] text-zinc-400">
+                          {s.hr != null ? `${s.hr} bpm` : '–'}
+                        </p>
+                      </div>
+                    </div>
                   );
                 })}
               </div>
             </div>
-
-            <SelectField
-              label="Jenis sesi"
-              value={type}
-              onChange={(e) => { setType(e.target.value as WorkoutType); setSaved(false); setErrMsg(null); }}
-            >
-              {TYPE_IDS.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
-            </SelectField>
-
-            {selectableShoes.length > 0 && (
-              <SelectField
-                label="Sepatu"
-                value={shoeId}
-                onChange={(e) => { setShoeId(e.target.value); setSaved(false); setErrMsg(null); }}
-              >
-                <option value="">Otomatis (Sepatu Utama)</option>
-                {selectableShoes.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}{s.isDefault ? ' (Utama)' : s.retired ? ' (Pensiun)' : ''}
-                  </option>
-                ))}
-              </SelectField>
-            )}
-
-            <label className="block text-sm font-semibold text-zinc-200">
-              Catatan
-              <textarea
-                value={note}
-                onChange={(e) => { setNote(e.target.value); setSaved(false); setErrMsg(null); }}
-                rows={2}
-                className={textareaCls}
-              />
-            </label>
-
-            {errMsg && (
-              <p role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
-                {errMsg}
-              </p>
-            )}
-            {saved && (
-              <p role="status" className="rounded-2xl border border-[#BEF264]/25 bg-[#BEF264]/10 px-3 py-2 text-xs font-semibold text-[#BEF264]">
-                ✓ Perubahan tersimpan.
-              </p>
-            )}
-            <Button onClick={() => void save()}>Simpan perubahan</Button>
           </div>
-        </details>
 
-        <Button variant="danger" onClick={onDelete}>Hapus sesi</Button>
+          {/* Evaluasi Singkat Mesin LAJU */}
+          <div className="space-y-1 rounded-2xl border border-[#23232A] bg-[#0D0D10] p-3">
+            <p className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+              Catatan Evaluasi Mesin LAJU
+            </p>
+            <p className="text-xs leading-relaxed text-zinc-200">{analysis.summary}</p>
+          </div>
+
+          {/* Primary CTA: Bagikan Hasil Lari */}
+          <button
+            type="button"
+            onClick={onOpenShare}
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#BEF264] px-4 py-3 text-sm font-extrabold text-[#09090B] shadow-lg shadow-[#BEF264]/20 transition hover:bg-[#d2f88c] active:scale-[0.98]"
+          >
+            <Share2 size={16} aria-hidden />
+            <span>Bagikan Hasil Lari</span>
+          </button>
+
+          {/* Analisis Lengkap (Grafik Pace vs HR, Zona HR, & Tabel Lap) */}
+          <details className="group rounded-2xl border border-[#23232A] bg-[#18181D]">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">
+              <span>Analisis lengkap &amp; metrik lanjutan</span>
+              <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="border-t border-white/[0.06] p-3.5">
+              <SessionDetailView item={analysis} shoeName={resolvedShoeName} />
+            </div>
+          </details>
+
+          {/* Edit & Hapus Sesi */}
+          <details className="group rounded-2xl border border-[#23232A] bg-[#18181D]">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">
+              <span>Edit sesi &amp; catatan</span>
+              <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
+            </summary>
+            <div className="space-y-3 border-t border-white/[0.06] p-3.5">
+              <Field
+                label="Tanggal"
+                type="date"
+                value={dateStr}
+                max={todayStr()}
+                onChange={(e) => { setDateStr(e.target.value); setSaved(false); setErrMsg(null); }}
+              />
+
+              <div className="grid grid-cols-2 gap-3">
+                <Field
+                  label="Jarak"
+                  term="km"
+                  inputMode="decimal"
+                  disabled={!isManual}
+                  value={distanceText}
+                  onChange={(e) => { setDistanceText(e.target.value); setSaved(false); setErrMsg(null); }}
+                  hint={!isManual ? 'Terkunci pada sesi impor' : undefined}
+                />
+                <Field
+                  label="Durasi"
+                  term="HH:MM:SS"
+                  inputMode="numeric"
+                  disabled={!isManual}
+                  value={durationText}
+                  onChange={(e) => { setDurationText(maskDuration(e.target.value)); setSaved(false); setErrMsg(null); }}
+                  hint={!isManual ? 'Terkunci pada sesi impor' : undefined}
+                />
+              </div>
+
+              <div>
+                <div className="text-sm font-semibold text-zinc-200">
+                  Tingkat usaha <span className="font-normal text-zinc-400">(RPE 1–10)</span>
+                </div>
+                <div role="radiogroup" aria-label="Tingkat berat sesi, 1 sampai 10" className="mt-1.5 grid grid-cols-5 gap-1.5">
+                  {RPE_VALUES.map((n) => {
+                    const on = rpe === n;
+                    return (
+                      <button
+                        key={n}
+                        type="button"
+                        role="radio"
+                        aria-checked={on}
+                        onClick={() => { setRpe(on && w.avgHr != null ? null : n); setSaved(false); setErrMsg(null); }}
+                        className={`min-h-[44px] rounded-xl border font-mono text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                          on ? 'border-transparent bg-[#BEF264] text-[#09090B]' : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/20'
+                        }`}
+                      >
+                        {n}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <SelectField
+                label="Jenis sesi"
+                value={type}
+                onChange={(e) => { setType(e.target.value as WorkoutType); setSaved(false); setErrMsg(null); }}
+              >
+                {TYPE_IDS.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+              </SelectField>
+
+              {selectableShoes.length > 0 && (
+                <SelectField
+                  label="Sepatu"
+                  value={shoeId}
+                  onChange={(e) => { setShoeId(e.target.value); setSaved(false); setErrMsg(null); }}
+                >
+                  <option value="">Otomatis (Sepatu Utama)</option>
+                  {selectableShoes.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}{s.isDefault ? ' (Utama)' : s.retired ? ' (Pensiun)' : ''}
+                    </option>
+                  ))}
+                </SelectField>
+              )}
+
+              <label className="block text-sm font-semibold text-zinc-200">
+                Catatan
+                <textarea
+                  value={note}
+                  onChange={(e) => { setNote(e.target.value); setSaved(false); setErrMsg(null); }}
+                  rows={2}
+                  className={textareaCls}
+                />
+              </label>
+
+              {errMsg && (
+                <p role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+                  {errMsg}
+                </p>
+              )}
+              {saved && (
+                <p role="status" className="rounded-2xl border border-[#BEF264]/25 bg-[#BEF264]/10 px-3 py-2 text-xs font-semibold text-[#BEF264]">
+                  ✓ Perubahan tersimpan.
+                </p>
+              )}
+              <Button onClick={() => void save()}>Simpan perubahan</Button>
+            </div>
+          </details>
+
+          <Button variant="danger" onClick={onDelete}>Hapus sesi</Button>
+        </div>
       </div>
-    </Sheet>
+    </div>
   );
 }

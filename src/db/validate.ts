@@ -1,4 +1,4 @@
-import type { Source, UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
+import type { LapStepType, Source, UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
 import {
   ACHIEVEMENT_DEFINITIONS,
   mergeAchievementRecords,
@@ -14,6 +14,7 @@ import { normalizeCustomProgram, type CustomProgram } from '../plans/customProgr
 
 const SOURCES: readonly string[] = ['fit', 'gpx', 'manual'];
 const TYPES: readonly string[] = ['easy', 'tempo', 'interval', 'long_run', 'race', 'walk'];
+const LAP_STEP_TYPES: readonly string[] = ['warmup', 'run', 'recover', 'cooldown', 'lap'];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const pos = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
@@ -48,12 +49,19 @@ export function normalizeWorkout(raw: unknown): Workout | null {
   if (Array.isArray(raw.intervalLaps)) {
     for (const il of raw.intervalLaps) {
       if (isObj(il) && pos(il.lap) && nonNegNum(il.durationSec) !== undefined && nonNegNum(il.distanceKm) !== undefined) {
+        const stepType =
+          typeof il.stepType === 'string' && LAP_STEP_TYPES.includes(il.stepType)
+            ? (il.stepType as LapStepType)
+            : undefined;
+        const maxHrVal = numOrNull(il.maxHr);
         intervalLaps.push({
           lap: Math.round(il.lap),
+          ...(stepType ? { stepType } : {}),
           durationSec: Math.round(il.durationSec as number),
           distanceKm: Math.round((il.distanceKm as number) * 1000) / 1000,
           paceSec: pos(il.paceSec) ? il.paceSec : null,
           avgHr: numOrNull(il.avgHr),
+          ...(maxHrVal != null && maxHrVal > 0 ? { maxHr: Math.round(maxHrVal) } : {}),
           ...(pos(il.avgCadence) ? { avgCadence: Math.round(il.avgCadence) } : {}),
           ...(pos(il.avgStepLengthM) ? { avgStepLengthM: Math.round(il.avgStepLengthM * 100) / 100 } : {}),
           ...(nonNegNum(il.calories) !== undefined ? { calories: Math.round(il.calories as number) } : {}),

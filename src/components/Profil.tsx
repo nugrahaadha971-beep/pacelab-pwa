@@ -2,7 +2,7 @@ import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { clearAll, db, exportBackup, importBackup, type ImportMode } from '../db/database';
 import { markBackupDone } from '../db/backupReminder';
-import { saveBackupFile, type SaveOutcome } from '../db/backupFile';
+import { assertBackupFileSize, saveBackupFile, type SaveOutcome } from '../db/backupFile';
 import { tanakaMaxHr } from '../analytics/workload';
 import type { AchievementStatus } from '../analytics/achievements';
 import type { HrMethod, RaceDistance, Sex, StandardRaceDistance, UserProfile, Workout } from '../analytics/types';
@@ -171,7 +171,16 @@ export default function Profil({
     const input = e.target;
     const file = input.files?.[0];
     input.value = '';
-    if (file) setPendingImport(file);
+    if (!file) return;
+    try {
+      assertBackupFileSize(file);
+      setPendingImport(file);
+    } catch (err) {
+      setBackupMsg({
+        text: err instanceof Error ? err.message : 'Berkas cadangan melebihi batas ukuran 20 MB.',
+        ok: false,
+      });
+    }
   };
 
   const doImport = async () => {
@@ -180,6 +189,7 @@ export default function Profil({
     setPendingImport(null);
     if (!file) return;
     try {
+      assertBackupFileSize(file);
       if (mode === 'replace') {
         // Cadangan pengaman wajib tersimpan dulu; bila dibatalkan/gagal, data lama tidak disentuh.
         const saved = await exportJson();

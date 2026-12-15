@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { calcWorkloadMetricsV2, predictStandardDistancesV2 } from '../analytics/engineV2';
+import { calcWorkloadMetricsV2 } from '../analytics/engineV2';
+import { predictAllStandardDistancesFrom5K } from '../analytics/racePrediction';
 import type { UserProfile, Workout } from '../analytics/types';
 import { GLOSSARY_TERMS } from '../data/glossary';
 import { fmtPace } from '../plans/pace';
@@ -80,11 +81,15 @@ export default function BeginnerAnalytics({
     () => computeBeginnerInsights(workouts, profile),
     [workouts, profile],
   );
-  const { workloadV2, predsV2 } = useMemo(() => {
+  const { workloadV2, base5K, predsUnified } = useMemo(() => {
     const wl = calcWorkloadMetricsV2(workouts, profile);
+    const unified = predictAllStandardDistancesFrom5K(workouts, {
+      targetSeconds: profile.targetTimeSec > 0 ? profile.targetTimeSec : undefined,
+    });
     return {
       workloadV2: wl,
-      predsV2: predictStandardDistancesV2(workouts, profile, wl),
+      base5K: unified.base5K,
+      predsUnified: unified.byDistance,
     };
   }, [workouts, profile]);
   const { hero, cards } = insights;
@@ -193,7 +198,7 @@ export default function BeginnerAnalytics({
           <h3 className="font-display text-base font-bold text-white">
             Beban EWMA, Efisiensi &amp; Prediksi Lomba
           </h3>
-          <span className="text-xs text-zinc-400">Kalibrasi lokal 56 hari</span>
+          <span className="text-xs text-zinc-400">Kalibrasi fase lari aktif 42 hari</span>
         </div>
 
         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -238,32 +243,32 @@ export default function BeginnerAnalytics({
           <div className="sport-subcard p-3.5">
             <div className="flex items-center justify-between gap-1">
               <span className="text-[11px] font-medium text-zinc-400">Prediksi 5K &amp; 10K</span>
-              {predsV2['5K'].validSessionCount > 0 && (
+              {base5K.hasData && (
                 <span className="text-[11px] font-semibold text-[#BEF264]">
-                  {predsV2['5K'].confidenceLabel}
+                  {base5K.confidenceLabel}
                 </span>
               )}
             </div>
-            {predsV2['5K'].realisticFormatted && predsV2['10K'].realisticFormatted ? (
+            {predsUnified['5K'].estimatedFormatted && predsUnified['10K'].estimatedFormatted ? (
               <div className="mt-1.5 space-y-1 tabular-nums">
                 <div className="flex items-baseline justify-between gap-2">
                   <span className="text-xs font-bold text-zinc-300">5K</span>
                   <span className="font-mono text-sm font-extrabold text-[#BEF264]">
-                    {predsV2['5K'].realisticFormatted}
+                    {predsUnified['5K'].estimatedFormatted}
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 text-[11px] text-zinc-400">
-                  <span>{predsV2['5K'].optimisticFormatted}–{predsV2['5K'].conservativeFormatted}</span>
+                  <span>{predsUnified['5K'].optimisticFormatted}–{predsUnified['5K'].conservativeFormatted}</span>
                   <span>
-                    {predsV2['5K'].realisticPaceSecPerKm != null
-                      ? `${fmtPace(predsV2['5K'].realisticPaceSecPerKm)}/km`
+                    {predsUnified['5K'].estimatedPaceSecPerKm != null
+                      ? `${fmtPace(predsUnified['5K'].estimatedPaceSecPerKm)}/km`
                       : ''}
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between gap-2 border-t border-white/[0.06] pt-1">
                   <span className="text-xs font-bold text-zinc-300">10K</span>
                   <span className="font-mono text-sm font-extrabold text-sky-400">
-                    {predsV2['10K'].realisticFormatted}
+                    {predsUnified['10K'].estimatedFormatted}
                   </span>
                 </div>
               </div>

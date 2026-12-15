@@ -38,9 +38,10 @@ import type { PlanMode } from './planSelector.ts';
 import { normalizeMafAdj } from './maf.ts';
 import type { MafAdjustment } from './maf.ts';
 import { resolveRecoveryZ1Z2HrRange } from '../analytics/engineV2.ts';
+import type { SleepCondition } from '../analytics/engineV2Types.ts';
+import { applySleepAdjustmentToScheduleState } from './sleepScheduleAdaptation.ts';
 
 export const SCHEDULE_KEY = 'laju_schedule_v1';
-export const SLEEP_SCORE_KEY = 'laju_sleep_score_v1';
 
 export function loadScheduleState(): ScheduleState {
   try {
@@ -90,13 +91,6 @@ export function setSleepScoreState(
 ): ScheduleState {
   const next = setSleepScore(current, dateIso, score);
   saveScheduleState(next);
-  try {
-    if (score == null || !Number.isFinite(score)) {
-      localStorage.removeItem(SLEEP_SCORE_KEY);
-    } else {
-      localStorage.setItem(SLEEP_SCORE_KEY, JSON.stringify({ date: dateIso, score: clampSleepScore(score) }));
-    }
-  } catch { /* penyimpanan tidak tersedia: abaikan */ }
   return next;
 }
 
@@ -255,6 +249,28 @@ export function downgradeTodaySessionToEasyState(
   );
   saveScheduleState(next);
   return next;
+}
+
+export function applySleepAdjustmentToTodayState(
+  current: ScheduleState,
+  todayIso: IsoDate,
+  sleepCondition: SleepCondition,
+  todaySession: PlanSession | null,
+  profile: UserProfile,
+  workouts: readonly Workout[],
+): { state: ScheduleState; changed: boolean; adjustedSession: PlanSession | null } {
+  const result = applySleepAdjustmentToScheduleState({
+    state: current,
+    todayIso,
+    sleepCondition,
+    todaySession,
+    profile,
+    workouts,
+  });
+  if (result.changed) {
+    saveScheduleState(result.state);
+  }
+  return result;
 }
 
 export const PLAN_MODE_KEY = 'laju_plan_mode_v1';

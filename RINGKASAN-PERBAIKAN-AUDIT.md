@@ -1,7 +1,7 @@
 # Ringkasan Hasil Perbaikan & Audit Proyek LAJU
 
-Tanggal: 10 Desember 2026  
-Cakupan: Penyelesaian bertahap **Tugas 1 sampai Tugas 7** hasil audit proyek **LAJU / PaceLab** (`React 18 + TypeScript + Vite PWA + Dexie/IndexedDB + Capacitor`).
+Tanggal: 14 Desember 2026  
+Cakupan: Penyelesaian **Tugas 1–7** dan **tindak lanjut audit lanjutan (11 temuan)** pada proyek **LAJU / PaceLab** (`React 18 + TypeScript + Vite PWA + Dexie/IndexedDB + Capacitor`).
 
 ---
 
@@ -9,9 +9,9 @@ Cakupan: Penyelesaian bertahap **Tugas 1 sampai Tugas 7** hasil audit proyek **L
 
 | Pemeriksaan | Perintah | Hasil |
 |---|---|---|
-| Instalasi deterministik | `npm ci` | **Lulus** (menggunakan `package-lock.json` baru) |
+| Sinkronisasi & validasi lockfile | `npm install --package-lock-only && npm ci --dry-run` | **Lulus** (`package-lock.json` sinkron dengan `@capacitor/filesystem` & `@capacitor/share`; `bun.lock` dihapus) |
 | Pemeriksaan tipe | `npm run typecheck` | **Lulus** (`tsc --noEmit` & `tsc -p tsconfig.test.json --noEmit`, 0 error) |
-| Unit test lengkap | `npm test` | **318 / 318 lulus** (9 suite, 0 gagal, 0 *skipped*) |
+| Unit test lengkap | `npm test` | **390 / 390 lulus** (20 suite, 0 gagal, 0 *skipped*) |
 | 3 suite fokus Tugas 7 | `database.test.ts`, `customProgramStore.test.ts`, `programProgressionEngine.test.ts` | **17 / 17 subtest lulus** (0 gagal, 0 *skipped*) |
 | Build produksi | `npm run build` | **Lulus** (`dist/` bebas berkas `*aistudio*`, `*.md`, dan `manifest.json`) |
 
@@ -50,7 +50,7 @@ Cakupan: Penyelesaian bertahap **Tugas 1 sampai Tugas 7** hasil audit proyek **L
 - **Berkas berubah:** `public/manifest.json` (dihapus), `README.md`
 - **Perubahan:**
   - Menghapus `public/manifest.json` yang tidak terpakai; aplikasi hanya memakai `public/manifest.webmanifest` (terverifikasi via `grep`).
-  - Memperbarui `README.md` untuk mereferensikan `manifest.webmanifest`, penggunaan `npm ci`, serta daftar lengkap 11 kunci `localStorage` aktif berawalan `laju_*` (`laju_schedule_v1`, `laju_sleep_score_v1`, `laju_shoes_v1`, `laju_shoe_v1`, `laju_plan_mode_v1`, `laju_maf_adj_v1`, `laju_k5_v1`, `laju_last_backup_v1`, `laju_custom_programs_v1`, `laju_active_custom_program_v1`, `laju_achievements_v1`) plus 2 kunci metadata DB (`laju_db_migrated_v1`, `laju_schema_version`).
+  - Memperbarui `README.md` untuk mereferensikan `manifest.webmanifest`, penggunaan `npm ci`, serta daftar lengkap 10 kunci `localStorage` aktif berawalan `laju_*` (`laju_schedule_v1`, `laju_shoes_v1`, `laju_shoe_v1`, `laju_plan_mode_v1`, `laju_maf_adj_v1`, `laju_k5_v1`, `laju_last_backup_v1`, `laju_custom_programs_v1`, `laju_active_custom_program_v1`, `laju_achievements_v1`) plus 2 kunci metadata DB (`laju_db_migrated_v1`, `laju_schema_version`). Skor tidur harian tersimpan di dalam `laju_schedule_v1`, sementara kunci warisan `laju_sleep_score_v1` ikut dibersihkan oleh `wipeLocalKeys()`.
   - Menjelaskan bahwa kunci lama `pacelab.*` / `pacelab_*` adalah kunci warisan (*legacy*) yang dimigrasikan otomatis satu kali oleh `src/db/localKeys.ts`.
 - **Dampak ke pengguna:** Menghindari kebingungan manifest PWA ganda dan memastikan dokumentasi struktur data lokal sesuai perilaku migrasi otomatis aplikasi.
 
@@ -69,13 +69,22 @@ Cakupan: Penyelesaian bertahap **Tugas 1 sampai Tugas 7** hasil audit proyek **L
 - **Dampak ke pengguna:** Status laporan audit mencerminkan kondisi repositori secara jujur dan akurat.
 
 ### Tugas 7 — Verifikasi Ulang 3 Suite Test
-- **Perubahan:** Tidak ada penghapusan/skip tes; seluruh suite (`database.test.ts`, `customProgramStore.test.ts`, `programProgressionEngine.test.ts`, dan keseluruhan 318 unit test) diverifikasi berjalan penuh dan lulus (`npm test`).
+- **Perubahan:** Tidak ada penghapusan/skip tes; seluruh suite (`database.test.ts`, `customProgramStore.test.ts`, `programProgressionEngine.test.ts`, dan keseluruhan 390 unit test dalam 20 suite) diverifikasi berjalan penuh dan lulus (`npm test`).
+
+### Tugas Tambahan — Tindak Lanjut Audit Lanjutan (14 Desember 2026)
+- **Sinkronisasi Lockfile & CI:** `bun.lock` dihapus, `package-lock.json` disinkronkan (`npm install --package-lock-only`) agar mencakup `@capacitor/filesystem@^6` dan `@capacitor/share@^6`, serta `.github/workflows/deploy.yml` dan `.github/workflows/build-apk.yml` diubah memakai `npm ci` (terverifikasi lewat `npm ci --dry-run`).
+- **Dokumentasi `README.md`:** Menghapus referensi `server.ts`, `npm start`, `tsx`, `/api/race-day-analyze`, `GEMINI_MODELS`, pembatas laju per IP, dan `laju_sleep_score_v1` sebagai kunci aktif agar selaras dengan arsitektur 100% *local-first offline*.
+- **Kebersihan `public/` & `dist/`:** Menghapus direktori serta berkas sisa di `public/assets/aistudio/` sehingga `dist/` bebas dari berkas maupun folder `*aistudio*`.
+- **Pembatasan Ukuran Berkas Cadangan (`20 MB`):** Menambahkan `MAX_BACKUP_FILE_BYTES` dan `assertBackupFileSize` di `src/db/backupFile.ts`, menerapkannya di `pickImport` dan `doImport` pada `src/components/Profil.tsx` sebelum `file.text()`, serta menambah unit test di `src/db/backupFile.test.ts`.
+- **Pembersihan Kode Mati:** Menghapus penulisan ganda `laju_sleep_score_v1` dari `src/plans/scheduleStore.ts` dan `ALL_LOCAL_KEYS` (`src/db/localKeys.ts`, tetap dibersihkan oleh `wipeLocalKeys()`), serta menghapus fungsi `loadShoeConfig` dan `saveShoeConfig` yang tidak terpakai di `src/plans/shoeStore.ts`.
+- **Pemecahan Modul Besar:** Memecah 5 berkas >1.000 baris (`src/analytics/engineV2.ts`, `src/plans/raceDay.ts`, `src/analytics/activityInsights.ts`, `src/components/RacePacingStrategyCard.tsx`, dan `src/plans/customProgramModel.ts`) menjadi modul fokus dengan tetap mengekspor ulang seluruh API publik.
 
 ---
 
-## 3. Hal yang Belum Bisa Diverifikasi
+## 3. Hal yang Belum Bisa Diverifikasi & Catatan Dependensi
 1. **Bug 5, 6, dan 7 (`LAPORAN-PERBAIKAN-BUG.md`):** Terkait kode backend (`createRateLimiter`, `FALLBACK_STATUSES`, `httpStatusOf`, `REQUEST_TIMEOUT_MS`), tidak dapat diverifikasi karena berkas server sudah tidak ada di repositori.
 2. **Eksekusi Runner GitHub Actions:** Proses build PWA Pages (`.github/workflows/deploy.yml`) dan kompilasi Android APK dengan `@capacitor/assets` + Gradle (`.github/workflows/build-apk.yml`) baru dapat diverifikasi penuh setelah dijalankan di runner GitHub Actions.
+3. **Catatan `npm audit`:** Peringatan `npm audit` hanya berasal dari rantai dependensi alat build/dev (`@capacitor/cli` v6 dengan dependensi transitif `rimraf`/`tar`, serta advisory dev-server `esbuild`). Peningkatan otomatis ke `@capacitor/cli` v8 tidak dilakukan karena Capacitor core/Android/plugin aplikasi terkunci pada v6.
 
 ---
 
@@ -89,8 +98,8 @@ Cakupan: Penyelesaian bertahap **Tugas 1 sampai Tugas 7** hasil audit proyek **L
 ## 5. Saran Pesan Commit per Tugas
 1. `fix(db): make backup restore atomic with rollback across IndexedDB and localStorage`
 2. `chore(build): move internal aistudio docs out of public and update gitignore`
-3. `build(ci): standardize on npm lockfile, align @types/node to v22, and unify CI workflows`
-4. `docs(pwa): remove unused manifest.json and document active laju_* localStorage keys`
-5. `security(vite): restrict dev server host and allowedHosts to localhost by default`
-6. `docs(audit): mark server-side Bug 5-7 as unverified due to absent server files`
-7. `test: verify all 318 unit tests, typecheck, and production build pass`
+3. `build(ci): sync package-lock.json with capacitor plugins, remove bun.lock, and use npm ci`
+4. `docs(pwa): clean README server claims, document active laju_* keys, and align audit summary`
+5. `security(import): enforce 20 MB backup file size limit before reading into memory`
+6. `refactor: remove dead sleep/shoe storage helpers and split 5 oversized modules`
+7. `test: verify all 390 unit tests across 20 suites, typecheck, and production build pass`

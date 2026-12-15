@@ -1,4 +1,4 @@
-import { SCHEDULE_KEY, SLEEP_SCORE_KEY, PLAN_MODE_KEY, MAF_ADJ_KEY } from '../plans/scheduleStore.ts';
+import { SCHEDULE_KEY, PLAN_MODE_KEY, MAF_ADJ_KEY } from '../plans/scheduleStore.ts';
 import { SHOES_KEY, SHOE_KEY } from '../plans/shoeStore.ts';
 import { K5_KEY } from '../plans/k5Store.ts';
 import { BACKUP_KEY } from './backupReminder.ts';
@@ -6,7 +6,6 @@ import { BACKUP_KEY } from './backupReminder.ts';
 /** Semua kunci localStorage milik LAJU. Dihapus oleh "Hapus semua data lokal". */
 export const ALL_LOCAL_KEYS: readonly string[] = [
   SCHEDULE_KEY,
-  SLEEP_SCORE_KEY,
   SHOES_KEY,
   SHOE_KEY,
   PLAN_MODE_KEY,
@@ -58,6 +57,7 @@ export function wipeLocalKeys(storage: Pick<Storage, 'removeItem'>): number {
   const keysToRemove = new Set<string>([
     ...ALL_LOCAL_KEYS,
     ...LEGACY_LOCAL_KEY_MAP.map(([legacyKey]) => legacyKey),
+    'laju_sleep_score_v1',
     'laju_db_migrated_v1',
     'laju_schema_version',
   ]);

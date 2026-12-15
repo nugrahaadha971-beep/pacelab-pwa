@@ -13,12 +13,16 @@ export interface LapSplit {
   avgStepLengthM?: number | null;
 }
 
+export type LapStepType = 'warmup' | 'run' | 'recover' | 'cooldown' | 'lap';
+
 export interface IntervalLap {
   lap: number;
+  stepType?: LapStepType;
   durationSec: number;
   distanceKm: number;
   paceSec: number | null;
   avgHr: number | null;
+  maxHr?: number | null;
   avgCadence?: number | null;
   avgStepLengthM?: number | null;
   calories?: number | null;

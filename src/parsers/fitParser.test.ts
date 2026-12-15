@@ -152,3 +152,70 @@ test('FIT: mengekstrak total_calories, max_cadence, step_length (0.1 mm & turuna
   assert.equal(r.walkAvgHr, 118);
 });
 
+test('FIT: mengekstrak max_heart_rate (field 16) dan intensity (field 23) untuk tipe lap Warmup/Kerja/Recover/Cooldown', () => {
+  const b: number[] = [];
+  const u8 = (...xs: number[]) => { b.push(...xs); };
+  const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+  const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+
+  // Local 1: lap (global 19): start(2), timer(8), dist(9), avg_hr(15), max_hr(16), avg_cad(17), intensity(23)
+  u8(0x41, 0, 0); u16(19);
+  u8(7, 2, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 15, 1, 0x02, 16, 1, 0x02, 17, 1, 0x02, 23, 1, 0x00);
+  // Lap 1: Warmup (2), 180s, 350m, avgHR 128, maxHR 138, cad 80 (160)
+  u8(0x01); u32(T0); u32(180_000); u32(35_000); u8(128, 138, 80, 2);
+  // Lap 2: Active/Kerja (0), 75s, 190m, avgHR 166, maxHR 184, cad 84 (168)
+  u8(0x01); u32(T0 + 180); u32(75_000); u32(19_000); u8(166, 184, 84, 0);
+  // Lap 3: Rest/Recover (1), 45s, 60m, avgHR 136, maxHR 158, cad 58 (116)
+  u8(0x01); u32(T0 + 255); u32(45_000); u32(6_000); u8(136, 158, 58, 1);
+  // Lap 4: Cooldown (3), 120s, 220m, avgHR 132, maxHR 144, cad 76 (152)
+  u8(0x01); u32(T0 + 300); u32(120_000); u32(22_000); u8(132, 144, 76, 3);
+
+  // Local 2: session (global 18)
+  u8(0x42, 0, 0); u16(18);
+  u8(5, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00, 16, 1, 0x02);
+  u8(0x02); u32(T0); u32(420_000); u32(82_000); u8(1, 145);
+
+  const buf = new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
+  const r = parseFit(buf);
+
+  assert.equal(r.intervalLaps?.length, 4);
+  assert.deepEqual(
+    r.intervalLaps?.map((l) => l.stepType),
+    ['warmup', 'run', 'recover', 'cooldown'],
+  );
+  assert.equal(r.intervalLaps?.[1].avgHr, 166);
+  assert.equal(r.intervalLaps?.[1].maxHr, 184);
+  assert.equal(r.intervalLaps?.[1].avgCadence, 168);
+  assert.equal(r.intervalLaps?.[1].distanceKm, 0.19);
+});
+
+test('FIT: mengklasifikasikan lap Run vs Recover otomatis bila intensity tidak ada tapi kontras pace jelas', () => {
+  const b: number[] = [];
+  const u8 = (...xs: number[]) => { b.push(...xs); };
+  const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+  const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+
+  // Local 1: lap tanpa field intensity (23)
+  u8(0x41, 0, 0); u16(19);
+  u8(5, 2, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 15, 1, 0x02, 16, 1, 0x02);
+  // 4 lap bergantian cepat (~6:30/km) dan jalan (~12:30/km)
+  u8(0x01); u32(T0); u32(75_000); u32(19_000); u8(162, 178);
+  u8(0x01); u32(T0 + 75); u32(45_000); u32(6_000); u8(138, 155);
+  u8(0x01); u32(T0 + 120); u32(75_000); u32(19_000); u8(168, 183);
+  u8(0x01); u32(T0 + 195); u32(45_000); u32(6_000); u8(140, 158);
+
+  u8(0x42, 0, 0); u16(18);
+  u8(4, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+  u8(0x02); u32(T0); u32(240_000); u32(50_000); u8(1);
+
+  const buf = new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
+  const r = parseFit(buf);
+
+  assert.deepEqual(
+    r.intervalLaps?.map((l) => l.stepType),
+    ['run', 'recover', 'run', 'recover'],
+  );
+  assert.equal(r.intervalLaps?.[2].maxHr, 183);
+});
+
+

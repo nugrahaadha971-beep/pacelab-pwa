@@ -1,578 +1,593 @@
-import { useState } from 'react';
-import { BarChart3, HelpCircle } from 'lucide-react';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { useMemo, useState } from 'react';
 import type { AchievementStatus } from '../analytics/achievements';
-import type { UserProfile, Workout } from '../analytics/types';
 import {
-  ACWR_SWEET_SPOT_MAX,
-  ACWR_SWEET_SPOT_MIN,
-  EF_DECLINE_PCT,
-  EF_IMPROVEMENT_PCT,
-} from '../analytics/thresholds';
-import { calcWorkloadMetricsV2 } from '../analytics/engineV2';
-import { DAY_MS, tanakaMaxHr, type AcwrStatus } from '../analytics/workload';
-import { compareProgress } from '../analytics/progressSummary';
-import { resolveMaxHr } from '../plans/hrZones';
+  CADENCE_TARGET_RANGE,
+  computeDevelopmentStatus30d,
+  computeHeadToHeadComparison,
+  computeSub40Projection,
+  type DevelopmentTone,
+} from '../analytics/progressionStats';
+import { ACWR_SWEET_SPOT_MAX, ACWR_SWEET_SPOT_MIN } from '../analytics/thresholds';
+import type { UserProfile, Workout } from '../analytics/types';
 import { fmtPace } from '../plans/pace';
-import { weeklyKm } from './historyFilter';
-import AchievementsSection from './AchievementsSection';
-import AcwrGauge from './AcwrGauge';
-import BeginnerAnalytics from './BeginnerAnalytics';
+import { loadShoes } from '../plans/shoeStore';
 import GlossarySheet from './GlossarySheet';
-import HrZoneDistributionCard from './HrZoneDistributionCard';
-import PaceHrChartCard from './PaceHrChartCard';
-import ProgramEvaluationCard from './ProgramEvaluationCard';
-import RacePredictorCard from './RacePredictorCard';
-import { ScreenHeader, StatusPill, type Tone } from './ui';
+import ProgressionChartsCard from './ProgressionChartsCard';
+import { build14DayConsistencyDots, getActiveShoeSummary } from './statistikHelpers';
 
-const RANGES = [7, 28, 90] as const;
-type Range = (typeof RANGES)[number];
-type TrendKind = 'ef' | 'pace';
+const dec = (n: number, digits = 2) => n.toFixed(digits).replace('.', ',');
 
-const ANALYTICS_MODE_KEY = 'laju.analytics.mode';
-type AnalyticsMode = 'pemula' | 'lengkap';
-
-function loadAnalyticsMode(): AnalyticsMode {
-  try {
-    return window.localStorage.getItem(ANALYTICS_MODE_KEY) === 'lengkap' ? 'lengkap' : 'pemula';
-  } catch {
-    return 'pemula';
+function badgeStyleByTone(tone: DevelopmentTone) {
+  switch (tone) {
+    case 'good':
+      return {
+        pill: 'border-[#BEF264]/35 bg-[#BEF264]/15 text-[#BEF264]',
+        dot: 'bg-[#BEF264]',
+      };
+    case 'bad':
+      return {
+        pill: 'border-rose-500/35 bg-rose-500/15 text-rose-400',
+        dot: 'bg-rose-400',
+      };
+    case 'warn':
+      return {
+        pill: 'border-amber-400/35 bg-amber-400/15 text-amber-300',
+        dot: 'bg-amber-400',
+      };
+    case 'info':
+      return {
+        pill: 'border-sky-400/35 bg-sky-400/15 text-sky-300',
+        dot: 'bg-sky-400',
+      };
+    default:
+      return {
+        pill: 'border-white/15 bg-[#1A1A20] text-zinc-300',
+        dot: 'bg-zinc-400',
+      };
   }
-}
-
-const axis = { stroke: '#71717A', fontSize: 11, tickLine: false, axisLine: false };
-const short = (ts: number) => new Date(ts).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
-const dec = (x: number, digits = 1) => x.toFixed(digits).replace('.', ',');
-
-const ACWR_PILL: Record<AcwrStatus, { tone: Exclude<Tone, 'neutral'>; label: string; note: string }> = {
-  unknown: { tone: 'info', label: 'Belum Ada', note: 'Catat beberapa sesi lari untuk melihat rasio beban.' },
-  undertraining: { tone: 'info', label: 'Ringan', note: 'Beban ringan; tambah durasi lari santai bertahap.' },
-  sweet_spot: {
-    tone: 'good',
-    label: 'Optimal',
-    note: `Beban seimbang (${dec(ACWR_SWEET_SPOT_MIN)}–${dec(ACWR_SWEET_SPOT_MAX)}), adaptasi berjalan aman.`,
-  },
-  high_fatigue: { tone: 'bad', label: 'Tinggi', note: 'Risiko kelelahan meningkat; kurangi intensitas.' },
-};
-
-interface CustomTooltipProps {
-  active?: boolean;
-  label?: string;
-  payload?: Array<{ value?: number | null }>;
-  unitLabel: string;
-  valueFormatter: (v: number) => string;
-  accentClass?: string;
-}
-
-function DarkChartTooltip({ active, label, payload, unitLabel, valueFormatter, accentClass = 'text-[#BEF264]' }: CustomTooltipProps) {
-  if (!active || !payload || payload.length === 0) return null;
-  const raw = payload[0]?.value;
-  if (raw == null || Number.isNaN(Number(raw))) return null;
-  return (
-    <div className="rounded-2xl border border-white/15 bg-[#121215]/95 px-3.5 py-2.5 text-xs shadow-2xl backdrop-blur-md">
-      <div className="font-medium text-zinc-400">{label}</div>
-      <div className={`mt-1 font-mono text-base font-extrabold tabular-nums ${accentClass}`}>
-        {valueFormatter(Number(raw))}
-      </div>
-      <div className="mt-0.5 text-[11px] text-zinc-400">{unitLabel}</div>
-    </div>
-  );
-}
-
-function EmptyChart({ message }: { message: string }) {
-  return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-[#18181D]/60 px-4 py-12 text-center">
-      <BarChart3 size={22} className="text-zinc-500" aria-hidden />
-      <p className="mt-2 max-w-xs text-xs text-zinc-400">{message}</p>
-    </div>
-  );
 }
 
 export default function Analitik({
   profile,
   workouts,
-  achievements = [],
   embedded = false,
+  onOpenGlossary,
 }: {
   profile: UserProfile;
   workouts: Workout[];
   achievements?: ReadonlyArray<AchievementStatus>;
   embedded?: boolean;
+  onOpenGlossary?: (termId?: string) => void;
 }) {
-  const [analyticsMode, setAnalyticsMode] = useState<AnalyticsMode>(loadAnalyticsMode);
-  const [glossaryOpen, setGlossaryOpen] = useState(false);
-  const [glossaryTermId, setGlossaryTermId] = useState<string | null>(null);
-  const [days, setDays] = useState<Range>(28);
-  const [trendKind, setTrendKind] = useState<TrendKind>('ef');
+  const [localGlossaryOpen, setLocalGlossaryOpen] = useState(false);
+  const [localGlossaryTermId, setLocalGlossaryTermId] = useState<string | null>(null);
 
-  const handleModeChange = (mode: AnalyticsMode) => {
-    setAnalyticsMode(mode);
-    try {
-      window.localStorage.setItem(ANALYTICS_MODE_KEY, mode);
-    } catch {
-      // Abaikan bila localStorage tidak tersedia.
+  const openTerm = (termId?: string) => {
+    if (onOpenGlossary) {
+      onOpenGlossary(termId);
+    } else {
+      setLocalGlossaryTermId(termId ?? null);
+      setLocalGlossaryOpen(true);
     }
   };
 
-  const openGlossary = (termId?: string) => {
-    setGlossaryTermId(termId ?? null);
-    setGlossaryOpen(true);
-  };
-
-  const closeGlossary = () => setGlossaryOpen(false);
-
   const now = Date.now();
-  const progress = compareProgress(workouts, now, days);
-  const { current: cur } = progress;
-  const workloadV2 = calcWorkloadMetricsV2(workouts, profile, now);
-  const acwrMeta = ACWR_PILL[workloadV2.status];
-
-  const inRange = workouts.filter(
-    (w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= days * DAY_MS,
+  const status30d = useMemo(
+    () => computeDevelopmentStatus30d(workouts, profile, now),
+    [workouts, profile, now],
   );
-  const efData = progress.series
-    .filter((p) => p.ef != null)
-    .map((p) => ({ d: short(p.date), ef: p.ef }));
-
-  const paceData = progress.series
-    .filter((p) => p.easyPaceSec != null)
-    .map((p) => ({ d: short(p.date), pace: p.easyPaceSec }));
-
-  const weekly = weeklyKm(
-    workouts.filter((w) => w.workoutType !== 'walk'),
-    now,
-    Math.max(2, Math.round(days / 7)),
+  const headToHead = useMemo(
+    () => computeHeadToHeadComparison(workouts, now),
+    [workouts, now],
   );
-  const hasWeekly = weekly.some((w) => w.km > 0);
-  const maxHr = resolveMaxHr(profile, workouts);
-  const effectiveMaxHr = maxHr ?? (profile.age > 0 ? tanakaMaxHr(profile.age) : null);
+  const sub40 = useMemo(
+    () => computeSub40Projection(workouts, profile, now),
+    [workouts, profile, now],
+  );
+  const consistency14 = useMemo(
+    () => build14DayConsistencyDots(workouts, now),
+    [workouts, now],
+  );
+  const activeShoe = useMemo(
+    () => getActiveShoeSummary(workouts, loadShoes()),
+    [workouts],
+  );
 
-  const efDelta = progress.efDeltaPct;
-  const paceDelta = progress.easyPaceDeltaSec;
-  const efSampleNote =
-    progress.efComparableTotal > 0
-      ? ` (${progress.efComparableTotal} sesi GAP-setara)`
-      : '';
-  const trendNote =
-    trendKind === 'ef'
-      ? efData.length === 0
-        ? 'Perlu sesi santai dengan data HR.'
-        : efDelta != null && efDelta >= EF_IMPROVEMENT_PCT
-          ? `EF meningkat +${dec(efDelta)}% dibanding ${days} hari lalu${efSampleNote}.`
-          : efDelta != null && efDelta < EF_DECLINE_PCT
-            ? `EF turun ${dec(Math.abs(efDelta))}%; perhatikan pemulihan${efSampleNote}.`
-            : `Efisiensi aerobik stabil${efSampleNote}.`
-      : paceData.length === 0
-        ? 'Perlu sesi Easy / Long Run untuk melihat tren pace.'
-        : paceDelta != null && paceDelta <= -3
-          ? `Pace santai lebih cepat ${Math.abs(Math.round(paceDelta))} dtk/km.`
-          : paceDelta != null && paceDelta >= 3
-            ? `Pace santai melambat ${Math.round(paceDelta)} dtk/km.`
-            : 'Pace lari santai terjaga stabil.';
+  const statusToneStyle = badgeStyleByTone(status30d.tone);
+
+  // Delta formatting untuk Grid 3 Metrik Utama
+  const paceDeltaBadge = useMemo(() => {
+    const d = status30d.easyPace.deltaSec;
+    if (d == null) return { text: 'Belum ada pembanding', cls: 'text-zinc-400' };
+    if (d <= -2) return { text: `Lebih cepat ${Math.abs(d)} dtk/km`, cls: 'text-[#BEF264]' };
+    if (d >= 3) return { text: `+${d} dtk/km lebih lambat`, cls: 'text-amber-300' };
+    return { text: 'Stabil vs 2 mgg lalu', cls: 'text-sky-300' };
+  }, [status30d.easyPace.deltaSec]);
+
+  const efDeltaBadge = useMemo(() => {
+    const pct = status30d.aerobicEf.deltaPct;
+    if (pct == null) return { text: 'Belum ada pembanding', cls: 'text-zinc-400' };
+    if (pct >= 1) return { text: `+${dec(pct, 1)}% lebih hemat`, cls: 'text-[#BEF264]' };
+    if (pct <= -2) return { text: `${dec(pct, 1)}% menurun`, cls: 'text-amber-300' };
+    return { text: `${pct > 0 ? '+' : ''}${dec(pct, 1)}% stabil`, cls: 'text-sky-300' };
+  }, [status30d.aerobicEf.deltaPct]);
+
+  const cadenceBadge = useMemo(() => {
+    const d = status30d.cadence.deltaSpm;
+    const t = status30d.cadence.targetStatus;
+    const deltaPart = d == null ? '' : d > 0 ? `+${d} spm · ` : d < 0 ? `${d} spm · ` : '0 spm · ';
+    if (t === 'optimal') {
+      return {
+        text: `${deltaPart}Ideal (${CADENCE_TARGET_RANGE[0]}–${CADENCE_TARGET_RANGE[1]})`,
+        cls: 'text-[#BEF264]',
+      };
+    }
+    if (t === 'below') {
+      return {
+        text: `${deltaPart}Target ${CADENCE_TARGET_RANGE[0]}–${CADENCE_TARGET_RANGE[1]}`,
+        cls: 'text-amber-300',
+      };
+    }
+    if (t === 'above') {
+      return {
+        text: `${deltaPart}Tinggi (> ${CADENCE_TARGET_RANGE[1]})`,
+        cls: 'text-sky-300',
+      };
+    }
+    return {
+      text: `Target ${CADENCE_TARGET_RANGE[0]}–${CADENCE_TARGET_RANGE[1]} spm`,
+      cls: 'text-zinc-400',
+    };
+  }, [status30d.cadence.deltaSpm, status30d.cadence.targetStatus]);
+
+  // Status ringkas EWMA ACWR (maks 1-2 baris + tautan kamus)
+  const acwrVal = status30d.ewmaAcwr;
+  const acwrState = useMemo(() => {
+    if (acwrVal == null) {
+      return {
+        badge: 'Data Awal',
+        cls: 'border-white/10 bg-[#1A1A20] text-zinc-400',
+        note: 'Butuh lebih banyak sesi lari untuk menghitung rasio beban 7 vs 28 hari.',
+      };
+    }
+    if (acwrVal > ACWR_SWEET_SPOT_MAX) {
+      return {
+        badge: 'Beban Tinggi',
+        cls: 'border-rose-500/35 bg-rose-500/15 text-rose-400',
+        note: 'Lonjakan beban 7 hari di atas zona aman (0,80–1,30). Prioritaskan pemulihan ringan.',
+      };
+    }
+    if (acwrVal < ACWR_SWEET_SPOT_MIN) {
+      return {
+        badge: 'Ringan',
+        cls: 'border-sky-400/30 bg-sky-400/15 text-sky-300',
+        note: 'Beban minggu ini lebih rendah dari kebiasaan 28 hari; aman naikkan volume bertahap.',
+      };
+    }
+    return {
+      badge: 'Zona Aman',
+      cls: 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300',
+      note: 'Rasio beban 7 vs 28 hari berada dalam zona adaptasi aman (0,80–1,30).',
+    };
+  }, [acwrVal]);
 
   return (
     <div className="space-y-5">
-      <div className={`flex flex-col gap-3 sm:flex-row sm:items-end ${embedded ? 'sm:justify-end' : 'sm:justify-between'}`}>
-        {!embedded && <ScreenHeader title="Analitik" subtitle="Tren performa & beban latihan" />}
+      {!embedded && (
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="font-display text-xl font-extrabold text-white">Analitik</h1>
+        </div>
+      )}
 
-        <div className="flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
-          <div className="flex items-center gap-2">
-            <div
-              role="tablist"
-              aria-label="Mode tampilan Analitik"
-              className="grid flex-1 grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-[#121215] p-1 sm:flex-none"
-            >
-              {(
-                [
-                  { id: 'pemula', label: 'Pemula' },
-                  { id: 'lengkap', label: 'Lengkap' },
-                ] as const
-              ).map((tab) => {
-                const active = analyticsMode === tab.id;
+      {/* 1. KARTU UTAMA: STATUS PERKEMBANGAN (30 HARI TERAKHIR) */}
+      <section
+        aria-label="Status Perkembangan 30 Hari Terakhir"
+        className="space-y-3.5 rounded-2xl border border-white/10 bg-[#131317] p-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="space-y-0.5">
+            <h2 className="font-display text-sm font-extrabold text-white">
+              Status Perkembangan (30 Hari Terakhir)
+            </h2>
+            <p className="font-mono text-[10px] text-zinc-400">
+              14 hari terakhir ({status30d.runsCurrent14Count} lari) vs 14–28 hari lalu (
+              {status30d.runsPrev14Count} lari)
+            </p>
+          </div>
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-extrabold ${statusToneStyle.pill}`}
+          >
+            <span className={`h-1.5 w-1.5 rounded-full ${statusToneStyle.dot}`} aria-hidden />
+            {status30d.badge}
+          </span>
+        </div>
+
+        <p className="text-[13px] leading-relaxed text-zinc-200">{status30d.summaryText}</p>
+
+        {/* Grid 3 Metrik Delta Utama */}
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+          {/* 1. Tren Pace Lari Santai (Z2) */}
+          <div className="rounded-xl border border-white/10 bg-[#0D0D10] p-3">
+            <p className="text-[11px] font-semibold text-zinc-400">Pace Lari Santai (Z2)</p>
+            <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-white">
+              {status30d.easyPace.currentSec != null
+                ? fmtPace(status30d.easyPace.currentSec)
+                : '–'}
+              {status30d.easyPace.currentSec != null && (
+                <span className="ml-1 text-[11px] font-semibold text-zinc-400">/km</span>
+              )}
+            </p>
+            <p className={`mt-1 font-mono text-[11px] font-bold ${paceDeltaBadge.cls}`}>
+              {paceDeltaBadge.text}
+            </p>
+          </div>
+
+          {/* 2. Tren HR pada Pace Setara (Aerobic EF) */}
+          <div className="rounded-xl border border-white/10 bg-[#0D0D10] p-3">
+            <p className="text-[11px] font-semibold text-zinc-400">Aerobic EF (Fase Lari)</p>
+            <div className="mt-1 flex items-baseline gap-2">
+              <p className="font-mono text-xl font-extrabold tabular-nums text-white">
+                {status30d.aerobicEf.currentEf != null
+                  ? dec(status30d.aerobicEf.currentEf, 2)
+                  : '–'}
+              </p>
+              {status30d.aerobicEf.currentAvgHr != null && (
+                <span className="font-mono text-[11px] text-zinc-400">
+                  Avg {status30d.aerobicEf.currentAvgHr} bpm
+                </span>
+              )}
+            </div>
+            <p className={`mt-1 font-mono text-[11px] font-bold ${efDeltaBadge.cls}`}>
+              {efDeltaBadge.text}
+            </p>
+          </div>
+
+          {/* 3. Konsistensi Kadens Lari */}
+          <div className="rounded-xl border border-white/10 bg-[#0D0D10] p-3">
+            <p className="text-[11px] font-semibold text-zinc-400">Kadens Fase Lari</p>
+            <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-white">
+              {status30d.cadence.currentSpm != null ? status30d.cadence.currentSpm : '–'}
+              {status30d.cadence.currentSpm != null && (
+                <span className="ml-1 text-[11px] font-semibold text-zinc-400">spm</span>
+              )}
+            </p>
+            <p className={`mt-1 font-mono text-[11px] font-bold ${cadenceBadge.cls}`}>
+              {cadenceBadge.text}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. GRAFIK TREN PERKEMBANGAN (4 Minggu | 8 Minggu | Semua + Filter Tipe Sesi) */}
+      <ProgressionChartsCard profile={profile} workouts={workouts} now={now} />
+
+      {/* 3. PERBANDINGAN HEAD-TO-HEAD (SESI TERBARU VS BASELINE 2–4 MINGGU LALU) */}
+      <section
+        aria-label="Perbandingan Head-to-Head"
+        className="space-y-3 border-t border-white/10 pt-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-sm font-extrabold text-white">
+              Perbandingan Head-to-Head
+            </h2>
+            <p className="text-[11px] text-zinc-400">
+              Sesi lari terbaru vs sesi bertipe sama 2–4 minggu sebelumnya
+            </p>
+          </div>
+          <span className="rounded-full border border-white/10 bg-[#1A1A20] px-2.5 py-0.5 font-mono text-[10px] font-bold text-zinc-200">
+            {headToHead.workoutTypeLabel}
+            {headToHead.daysBetween != null ? ` · ${headToHead.daysBetween}H jarak` : ''}
+          </span>
+        </div>
+
+        {headToHead.available ? (
+          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#131317]">
+            {/* Info Pasangan Sesi */}
+            <div className="grid grid-cols-1 gap-2 border-b border-white/10 bg-[#0D0D10]/70 px-3.5 py-2.5 sm:grid-cols-2">
+              <div className="min-w-0">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+                  Baseline ({headToHead.baselineDateLabel})
+                </span>
+                <p className="truncate text-xs font-semibold text-zinc-300">
+                  {headToHead.baselineTitle}
+                  {headToHead.usedActivePhaseBaseline ? ' · fase lari' : ''}
+                </p>
+              </div>
+              <div className="min-w-0">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#BEF264]">
+                  Terbaru ({headToHead.latestDateLabel})
+                </span>
+                <p className="truncate text-xs font-bold text-white">
+                  {headToHead.latestTitle}
+                  {headToHead.usedActivePhaseLatest ? ' · fase lari' : ''}
+                </p>
+              </div>
+            </div>
+
+            {/* Tabel 4 Baris Metrik */}
+            <div className="divide-y divide-white/10">
+              <div className="grid grid-cols-[1.2fr_0.9fr_0.9fr_0.9fr] items-center gap-2 px-3.5 py-2 font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
+                <span>Metrik</span>
+                <span className="text-right">Baseline</span>
+                <span className="text-right">Terbaru</span>
+                <span className="text-right">Delta</span>
+              </div>
+
+              {headToHead.rows.map((row) => {
+                const deltaCls =
+                  row.tone === 'good'
+                    ? 'border-[#BEF264]/30 bg-[#BEF264]/15 text-[#BEF264]'
+                    : row.tone === 'bad'
+                      ? 'border-rose-500/35 bg-rose-500/15 text-rose-400'
+                      : 'border-white/10 bg-[#1A1A20] text-zinc-300';
                 return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => handleModeChange(tab.id)}
-                    className={`min-h-[44px] whitespace-nowrap rounded-xl px-3.5 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                      active ? 'bg-[#BEF264] text-[#09090B]' : 'text-zinc-400 hover:text-zinc-100'
-                    }`}
+                  <div
+                    key={row.id}
+                    className="grid grid-cols-[1.2fr_0.9fr_0.9fr_0.9fr] items-center gap-2 px-3.5 py-2.5 text-xs"
                   >
-                    {tab.label}
-                  </button>
+                    <span className="font-semibold text-zinc-200">{row.label}</span>
+                    <span className="text-right font-mono text-[11px] tabular-nums text-zinc-400">
+                      {row.baselineDisplay}
+                    </span>
+                    <span className="text-right font-mono text-[11px] font-bold tabular-nums text-white">
+                      {row.latestDisplay}
+                    </span>
+                    <div className="flex justify-end">
+                      <span
+                        className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums ${deltaCls}`}
+                      >
+                        {row.deltaDisplay}
+                      </span>
+                    </div>
+                  </div>
                 );
               })}
             </div>
-
-            <button
-              type="button"
-              onClick={() => openGlossary()}
-              className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/10 bg-[#121215] px-3.5 font-display text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-            >
-              <HelpCircle size={15} className="text-[#BEF264]" aria-hidden />
-              <span>Kamus</span>
-            </button>
           </div>
-
-          {analyticsMode === 'lengkap' && (
-            <div role="group" aria-label="Rentang waktu" className="grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-[#121215] p-1">
-              {RANGES.map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  aria-pressed={days === r}
-                  onClick={() => setDays(r)}
-                  className={`min-h-[44px] whitespace-nowrap rounded-xl px-3.5 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                    days === r ? 'bg-[#BEF264] text-[#09090B]' : 'text-zinc-400 hover:text-zinc-100'
-                  }`}
-                >
-                  {r} Hari
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {analyticsMode === 'pemula' ? (
-        <BeginnerAnalytics
-          profile={profile}
-          workouts={workouts}
-          onOpenGlossary={openGlossary}
-          onSwitchToFull={() => handleModeChange('lengkap')}
-        />
-      ) : (
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-5">
-        {/* Kartu Risiko Cedera (EWMA ACWR) */}
-        <section aria-label="Risiko Cedera EWMA ACWR" className="sport-card flex flex-col justify-between p-5 lg:col-span-5">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-base font-bold text-white">Risiko Cedera (EWMA ACWR)</h2>
-              <StatusPill tone={acwrMeta.tone}>{acwrMeta.label}</StatusPill>
-            </div>
-            <p className="mt-1 text-xs text-zinc-400">{acwrMeta.note}</p>
-          </div>
-          <div className="mt-4">
-            <AcwrGauge
-              ratio={workloadV2.ewmaAcwr}
-              status={workloadV2.status}
-              historyDays={workloadV2.historyDays}
-            />
-            <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-3 text-center text-xs">
-              <div>
-                <dt className="text-[11px] text-zinc-400">EWMA Akut</dt>
-                <dd className="mt-0.5 font-mono font-bold tabular-nums text-white">
-                  {dec(workloadV2.ewmaAcute)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] text-zinc-400">EWMA Kronis</dt>
-                <dd className="mt-0.5 font-mono font-bold tabular-nums text-zinc-200">
-                  {dec(workloadV2.ewmaChronic)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] text-zinc-400">TRIMP 7h</dt>
-                <dd className="mt-0.5 font-mono font-bold tabular-nums text-[#BEF264]">
-                  {workloadV2.totalTrimp7d}
-                </dd>
-              </div>
-            </dl>
-          </div>
-        </section>
-
-        {/* Grafik 1: Volume Lari Mingguan */}
-        <section aria-label="Volume Lari Mingguan" className="sport-card flex flex-col justify-between p-5 lg:col-span-7">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="font-display text-base font-bold text-white">Volume Mingguan</h2>
-              <p className="mt-0.5 text-xs text-zinc-400">
-                Total {days} hari: <strong className="font-mono tabular-nums text-sky-400">{dec(cur.totalKm)} km</strong>
+        ) : (
+          <div className="rounded-2xl border border-white/10 bg-[#131317] p-4 text-xs text-zinc-400">
+            {headToHead.latestDateLabel !== '–' ? (
+              <p className="leading-relaxed">
+                Sesi terakhir tercatat pada{' '}
+                <strong className="text-zinc-200">{headToHead.latestDateLabel}</strong> (
+                {headToHead.latestTitle}). Perbandingan Head-to-Head muncul otomatis setelah tersedia
+                sesi <strong className="text-zinc-200">{headToHead.workoutTypeLabel}</strong> dari
+                2–4 minggu sebelumnya.
               </p>
-            </div>
-            {profile.weeklyTargetKm != null && profile.weeklyTargetKm > 0 && (
-              <span className="font-mono text-xs font-bold tabular-nums text-[#BEF264]">
-                Target {profile.weeklyTargetKm} km
+            ) : (
+              <p>Belum ada sesi lari yang dapat dibandingkan.</p>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* 4. PROYEKSI TARGET 5K SUB-40:00 */}
+      <section
+        aria-label="Proyeksi Target 5K Sub-40:00"
+        className="space-y-3 border-t border-white/10 pt-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-sm font-extrabold text-white">
+              Proyeksi Target 5K Sub-40:00
+            </h2>
+            <p className="text-[11px] text-zinc-400">
+              Estimasi Riegel 1,09 fase lari aktif (&lt; 10:00/km) 42 hari terakhir
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {sub40.successProbabilityPct != null && (
+              <span className="rounded-full border border-sky-400/35 bg-sky-400/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums text-sky-300">
+                {sub40.successProbabilityPct}% Peluang Berhasil
               </span>
             )}
+            <span className="rounded-full border border-[#BEF264]/30 bg-[#BEF264]/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#BEF264]">
+              Target {sub40.targetFormatted} ({sub40.targetPaceFormatted})
+            </span>
           </div>
+        </div>
 
-          <div className="mt-4">
-            {hasWeekly ? (
-              <div className="h-[240px] w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={weekly} margin={{ top: 10, right: 8, left: -12, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="analitikCyanBar" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#38BDF8" stopOpacity={0.9} />
-                        <stop offset="100%" stopColor="#38BDF8" stopOpacity={0.28} />
-                      </linearGradient>
-                      <linearGradient id="analitikLimeBar" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#BEF264" stopOpacity={1} />
-                        <stop offset="100%" stopColor="#BEF264" stopOpacity={0.45} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                    <XAxis dataKey="label" {...axis} />
-                    <YAxis {...axis} width={36} />
-                    {profile.weeklyTargetKm != null && profile.weeklyTargetKm > 0 && (
-                      <ReferenceLine
-                        y={profile.weeklyTargetKm}
-                        stroke="#BEF264"
-                        strokeDasharray="4 4"
-                        strokeOpacity={0.7}
-                      />
-                    )}
-                    <Tooltip
-                      cursor={{ fill: 'rgba(255,255,255,0.04)' }}
-                      content={
-                        <DarkChartTooltip
-                          unitLabel="Volume mingguan"
-                          valueFormatter={(v) => `${dec(v, 1)} km`}
-                          accentClass="text-sky-400"
-                        />
-                      }
-                    />
-                    <Bar dataKey="km" radius={[8, 8, 2, 2]} maxBarSize={44}>
-                      {weekly.map((_, i) => (
-                        <Cell
-                          key={i}
-                          fill={i === weekly.length - 1 ? 'url(#analitikLimeBar)' : 'url(#analitikCyanBar)'}
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            ) : (
-              <EmptyChart message={`Belum ada jarak tercatat dalam ${days} hari terakhir.`} />
-            )}
-          </div>
-        </section>
-
-        {/* Grafik 2: Efisiensi Aerobik (EF) & Tren Pace */}
-        <section aria-label="Efisiensi Aerobik dan Tren Pace" className="sport-card p-5 lg:col-span-12">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <h2 className="font-display text-base font-bold text-white">
-                {trendKind === 'ef' ? 'Efisiensi Aerobik (EF)' : 'Tren Pace Santai'}
-              </h2>
-              <p className="mt-0.5 text-xs text-zinc-400">{trendNote}</p>
-            </div>
-
-            <div role="group" aria-label="Pilih metrik grafik" className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-[#18181D] p-1">
-              <button
-                type="button"
-                aria-pressed={trendKind === 'ef'}
-                onClick={() => setTrendKind('ef')}
-                className={`min-h-[40px] whitespace-nowrap rounded-xl px-3 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                  trendKind === 'ef' ? 'bg-[#38BDF8] text-[#09090B]' : 'text-zinc-400 hover:text-zinc-100'
-                }`}
-              >
-                Efisiensi (EF)
-              </button>
-              <button
-                type="button"
-                aria-pressed={trendKind === 'pace'}
-                onClick={() => setTrendKind('pace')}
-                className={`min-h-[40px] whitespace-nowrap rounded-xl px-3 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                  trendKind === 'pace' ? 'bg-[#BEF264] text-[#09090B]' : 'text-zinc-400 hover:text-zinc-100'
-                }`}
-              >
-                Tren Pace
-              </button>
-            </div>
-          </div>
-
-          {/* Ringkasan V2: EF Z2–Z3 & Aerobic Decoupling (Pa:Hr) */}
-          {(workloadV2.efRecent != null || workloadV2.latestDecouplingPct != null) && (
-            <dl className="mt-3 grid grid-cols-1 gap-2 rounded-2xl border border-white/[0.07] bg-[#18181D]/70 p-3 text-xs sm:grid-cols-3">
-              <div>
-                <dt className="text-[11px] text-zinc-400">EF Zona 2–3 (14h)</dt>
-                <dd className="mt-0.5 font-mono text-sm font-bold tabular-nums text-sky-400">
-                  {workloadV2.efRecent != null ? dec(workloadV2.efRecent, 2) : '–'}
-                  {workloadV2.efChangePct != null && (
-                    <span
-                      className={`ml-1.5 text-[11px] ${
-                        workloadV2.efChangePct >= 0 ? 'text-[#BEF264]' : 'text-amber-300'
-                      }`}
-                    >
-                      {workloadV2.efChangePct >= 0 ? '+' : ''}
-                      {dec(workloadV2.efChangePct)}%
+        <div className="space-y-3 rounded-2xl border border-white/10 bg-[#131317] p-4">
+          {sub40.hasData && sub40.estimatedFormatted ? (
+            <>
+              <div className="flex flex-wrap items-end justify-between gap-3">
+                <div>
+                  <span className="text-[11px] font-semibold text-zinc-400">
+                    Estimasi Waktu 5K Saat Ini
+                  </span>
+                  <div className="mt-0.5 flex items-baseline gap-2">
+                    <span className="font-mono text-3xl font-extrabold tabular-nums text-white">
+                      {sub40.estimatedFormatted}
                     </span>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] text-zinc-400">Decoupling (Pa:Hr) Terakhir</dt>
-                <dd
-                  className={`mt-0.5 font-mono text-sm font-bold tabular-nums ${
-                    workloadV2.latestDecouplingPct == null
-                      ? 'text-zinc-300'
-                      : workloadV2.latestDecouplingPct < 6
-                        ? 'text-[#BEF264]'
-                        : workloadV2.latestDecouplingPct <= 8
-                          ? 'text-amber-300'
-                          : 'text-rose-400'
-                  }`}
-                >
-                  {workloadV2.latestDecouplingPct != null
-                    ? `${dec(workloadV2.latestDecouplingPct)}%`
-                    : '–'}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-[11px] text-zinc-400">Rata-rata Pa:Hr (≥25 mnt)</dt>
-                <dd className="mt-0.5 font-mono text-sm font-bold tabular-nums text-zinc-200">
-                  {workloadV2.avgDecouplingPct != null
-                    ? `${dec(workloadV2.avgDecouplingPct)}%`
-                    : '–'}
-                  {workloadV2.decouplingSampleCount > 0 && (
-                    <span className="ml-1.5 text-[11px] font-normal text-zinc-400">
-                      ({workloadV2.decouplingSampleCount} sesi)
+                    <span className="font-mono text-xs font-bold text-[#BEF264]">
+                      {sub40.estimatedPaceFormatted}
                     </span>
-                  )}
-                </dd>
-              </div>
-            </dl>
-          )}
-
-          <div className="mt-4">
-            {trendKind === 'ef' ? (
-              efData.length > 0 ? (
-                <div className="h-[240px] w-full sm:h-[260px]">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={efData} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="efAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="0%" stopColor="#38BDF8" stopOpacity={0.35} />
-                          <stop offset="100%" stopColor="#38BDF8" stopOpacity={0.02} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                      <XAxis dataKey="d" {...axis} minTickGap={24} />
-                      <YAxis {...axis} width={40} domain={['auto', 'auto']} />
-                      {cur.avgEf != null && (
-                        <ReferenceLine
-                          y={cur.avgEf}
-                          stroke="#38BDF8"
-                          strokeDasharray="4 4"
-                          strokeOpacity={0.5}
-                        />
-                      )}
-                      <Tooltip
-                        content={
-                          <DarkChartTooltip
-                            unitLabel="Efisiensi Aerobik (EF)"
-                            valueFormatter={(v) => dec(v, 2)}
-                            accentClass="text-sky-400"
-                          />
-                        }
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="ef"
-                        stroke="#38BDF8"
-                        strokeWidth={2.5}
-                        fill="url(#efAreaGrad)"
-                        dot={{ r: 3.5, fill: '#09090B', stroke: '#38BDF8', strokeWidth: 2 }}
-                        activeDot={{ r: 5.5, fill: '#38BDF8', stroke: '#09090B', strokeWidth: 2 }}
-                        connectNulls
-                      />
-                    </AreaChart>
-                  </ResponsiveContainer>
+                  </div>
                 </div>
-              ) : (
-                <EmptyChart message="Belum ada sesi santai dengan data HR pada periode ini." />
-              )
-            ) : paceData.length > 0 ? (
-              <div className="h-[240px] w-full sm:h-[260px]">
-                <ResponsiveContainer width="100%" height="100%">
-                  <AreaChart data={paceData} margin={{ top: 10, right: 12, left: 0, bottom: 0 }}>
-                    <defs>
-                      <linearGradient id="paceAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#BEF264" stopOpacity={0.32} />
-                        <stop offset="100%" stopColor="#BEF264" stopOpacity={0.02} />
-                      </linearGradient>
-                    </defs>
-                    <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
-                    <XAxis dataKey="d" {...axis} minTickGap={24} />
-                    <YAxis {...axis} width={48} reversed domain={['auto', 'auto']} tickFormatter={(v: number) => fmtPace(v)} />
-                    {cur.easyAvgPaceSec != null && (
-                      <ReferenceLine
-                        y={cur.easyAvgPaceSec}
-                        stroke="#BEF264"
-                        strokeDasharray="4 4"
-                        strokeOpacity={0.5}
-                      />
-                    )}
-                    <Tooltip
-                      content={
-                        <DarkChartTooltip
-                          unitLabel="Pace lari santai"
-                          valueFormatter={(v) => `${fmtPace(v)} /km`}
-                          accentClass="text-[#BEF264]"
-                        />
-                      }
-                    />
-                    <Area
-                      type="monotone"
-                      dataKey="pace"
-                      stroke="#BEF264"
-                      strokeWidth={2.5}
-                      fill="url(#paceAreaGrad)"
-                      dot={{ r: 3.5, fill: '#09090B', stroke: '#BEF264', strokeWidth: 2 }}
-                      activeDot={{ r: 5.5, fill: '#BEF264', stroke: '#09090B', strokeWidth: 2 }}
-                      connectNulls
-                    />
-                  </AreaChart>
-                </ResponsiveContainer>
+
+                {sub40.vdotScore != null && (
+                  <div className="text-right">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                      VDOT
+                    </span>
+                    <p className="font-mono text-lg font-extrabold tabular-nums text-sky-300">
+                      {dec(sub40.vdotScore, 1)}
+                    </p>
+                  </div>
+                )}
               </div>
-            ) : (
-              <EmptyChart message="Belum ada sesi Easy atau Long Run pada periode ini." />
-            )}
+
+              {/* Progress Bar Menuju 40:00 (08:00/km) */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
+                  <span>Baseline 60:00</span>
+                  <span className="font-bold text-white">{sub40.progressPct}%</span>
+                  <span className="font-bold text-[#BEF264]">Target 40:00</span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-valuenow={sub40.progressPct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label="Progres menuju 5K Sub-40:00"
+                  className="h-2.5 w-full overflow-hidden rounded-full bg-[#09090B]"
+                >
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      sub40.achieved
+                        ? 'bg-[#BEF264]'
+                        : 'bg-gradient-to-r from-[#38BDF8] to-[#BEF264]'
+                    }`}
+                    style={{ width: `${sub40.progressPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <p
+                className={`text-xs font-bold leading-relaxed ${
+                  sub40.achieved ? 'text-[#BEF264]' : 'text-zinc-200'
+                }`}
+              >
+                {sub40.statusMessage}
+              </p>
+
+              {sub40.basisLabel && (
+                <p className="font-mono text-[10px] text-zinc-400">
+                  Basis terbaik: {sub40.basisLabel} · {sub40.qualifyingSessions30d} sesi memenuhi
+                  syarat
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-xs leading-relaxed text-zinc-400">{sub40.statusMessage}</p>
+          )}
+        </div>
+      </section>
+
+      {/* RINGKASAN BEBAN (EWMA ACWR) & KONSISTENSI 14 HARI (maks 1-2 baris + Kamus) */}
+      <section
+        aria-label="Beban Latihan dan Konsistensi"
+        className="grid grid-cols-1 gap-3 border-t border-white/10 pt-5 sm:grid-cols-2"
+      >
+        {/* EWMA ACWR */}
+        <article className="flex flex-col justify-between space-y-2 rounded-2xl border border-white/10 bg-[#131317] p-3.5">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-zinc-300">EWMA ACWR (Beban Kerja)</h3>
+              <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${acwrState.cls}`}>
+                {acwrState.badge}
+              </span>
+            </div>
+            <p className="font-mono text-2xl font-extrabold tabular-nums text-white">
+              {acwrVal != null ? dec(acwrVal, 2) : '–'}
+            </p>
+            <p className="text-xs leading-snug text-zinc-400">{acwrState.note}</p>
           </div>
-        </section>
+          <button
+            type="button"
+            onClick={() => openTerm('acwr')}
+            className="inline-flex min-h-[36px] items-center self-start rounded text-xs font-semibold text-sky-400 hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          >
+            Pelajari istilahnya di Kamus →
+          </button>
+        </article>
 
-        {/* Grafik 3: Perbandingan Pace vs Heart Rate */}
-        <PaceHrChartCard workouts={inRange} days={days} className="lg:col-span-12" />
+        {/* Konsistensi 14 Hari */}
+        <article className="flex flex-col justify-between space-y-2 rounded-2xl border border-white/10 bg-[#131317] p-3.5">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-zinc-300">Konsistensi 14 Hari</h3>
+              <span className="font-mono text-[11px] font-bold text-zinc-400">
+                {consistency14.totalKm.toFixed(1).replace('.', ',')} km
+              </span>
+            </div>
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="font-mono text-2xl font-extrabold tabular-nums text-white">
+                {consistency14.sessions}
+                <span className="ml-1 text-xs font-bold text-zinc-400">sesi</span>
+              </p>
+              <div className="flex items-center gap-1" aria-label="Titik aktivitas 14 hari terakhir">
+                {consistency14.activeDots.map((active, idx) => (
+                  <span
+                    key={idx}
+                    title={active ? `H-${13 - idx}: Ada latihan` : `H-${13 - idx}: Tidak ada latihan`}
+                    className={`h-2 w-2 rounded-full ${
+                      active ? 'bg-[#BEF264]' : 'bg-[#23232A]'
+                    }`}
+                  />
+                ))}
+              </div>
+            </div>
+            <p className="text-xs leading-snug text-zinc-400">
+              Ritme sekitar 3 sesi lari per minggu menjaga adaptasi otot dan tendon secara aman.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => openTerm('easy_run')}
+            className="inline-flex min-h-[36px] items-center self-start rounded text-xs font-semibold text-sky-400 hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          >
+            Pelajari istilahnya di Kamus →
+          </button>
+        </article>
+      </section>
 
-        {/* Grafik 4: Distribusi Zona Detak Jantung (Z1–Z5) */}
-        <HrZoneDistributionCard
-          workouts={inRange}
-          days={days}
-          maxHr={effectiveMaxHr}
-          className="lg:col-span-12"
-        />
-
-        {/* Prediksi Waktu Lomba Lokal */}
-        <RacePredictorCard profile={profile} workouts={workouts} className="lg:col-span-12" />
-
-        {/* Evaluasi Progres & Auto-Progression */}
-        <ProgramEvaluationCard profile={profile} workouts={workouts} className="lg:col-span-12" />
-
-        {/* Pencapaian & Badge */}
-        {achievements.length > 0 && (
-          <AchievementsSection statuses={achievements} className="lg:col-span-12" />
+      {/* PELACAK UMUR SEPATU */}
+      <section aria-label="Pelacak Umur Sepatu" className="space-y-2 border-t border-white/10 pt-4">
+        {activeShoe ? (
+          <>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <span aria-hidden>👟</span>
+                <span className="truncate font-bold text-white">{activeShoe.name}</span>
+              </div>
+              <span
+                className={`shrink-0 font-mono text-[11px] font-extrabold tabular-nums ${
+                  activeShoe.status === 'replace'
+                    ? 'text-rose-400'
+                    : activeShoe.status === 'warn'
+                      ? 'text-amber-300'
+                      : 'text-[#BEF264]'
+                }`}
+              >
+                {Math.round(activeShoe.totalKm)} / {Math.round(activeShoe.maxKm)} km{' '}
+                <span className="font-normal text-zinc-400">
+                  ({activeShoe.pctRemaining}% {activeShoe.status === 'replace' ? 'Aus' : 'Prima'})
+                </span>
+              </span>
+            </div>
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1A1A20]">
+              <div
+                className={`h-full rounded-full ${
+                  activeShoe.status === 'replace'
+                    ? 'bg-rose-500'
+                    : activeShoe.status === 'warn'
+                      ? 'bg-amber-400'
+                      : 'bg-gradient-to-r from-[#BEF264] to-[#38BDF8]'
+                }`}
+                style={{ width: `${activeShoe.pctUsed}%` }}
+              />
+            </div>
+          </>
+        ) : (
+          <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
+            <span className="flex items-center gap-2">
+              <span aria-hidden>👟</span>
+              <span>Belum ada sepatu aktif terdaftar</span>
+            </span>
+            <span className="font-mono text-[11px] text-zinc-500">Atur di tab Profil</span>
+          </div>
         )}
-      </div>
-      )}
+      </section>
 
-      <GlossarySheet open={glossaryOpen} initialTermId={glossaryTermId} onClose={closeGlossary} />
+      {!onOpenGlossary && (
+        <GlossarySheet
+          open={localGlossaryOpen}
+          initialTermId={localGlossaryTermId}
+          onClose={() => setLocalGlossaryOpen(false)}
+        />
+      )}
     </div>
   );
 }

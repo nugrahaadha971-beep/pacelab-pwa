@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Gauge, Timer, Trophy, Watch, X } from 'lucide-react';
+import { calcWorkloadMetricsV2 } from '../analytics/engineV2';
 import {
-  calcWorkloadMetricsV2,
-  predictStandardDistancesV2,
-  type RacePredictionV2,
-} from '../analytics/engineV2';
+  predictAllStandardDistancesFrom5K,
+  type PredictionConfidence,
+} from '../analytics/racePrediction';
 import { distanceToKm } from '../analytics/predictor';
 import type { StandardRaceDistance, UserProfile, Workout } from '../analytics/types';
 import { tanakaMaxHr } from '../analytics/workload';
@@ -24,7 +24,7 @@ import { StatusPill, type Tone } from './ui';
 
 type ModalTab = 'pacing' | 'garmin';
 
-const CONFIDENCE_TONE: Record<RacePredictionV2['confidence'], Exclude<Tone, 'neutral'>> = {
+const CONFIDENCE_TONE: Record<PredictionConfidence, Exclude<Tone, 'neutral'>> = {
   tinggi: 'good',
   sedang: 'info',
   rendah: 'warn',
@@ -90,11 +90,16 @@ export default function RacePredictionModal({
     };
   }, [open, onClose]);
 
-  const { preds, workload } = useMemo(() => {
+  const { base5K, preds, workload } = useMemo(() => {
     const wl = calcWorkloadMetricsV2([...workouts], profile);
+    const unified = predictAllStandardDistancesFrom5K([...workouts], {
+      targetSeconds: profile.targetTimeSec > 0 ? profile.targetTimeSec : undefined,
+      weatherCondition,
+    });
     return {
       workload: wl,
-      preds: predictStandardDistancesV2([...workouts], profile, wl, Date.now(), weatherCondition),
+      base5K: unified.base5K,
+      preds: unified.byDistance,
     };
   }, [workouts, profile, weatherCondition]);
 
@@ -123,16 +128,14 @@ export default function RacePredictionModal({
   const garminChecklist = activeStrategy.garminSetupChecklist;
   const garminDoneCount = garminChecklist.filter((item) => Boolean(checkedMap[item.id])).length;
 
-  const refPred = preds['5K'];
-  const hasData = refPred.validSessionCount > 0 && refPred.realisticSeconds != null;
-  const topEffort = refPred.topEfforts[0] ?? null;
+  const hasData = base5K.hasData && base5K.estimatedSec != null;
 
   const handleSelectDistanceCard = (key: StandardRaceDistance, fallbackSec: number) => {
     const pred = preds[key];
     const targetSeconds =
       key === profile.targetDistance && profile.targetTimeSec > 0
         ? profile.targetTimeSec
-        : pred.realisticSeconds ?? fallbackSec;
+        : pred.estimatedSec ?? fallbackSec;
     setActiveDistance(key);
     setDistanceReq((prev) => ({
       distance: key,
@@ -239,13 +242,13 @@ export default function RacePredictionModal({
                     </h3>
                   </div>
                   <p className="mt-0.5 text-xs text-zinc-400">
-                    Ketuk jarak untuk langsung mengisi kalkulator pacing di bawah (Riegel {dec(refPred.riegelExponent, 2)} · non-jalan).
+                    Ketuk jarak untuk langsung mengisi kalkulator pacing di bawah (Riegel {dec(base5K.riegelExponent, 2)} · fase lari aktif {base5K.windowDays}h).
                   </p>
                 </div>
 
                 {hasData && (
-                  <StatusPill tone={CONFIDENCE_TONE[refPred.confidence]}>
-                    Keyakinan: {refPred.confidenceLabel}
+                  <StatusPill tone={CONFIDENCE_TONE[base5K.confidence]}>
+                    Keyakinan: {base5K.confidenceLabel}
                   </StatusPill>
                 )}
               </div>
@@ -277,16 +280,16 @@ export default function RacePredictionModal({
                             </span>
                           </div>
                           <div className="mt-1.5 font-mono text-lg font-extrabold tabular-nums text-[#BEF264]">
-                            {item.realisticFormatted ?? '–'}
+                            {item.estimatedFormatted ?? '–'}
                           </div>
                           <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
                             {item.optimisticFormatted && item.conservativeFormatted
                               ? `${item.optimisticFormatted}–${item.conservativeFormatted}`
                               : '–'}
                           </div>
-                          {item.realisticPaceSecPerKm != null && (
+                          {item.estimatedPaceSecPerKm != null && (
                             <div className="mt-1 font-mono text-xs tabular-nums text-sky-400">
-                              {fmtPace(item.realisticPaceSecPerKm)}{' '}
+                              {fmtPace(item.estimatedPaceSecPerKm)}{' '}
                               <span className="text-zinc-400">/km</span>
                             </div>
                           )}
@@ -298,26 +301,32 @@ export default function RacePredictionModal({
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/[0.06] bg-[#18181D]/80 px-3.5 py-2.5 text-xs">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-zinc-300">
                       <Gauge size={14} className="shrink-0 text-sky-400" aria-hidden />
-                      {topEffort ? (
+                      {base5K.basisDateMs != null &&
+                      base5K.basisDistanceKm != null &&
+                      base5K.basisPaceSecPerKm != null ? (
                         <>
                           <span>
-                            Basis utama: <strong className="text-white">{fmtDate(topEffort.date)}</strong>
+                            Basis utama: <strong className="text-white">{fmtDate(base5K.basisDateMs)}</strong>
                           </span>
                           <span aria-hidden className="text-zinc-600">·</span>
                           <span className="font-mono tabular-nums text-zinc-200">
-                            {dec(topEffort.distanceKm, 2)} km ({fmtPace(topEffort.paceSecPerKm)}/km)
+                            {dec(base5K.basisDistanceKm, 2)} km ({fmtPace(base5K.basisPaceSecPerKm)}/km)
                           </span>
-                          <span aria-hidden className="text-zinc-600">·</span>
-                          <span className="font-mono font-bold tabular-nums text-[#BEF264]">
-                            VDOT {dec(topEffort.vdotScore, 1)}
-                          </span>
+                          {base5K.vdotScore != null && (
+                            <>
+                              <span aria-hidden className="text-zinc-600">·</span>
+                              <span className="font-mono font-bold tabular-nums text-[#BEF264]">
+                                VDOT {dec(base5K.vdotScore, 1)}
+                              </span>
+                            </>
+                          )}
                         </>
                       ) : (
-                        <span>{refPred.validSessionCount} sesi acuan</span>
+                        <span>{base5K.validSessionCount} sesi acuan</span>
                       )}
                     </div>
                     <span className="text-[11px] text-zinc-400">
-                      {refPred.validSessionCount} sesi lari valid
+                      {base5K.validSessionCount} sesi lari aktif
                     </span>
                   </div>
                 </>

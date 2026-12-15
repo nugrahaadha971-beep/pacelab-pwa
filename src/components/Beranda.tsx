@@ -4,10 +4,12 @@ import {
   ArrowRight,
   BookOpen,
   CalendarDays,
+  CheckCircle2,
   ChevronRight,
   Flag,
   Footprints,
   Moon,
+  RefreshCw,
   Sparkles,
   Trophy,
   Upload,
@@ -20,11 +22,11 @@ import {
   calcDailyReadinessV2,
   calcWorkloadMetricsV2,
   loadDailySleepCondition,
-  predictStandardDistancesV2,
   saveDailySleepCondition,
   SLEEP_CONDITION_OPTIONS,
   type SleepCondition,
 } from '../analytics/engineV2';
+import { predictAllStandardDistancesFrom5K } from '../analytics/racePrediction';
 import { DAY_MS } from '../analytics/workload';
 import { stripMarkdown } from '../analytics/raceDayAnalyzer';
 import { backupOverdue } from '../db/backupReminder';
@@ -36,10 +38,17 @@ import {
   syncMissedSchedules,
 } from '../plans/scheduleAdherence';
 import {
+  applySleepAdjustmentToTodayState,
   downgradeTodaySessionToEasyState,
   loadScheduleState,
   syncMissedScheduleInStore,
 } from '../plans/scheduleStore';
+import {
+  adjustSessionForSleep,
+  isSleepAdjustmentSynced,
+  SLEEP_MODERATE_NOTE,
+  SLEEP_PENDEK_NOTE,
+} from '../plans/sleepScheduleAdaptation';
 import { fmtPace } from '../plans/pace';
 import {
   loadRaceChecklist,
@@ -49,7 +58,7 @@ import {
 } from '../plans/raceDay';
 import { calcAllShoesMileage, loadShoes } from '../plans/shoeStore';
 import { fmtHms, todayStr } from './format';
-import { nextSession } from './nextSession';
+import { nextSession, type NextSession } from './nextSession';
 import RaceDayView from './RaceDayView';
 import RacePredictionModal from './RacePredictionModal';
 import ScheduleSessionModal from './ScheduleSessionModal';
@@ -168,10 +177,55 @@ export default function Beranda({
     [todayIso, sleepCondition, workloadV2, workouts, next, profile], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
+  const scheduleState = useMemo(
+    () => loadScheduleState(),
+    [scheduleVersion], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
   const handleSelectSleep = (cond: SleepCondition) => {
     setSleepCondition(cond);
     saveDailySleepCondition(todayIso, cond);
-    setDowngradeNotice(null);
+    const current = loadScheduleState();
+    const res = applySleepAdjustmentToTodayState(
+      current,
+      todayIso,
+      cond,
+      next?.isToday ? next.session : null,
+      profile,
+      workouts,
+    );
+    if (res.changed) {
+      onScheduleChanged?.();
+    }
+    setDowngradeNotice(
+      cond === 'cukup' && current.sleepBaselines?.[todayIso]
+        ? 'Target latihan hari ini dikembalikan ke 100% rencana asli.'
+        : null,
+    );
+  };
+
+  const handleApplySleepToSchedule = () => {
+    const effectiveCond: SleepCondition = sleepCondition ?? 'cukup';
+    saveDailySleepCondition(todayIso, effectiveCond);
+    const current = loadScheduleState();
+    const res = applySleepAdjustmentToTodayState(
+      current,
+      todayIso,
+      effectiveCond,
+      next?.isToday ? next.session : null,
+      profile,
+      workouts,
+    );
+    if (res.changed) {
+      onScheduleChanged?.();
+    }
+    setDowngradeNotice(
+      effectiveCond === 'cukup'
+        ? 'Jadwal hari ini dipulihkan ke target asli 100%.'
+        : effectiveCond === 'kurang'
+          ? 'Penyesuaian moderat (-20% volume, target HR -5 bpm) tersinkron ke Jadwal & Garmin.'
+          : 'Mode Pemulihan Z1 (maks 20 mnt · 125–138 bpm) tersinkron ke Jadwal & Garmin.',
+    );
   };
 
   const handleDowngradeToday = () => {
@@ -197,9 +251,13 @@ export default function Beranda({
     });
   };
 
-  const racePredictionsV2 = useMemo(
-    () => predictStandardDistancesV2(workouts, profile, workloadV2, now),
-    [workouts, profile, workloadV2], // eslint-disable-line react-hooks/exhaustive-deps
+  const unifiedPredictions = useMemo(
+    () =>
+      predictAllStandardDistancesFrom5K(workouts, {
+        targetSeconds: profile.targetTimeSec > 0 ? profile.targetTimeSec : undefined,
+        now,
+      }),
+    [workouts, profile.targetTimeSec], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const raceRemaining = raceIso ? remaining(raceIso, todayIso) : null;
@@ -230,7 +288,34 @@ export default function Beranda({
     (s) => s.status === 'warn' || s.status === 'replace',
   );
 
-  const s = next?.session;
+  const baseSessionToday =
+    next?.isToday && next.session
+      ? scheduleState.sleepBaselines?.[todayIso]?.original ?? next.session
+      : next?.session;
+
+  const sleepSynced =
+    next?.isToday && next.session
+      ? isSleepAdjustmentSynced(scheduleState, todayIso, sleepCondition, next.session)
+      : true;
+
+  const sleepPreview = useMemo(() => {
+    if (!next?.isToday || !baseSessionToday || !sleepCondition) return null;
+    if (sleepSynced) return null;
+    return adjustSessionForSleep({
+      session: baseSessionToday,
+      sleepCondition,
+      profile,
+      workouts,
+    });
+  }, [next?.isToday, baseSessionToday, sleepCondition, sleepSynced, profile, workouts]);
+
+  const s = sleepPreview ? sleepPreview.session : next?.session;
+  const activeSleepApplied: SleepCondition | null =
+    next?.isToday && s
+      ? scheduleState.sleepBaselines?.[todayIso]?.appliedSleep ??
+        (sleepCondition === 'kurang' || sleepCondition === 'pendek' ? sleepCondition : null)
+      : null;
+
   const showName = s && s.name && s.kind !== 'race' && !['Easy Run', 'Long Run'].includes(s.name);
   const rawTitle = s
     ? s.convertedFrom || s.test === 'maf'
@@ -248,20 +333,27 @@ export default function Beranda({
           : formatDateId(s.date)
       : '';
 
+  const displayDurationMin = s?.adjDurationMin ?? s?.durationMin ?? next?.durationMin ?? null;
   const targetDistanceOrDuration =
     next && s
       ? s.kind === 'race'
         ? profile.targetDistance
         : s.distanceKm != null
-          ? `${s.distanceKm.toFixed(1)} km`
-          : next.durationMin != null
-            ? `${Math.round(next.durationMin)} mnt`
+          ? `${s.distanceKm.toFixed(1)} km${displayDurationMin != null ? ` · ${Math.round(displayDurationMin)} mnt` : ''}`
+          : displayDurationMin != null
+            ? `${Math.round(displayDurationMin)} mnt`
             : 'Sesuai jadwal'
       : '–';
 
   const maxHr = resolveMaxHr(profile, workouts);
   const hrTuple: [number, number] | null =
-    next && s && next.hr ? [next.hr[0], s.hr?.[1] ?? next.hr[1]] : null;
+    next && s
+      ? s.hr
+        ? [s.hr[0], s.hr[1]]
+        : next.hr
+          ? [next.hr[0], next.hr[1]]
+          : null
+      : null;
   const formattedHr = next && s ? formatHrWithZone(hrTuple, s.zone, maxHr, zoneRestingHr(profile)) : null;
 
   const targetHrText =
@@ -299,8 +391,9 @@ export default function Beranda({
   ] as const;
   const garminDoneCount = garminChecklistIds.filter((id) => Boolean(checkedMap[id])).length;
 
-  const pred5k = racePredictionsV2['5K'];
-  const pred10k = racePredictionsV2['10K'];
+  const { base5K: base5kPred, byDistance: unifiedByDistance } = unifiedPredictions;
+  const pred5k = unifiedByDistance['5K'];
+  const pred10k = unifiedByDistance['10K'];
   const activeStdKey =
     profile.targetDistance === '5K' ||
     profile.targetDistance === '10K' ||
@@ -308,11 +401,10 @@ export default function Beranda({
     profile.targetDistance === '42.2K'
       ? profile.targetDistance
       : '5K';
-  const activePred = racePredictionsV2[activeStdKey];
+  const activePred = unifiedByDistance[activeStdKey];
   const secondaryKey = activeStdKey === '10K' ? '5K' : '10K';
-  const secondaryPred = racePredictionsV2[secondaryKey];
-  const hasRacePred = activePred.validSessionCount > 0 && activePred.realisticSeconds != null;
-  const topRaceEffort = activePred.topEfforts[0] ?? null;
+  const secondaryPred = unifiedByDistance[secondaryKey];
+  const hasRacePred = base5kPred.hasData && activePred.estimatedSec != null;
 
   return (
     <div className="space-y-4 pb-28 md:pb-4">
@@ -534,8 +626,13 @@ export default function Beranda({
           </div>
         </div>
 
-        {/* Rekomendasi Otomatis Turunkan Intensitas Jika Tidur < 5 jam atau EWMA ACWR > 1.35 */}
-        {dailyReadiness.shouldDowngrade && next?.session && (
+        {/* Peringatan Beban Tinggi (EWMA ACWR > 1.35) saat tidur tidak dalam mode pemulihan otomatis */}
+        {dailyReadiness.shouldDowngrade &&
+          next?.isToday &&
+          next.session &&
+          dailyReadiness.ewmaAcwr != null &&
+          dailyReadiness.ewmaAcwr > 1.35 &&
+          activeSleepApplied !== 'pendek' && (
           <div
             role="alert"
             onClick={(e) => e.stopPropagation()}
@@ -601,13 +698,64 @@ export default function Beranda({
                 <dt className="text-[11px] font-medium text-zinc-400">Target HR</dt>
                 <dd
                   className={`mt-1 font-mono text-base font-extrabold tabular-nums sm:text-lg ${
-                    next.hr ? 'text-[#BEF264]' : 'text-zinc-300'
+                    hrTuple ? 'text-[#BEF264]' : 'text-zinc-300'
                   }`}
                 >
                   {targetHrText}
                 </dd>
               </div>
             </dl>
+
+            {/* Badge Penyesuaian Otomatis Kondisi Tidur & Sinkronisasi Jadwal / Garmin */}
+            {next.isToday && s.kind !== 'race' && (activeSleepApplied === 'kurang' || activeSleepApplied === 'pendek' || !sleepSynced) && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                onKeyDown={(e) => e.stopPropagation()}
+                className={`relative mt-3 flex flex-col gap-2.5 rounded-2xl border p-3 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                  activeSleepApplied === 'pendek'
+                    ? 'border-sky-400/35 bg-sky-500/[0.08] text-sky-100'
+                    : 'border-amber-400/35 bg-amber-400/[0.08] text-amber-100'
+                }`}
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span
+                      className={`inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-extrabold uppercase tracking-wider ${
+                        activeSleepApplied === 'pendek'
+                          ? 'border-sky-400/40 bg-sky-400/15 text-sky-300'
+                          : 'border-amber-400/40 bg-amber-400/15 text-amber-300'
+                      }`}
+                    >
+                      {activeSleepApplied === 'pendek'
+                        ? 'Mode Pemulihan Z1'
+                        : 'Adaptasi Tidur -20%'}
+                    </span>
+                    {sleepSynced && (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#BEF264]">
+                        <CheckCircle2 size={12} aria-hidden />
+                        <span>Jadwal &amp; Garmin tersinkron</span>
+                      </span>
+                    )}
+                  </div>
+                  <p className="leading-relaxed text-zinc-200">
+                    {activeSleepApplied === 'pendek'
+                      ? SLEEP_PENDEK_NOTE
+                      : SLEEP_MODERATE_NOTE}
+                  </p>
+                </div>
+
+                {!sleepSynced && (
+                  <button
+                    type="button"
+                    onClick={handleApplySleepToSchedule}
+                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#BEF264] px-3 text-xs font-extrabold text-[#111312] transition hover:bg-[#d4f98a] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  >
+                    <RefreshCw size={13} aria-hidden />
+                    <span>Terapkan ke Jadwal Hari Ini</span>
+                  </button>
+                )}
+              </div>
+            )}
 
             <SessionNotesCard
               notes={s.note ?? (s as { notes?: string }).notes}
@@ -731,7 +879,14 @@ export default function Beranda({
       {next && (
         <ScheduleSessionModal
           open={sessionModalOpen}
-          next={next}
+          next={
+            {
+              ...next,
+              session: s ?? next.session,
+              durationMin: displayDurationMin ?? next.durationMin,
+              hr: hrTuple ?? next.hr,
+            } satisfies NextSession
+          }
           profile={profile}
           workouts={workouts}
           onClose={() => setSessionModalOpen(false)}
@@ -763,14 +918,14 @@ export default function Beranda({
             {hasRacePred && (
               <span
                 className={`text-[11px] font-bold ${
-                  activePred.confidence === 'tinggi'
+                  base5kPred.confidence === 'tinggi'
                     ? 'text-[#BEF264]'
-                    : activePred.confidence === 'sedang'
+                    : base5kPred.confidence === 'sedang'
                       ? 'text-sky-400'
                       : 'text-amber-300'
                 }`}
               >
-                Keyakinan: {activePred.confidenceLabel}
+                Keyakinan: {base5kPred.confidenceLabel}
               </span>
             )}
           </div>
@@ -783,23 +938,23 @@ export default function Beranda({
           <div className="grid grid-cols-2 gap-2.5">
             <div className="sport-subcard border-[#BEF264]/25 p-3">
               <div className="font-mono text-base font-extrabold tabular-nums text-[#BEF264] sm:text-lg">
-                {activeStdKey} · {activePred.realisticFormatted}
+                {activeStdKey} · {activePred.estimatedFormatted}
               </div>
               <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-300">
-                {activePred.realisticPaceSecPerKm != null
-                  ? `Pace ${fmtPace(activePred.realisticPaceSecPerKm)} /km`
+                {activePred.estimatedPaceSecPerKm != null
+                  ? `Pace ${fmtPace(activePred.estimatedPaceSecPerKm)} /km`
                   : '–'}
-                {topRaceEffort ? ` · VDOT ${dec(topRaceEffort.vdotScore, 1)}` : ''}
+                {base5kPred.vdotScore != null ? ` · VDOT ${dec(base5kPred.vdotScore, 1)}` : ''}
               </div>
             </div>
 
             <div className="sport-subcard p-3">
               <div className="font-mono text-base font-extrabold tabular-nums text-sky-400 sm:text-lg">
-                {secondaryKey} · {secondaryPred.realisticFormatted ?? pred10k.realisticFormatted ?? pred5k.realisticFormatted ?? '–'}
+                {secondaryKey} · {secondaryPred.estimatedFormatted ?? pred10k.estimatedFormatted ?? pred5k.estimatedFormatted ?? '–'}
               </div>
               <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
-                {secondaryPred.realisticPaceSecPerKm != null
-                  ? `Pace ${fmtPace(secondaryPred.realisticPaceSecPerKm)} /km`
+                {secondaryPred.estimatedPaceSecPerKm != null
+                  ? `Pace ${fmtPace(secondaryPred.estimatedPaceSecPerKm)} /km`
                   : 'Simulasi jarak lomba'}
               </div>
             </div>
@@ -807,7 +962,7 @@ export default function Beranda({
         ) : (
           <div className="sport-subcard p-3.5">
             <p className="text-xs font-semibold text-zinc-200">
-              Belum ada riwayat lari ≥ 1,5 km dalam 56 hari terakhir
+              Belum ada segmen lari aktif ≥ 1,5 km dalam 42 hari terakhir
             </p>
             <p className="mt-0.5 text-[11px] text-zinc-400">
               Ketuk untuk simulasi target split negatif &amp; checklist jam Garmin.

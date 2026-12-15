@@ -6,13 +6,12 @@ import {
   wipeLocalKeys,
 } from './localKeys.ts';
 
-test('ALL_LOCAL_KEYS mencakup kunci sepatu, jadwal, program kustom, sleep score, K5, dan backup tanpa duplikat', () => {
+test('ALL_LOCAL_KEYS mencakup kunci sepatu, jadwal, program kustom, K5, dan backup tanpa duplikat', () => {
   assert.equal(new Set(ALL_LOCAL_KEYS).size, ALL_LOCAL_KEYS.length);
   for (const required of [
     'laju_shoes_v1',
     'laju_shoe_v1',
     'laju_schedule_v1',
-    'laju_sleep_score_v1',
     'laju_plan_mode_v1',
     'laju_maf_adj_v1',
     'laju_k5_v1',
@@ -49,6 +48,7 @@ test('migrateLegacyLocalStorage memigrasikan kunci pacelab lama ke laju_* tanpa 
 test('wipeLocalKeys menghapus seluruh kunci LAJU serta kunci lama dan tetap melanjutkan bila ada yang gagal', () => {
   const store = new Map<string, string>(ALL_LOCAL_KEYS.map((k) => [k, '1']));
   store.set('pacelab.schedule', 'old');
+  store.set('laju_sleep_score_v1', '{"score":80}');
   store.set('kunci_lain_bukan_laju', 'aman');
   let throwOnce = true;
 
@@ -65,6 +65,7 @@ test('wipeLocalKeys menghapus seluruh kunci LAJU serta kunci lama dan tetap mela
   assert.equal(failed, 1);
   assert.equal(store.get('kunci_lain_bukan_laju'), 'aman');
   assert.equal(store.has('laju_schedule_v1'), false);
+  assert.equal(store.has('laju_sleep_score_v1'), false);
   assert.equal(store.has('pacelab.schedule'), false);
   assert.equal(store.has('laju_shoes_v1'), true);
 });

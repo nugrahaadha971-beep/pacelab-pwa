@@ -1,4 +1,4 @@
-import type { IntervalLap, LapSplit } from '../../analytics/types.ts';
+import type { IntervalLap, LapSplit, LapStepType } from '../../analytics/types.ts';
 import type { Activity, ActivityPoint, SportKind } from './activityModel.ts';
 import { decodeFit, type FitMessage } from './fitDecoder.ts';
 import { formatFitDeviceName } from './garminProducts.ts';
@@ -291,7 +291,22 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
   }
 
   // Ekstraksi pesan FIT `lap` (globalMsgNum 19) untuk Split per Lap (Interval)
-  const intervalLaps: IntervalLap[] = [];
+  interface RawFitLapEntry {
+    lap: number;
+    rawIntensity: number | null;
+    lapTrigger: number | null;
+    wktStepIndex: number | null;
+    durationSec: number;
+    distanceKm: number;
+    paceSec: number;
+    avgHr: number | null;
+    maxHr: number | null;
+    avgCadence: number | null;
+    avgStepLengthM: number | null;
+    calories: number | null;
+  }
+
+  const rawIntervalLaps: RawFitLapEntry[] = [];
   let prevLapEndMs: number | null = startedAtMs;
   for (let i = 0; i < lapMsgs.length; i++) {
     const lap = lapMsgs[i];
@@ -331,6 +346,10 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
     const ptSteps = lapPts.map((p) => p.stepLengthM).filter((x): x is number => x != null && x > 0);
 
     const lapHr = num(lap, 15) ?? (mean(ptHrs) != null ? Math.round(mean(ptHrs)!) : null);
+    const ptMaxHr = ptHrs.length > 0 ? Math.round(Math.max(...ptHrs)) : null;
+    const lapMaxHrRaw = num(lap, 16);
+    const lapMaxHr =
+      lapMaxHrRaw != null && lapMaxHrRaw > 0 ? Math.round(lapMaxHrRaw) : ptMaxHr;
     const lapCadRaw = num(lap, 17);
     const lapCadSpm =
       lapCadRaw != null && lapCadRaw > 0
@@ -355,18 +374,73 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
       rawStep != null && rawStep >= 0.3 && rawStep <= 2.8 ? Math.round(rawStep * 100) / 100 : null;
 
     if (durSec > 0 || lapDistM > 0) {
-      intervalLaps.push({
-        lap: i + 1,
+      rawIntervalLaps.push({
+        lap: rawIntervalLaps.length + 1,
+        rawIntensity: num(lap, 23),
+        lapTrigger: num(lap, 24),
+        wktStepIndex: num(lap, 71),
         durationSec: Math.round(durSec),
         distanceKm: Math.round((lapDistM / 1000) * 1000) / 1000,
         paceSec: paceSec > 0 && Number.isFinite(paceSec) ? Math.round(paceSec * 10) / 10 : 0,
         avgHr: lapHr != null ? Math.round(lapHr) : null,
-        ...(lapCadSpm != null ? { avgCadence: lapCadSpm } : {}),
-        ...(avgStepLengthM != null ? { avgStepLengthM } : {}),
-        ...(lapCal != null && lapCal >= 0 ? { calories: Math.round(lapCal) } : {}),
+        maxHr: lapMaxHr,
+        avgCadence: lapCadSpm,
+        avgStepLengthM,
+        calories: lapCal != null && lapCal >= 0 ? Math.round(lapCal) : null,
       });
     }
   }
+
+  const hasExplicitStepMeta = rawIntervalLaps.some(
+    (l) =>
+      l.wktStepIndex != null ||
+      (l.rawIntensity != null && (l.rawIntensity === 1 || l.rawIntensity === 2 || l.rawIntensity === 3 || l.rawIntensity === 4 || l.rawIntensity === 5)),
+  );
+  const nonFinalLaps = rawIntervalLaps.slice(0, Math.max(0, rawIntervalLaps.length - 1));
+  const looksAutoDistanceLap =
+    nonFinalLaps.length > 0 &&
+    nonFinalLaps.every(
+      (l) => l.lapTrigger === 2 || (l.lapTrigger == null && l.distanceKm >= 0.95 && l.distanceKm <= 1.05),
+    );
+  const paceCandidates = rawIntervalLaps
+    .filter((l) => l.durationSec >= 10 && l.paceSec > 0 && Number.isFinite(l.paceSec))
+    .map((l) => l.paceSec);
+  const minLapPace = paceCandidates.length > 0 ? Math.min(...paceCandidates) : 0;
+  const maxLapPace = paceCandidates.length > 0 ? Math.max(...paceCandidates) : 0;
+  const hasPaceContrast =
+    !hasExplicitStepMeta &&
+    !looksAutoDistanceLap &&
+    rawIntervalLaps.length >= 3 &&
+    minLapPace > 0 &&
+    maxLapPace >= minLapPace * 1.28;
+  const contrastCutoffPace = hasPaceContrast ? Math.sqrt(minLapPace * maxLapPace) : 0;
+
+  const intervalLaps: IntervalLap[] = rawIntervalLaps.map((l) => {
+    let stepType: LapStepType = 'lap';
+    if (hasExplicitStepMeta) {
+      if (l.rawIntensity === 2) stepType = 'warmup';
+      else if (l.rawIntensity === 3) stepType = 'cooldown';
+      else if (l.rawIntensity === 1 || l.rawIntensity === 4) stepType = 'recover';
+      else if (l.rawIntensity === 0 || l.rawIntensity === 5) stepType = 'run';
+      else if (l.rawIntensity === 6) stepType = 'lap';
+      else if (l.wktStepIndex != null) stepType = 'run';
+    } else if (hasPaceContrast && l.paceSec > 0) {
+      stepType = l.paceSec <= contrastCutoffPace ? 'run' : 'recover';
+    }
+
+    return {
+      lap: l.lap,
+      stepType,
+      durationSec: l.durationSec,
+      distanceKm: l.distanceKm,
+      paceSec: l.paceSec,
+      avgHr: l.avgHr,
+      ...(l.maxHr != null ? { maxHr: l.maxHr } : {}),
+      ...(l.avgCadence != null ? { avgCadence: l.avgCadence } : {}),
+      ...(l.avgStepLengthM != null ? { avgStepLengthM: l.avgStepLengthM } : {}),
+      ...(l.calories != null ? { calories: l.calories } : {}),
+    };
+  });
 
   const sessMaxCadRaw = num(sess, 19);
   const sessMaxCad =

@@ -8,8 +8,17 @@ export type SaveOutcome = 'saved' | 'shared' | 'downloaded' | 'cancelled';
 
 /** Batas panjang data-URI (karakter, setelah di-encode). Di atasnya dipakai Blob URL; Chrome membatasi URL ±2 MB. */
 export const DATA_URI_MAX_CHARS = 1_500_000;
+/** Batas aman ukuran berkas cadangan JSON sebelum dibaca penuh ke memori (20 MB). */
+export const MAX_BACKUP_FILE_BYTES = 20 * 1024 * 1024;
 const MIME = 'application/json';
 const SHARE_TITLE = 'Cadangan Data LAJU';
+
+export function assertBackupFileSize(file: Pick<File, 'size'>): void {
+  if (typeof file.size === 'number' && Number.isFinite(file.size) && file.size > MAX_BACKUP_FILE_BYTES) {
+    const mb = (file.size / (1024 * 1024)).toFixed(1).replace('.', ',');
+    throw new Error(`Ukuran berkas cadangan terlalu besar (${mb} MB). Batas maksimal adalah 20 MB.`);
+  }
+}
 
 interface FileWritable {
   write(data: string): Promise<void>;

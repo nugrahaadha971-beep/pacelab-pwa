@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import { BarChart3, History } from 'lucide-react';
 import type { AchievementStatus } from '../analytics/achievements';
 import type { UserProfile, Workout } from '../analytics/types';
 import Analitik from './Analitik';
+import GlossarySheet from './GlossarySheet';
 import Riwayat from './Riwayat';
-import { ScreenHeader } from './ui';
 
 export type StatistikSubTab = 'analitik' | 'riwayat';
 
@@ -19,60 +20,93 @@ interface StatistikProps {
 export default function Statistik({
   profile,
   workouts,
-  achievements = [],
   reload,
   subTab,
   onSubTabChange,
 }: StatistikProps) {
+  const [glossaryOpen, setGlossaryOpen] = useState(false);
+  const [glossaryTermId, setGlossaryTermId] = useState<string | null>(null);
+
+  const openGlossary = (termId?: string) => {
+    setGlossaryTermId(termId ?? null);
+    setGlossaryOpen(true);
+  };
+
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <ScreenHeader title="Statistik" subtitle="Ringkasan performa & riwayat aktivitas" />
+    <div className="space-y-3.5 pb-28">
+      {/* Header 1 Baris Segaris: Judul di kiri, Analitik | Riwayat + Tombol ? Kamus di kanan */}
+      <header className="flex items-center justify-between gap-2">
+        <h1 className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+          Statistik
+        </h1>
 
-        <div
-          role="tablist"
-          aria-label="Tampilan Statistik"
-          className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-[#121215] p-1 sm:w-64"
-        >
+        <div className="flex items-center gap-1.5">
+          <div
+            role="tablist"
+            aria-label="Tampilan Statistik"
+            className="inline-flex rounded-xl border border-[#23232A] bg-[#131317] p-1"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'analitik'}
+              onClick={() => onSubTabChange('analitik')}
+              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                subTab === 'analitik'
+                  ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
+                  : 'font-bold text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              <BarChart3 size={14} aria-hidden />
+              <span>Analitik</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={subTab === 'riwayat'}
+              onClick={() => onSubTabChange('riwayat')}
+              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                subTab === 'riwayat'
+                  ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
+                  : 'font-bold text-zinc-400 hover:text-zinc-100'
+              }`}
+            >
+              <History size={14} aria-hidden />
+              <span>Riwayat</span>
+            </button>
+          </div>
+
           <button
             type="button"
-            role="tab"
-            aria-selected={subTab === 'analitik'}
-            onClick={() => onSubTabChange('analitik')}
-            className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-              subTab === 'analitik'
-                ? 'bg-[#BEF264] text-[#09090B]'
-                : 'text-zinc-400 hover:text-zinc-100'
-            }`}
+            onClick={() => openGlossary()}
+            aria-label="Buka Kamus Istilah Lari"
+            title="Kamus Istilah Lari"
+            className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl border border-[#23232A] bg-[#131317] font-mono text-sm font-extrabold text-[#BEF264] transition hover:border-[#BEF264]/50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
-            <BarChart3 size={15} aria-hidden />
-            <span>Analitik</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={subTab === 'riwayat'}
-            onClick={() => onSubTabChange('riwayat')}
-            className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-              subTab === 'riwayat'
-                ? 'bg-[#BEF264] text-[#09090B]'
-                : 'text-zinc-400 hover:text-zinc-100'
-            }`}
-          >
-            <History size={15} aria-hidden />
-            <span>Riwayat</span>
+            ?
           </button>
         </div>
-      </div>
+      </header>
 
       {subTab === 'analitik' ? (
-        <Analitik profile={profile} workouts={workouts} achievements={achievements} embedded />
+        <Analitik
+          profile={profile}
+          workouts={workouts}
+          embedded
+          onOpenGlossary={openGlossary}
+        />
       ) : (
         <div className="mx-auto max-w-4xl">
           <Riwayat profile={profile} workouts={workouts} reload={reload} embedded />
         </div>
       )}
+
+      <GlossarySheet
+        open={glossaryOpen}
+        initialTermId={glossaryTermId}
+        onClose={() => setGlossaryOpen(false)}
+      />
     </div>
   );
 }

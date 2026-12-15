@@ -250,26 +250,6 @@ export function calcAllShoesMileage(
   });
 }
 
-export function loadShoeConfig(): ShoeConfig {
-  try {
-    const raw = localStorage.getItem(SHOE_KEY);
-    if (!raw) return { ...DEFAULT_SHOE };
-    return normalizeShoeConfig(JSON.parse(raw));
-  } catch {
-    return { ...DEFAULT_SHOE };
-  }
-}
-
-export function saveShoeConfig(shoe: ShoeConfig): ShoeConfig {
-  const normalized = normalizeShoeConfig(shoe);
-  try {
-    localStorage.setItem(SHOE_KEY, JSON.stringify(normalized));
-  } catch {
-    /* penyimpanan tidak tersedia: abaikan */
-  }
-  return normalized;
-}
-
 export function calcShoeMileage(
   workouts: ReadonlyArray<Pick<Workout, 'date' | 'distanceKm'>>,
   shoe: ShoeConfig,

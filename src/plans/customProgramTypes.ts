@@ -1,0 +1,183 @@
+// Tipe data, konstanta hari, dan pembuat hari default untuk CustomProgram.
+import type { HrZoneNumber } from './hrZones.ts';
+import type { IsoDate } from './scheduleDates.ts';
+
+export type CustomProgramLevel = 'beginner' | 'intermediate' | 'advanced' | 'custom';
+export type CustomProgramGoalType = 'fitness' | '5k' | '10k' | 'custom';
+export type CustomProgramStatus = 'active' | 'completed';
+export type CustomDaySessionType =
+  | 'rest'
+  | 'easy_z2'
+  | 'run_walk'
+  | 'quality_8020'
+  | 'tempo'
+  | 'long_run'
+  | 'recovery';
+
+export interface CustomDaySession {
+  dayOfWeek: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  dayLabel?: string;
+  sessionType: CustomDaySessionType;
+  title: string;
+  durationMin: number | null;
+  distanceKm: number | null;
+  repeatCount?: number | null;
+  workSec?: number | null;
+  recoverSec?: number | null;
+  targetHrMin: number | null;
+  targetHrMax: number | null;
+  hrZone?: HrZoneNumber;
+  targetPaceMinSecPerKm: number | null;
+  targetPaceMaxSecPerKm: number | null;
+  warmupSec?: number | null;
+  warmupZone?: HrZoneNumber;
+  cooldownSec?: number | null;
+  cooldownZone?: HrZoneNumber;
+  notes?: string;
+}
+
+export interface CustomProgramWeek {
+  weekNumber: number;
+  theme: string;
+  isDeload: boolean;
+  days: CustomDaySession[];
+}
+
+export interface CustomProgram {
+  id: string;
+  name: string;
+  level: CustomProgramLevel;
+  goalType: CustomProgramGoalType;
+  totalWeeks: number; // 1..12
+  restDays: number[]; // array 0..6, default [1, 4] (Senin & Kamis)
+  weeks: CustomProgramWeek[];
+  startDate: IsoDate;
+  status: CustomProgramStatus;
+  generationLevel: number; // default 1
+  sourceTemplateId?: string;
+  createdAt?: number;
+  updatedAt?: number;
+}
+
+export const DAY_ORDER_MON_FIRST: readonly (0 | 1 | 2 | 3 | 4 | 5 | 6)[] = [1, 2, 3, 4, 5, 6, 0];
+export const DAY_LABEL_ID: Record<number, string> = {
+  0: 'Minggu',
+  1: 'Senin',
+  2: 'Selasa',
+  3: 'Rabu',
+  4: 'Kamis',
+  5: 'Jumat',
+  6: 'Sabtu',
+};
+
+export const DEFAULT_REST_DAYS: number[] = [1, 4];
+
+export function makeDefaultRestDay(dayOfWeek: 0 | 1 | 2 | 3 | 4 | 5 | 6): CustomDaySession {
+  return {
+    dayOfWeek,
+    dayLabel: DAY_LABEL_ID[dayOfWeek],
+    sessionType: 'rest',
+    title: 'Libur Lari (Rest Total)',
+    durationMin: null,
+    distanceKm: null,
+    repeatCount: null,
+    workSec: null,
+    recoverSec: null,
+    targetHrMin: null,
+    targetHrMax: null,
+    targetPaceMinSecPerKm: null,
+    targetPaceMaxSecPerKm: null,
+    notes: 'Istirahat penuh atau peregangan ringan 10 menit.',
+  };
+}
+
+export function makeDefaultActiveDay(
+  dayOfWeek: 0 | 1 | 2 | 3 | 4 | 5 | 6,
+  sessionType: Exclude<CustomDaySessionType, 'rest'> = 'easy_z2',
+): CustomDaySession {
+  const defaults: Record<Exclude<CustomDaySessionType, 'rest'>, Omit<CustomDaySession, 'dayOfWeek' | 'dayLabel'>> = {
+    easy_z2: {
+      sessionType: 'easy_z2',
+      title: 'Easy Z2 Aerobik',
+      durationMin: 35,
+      distanceKm: 5,
+      repeatCount: null,
+      workSec: null,
+      recoverSec: null,
+      targetHrMin: 125,
+      targetHrMax: 145,
+      targetPaceMinSecPerKm: 435,
+      targetPaceMaxSecPerKm: 495,
+    },
+    run_walk: {
+      sessionType: 'run_walk',
+      title: 'Run-Walk Z1–Z2',
+      durationMin: 30,
+      distanceKm: 3.0,
+      repeatCount: 6,
+      workSec: 90,
+      recoverSec: 120,
+      targetHrMin: 115,
+      targetHrMax: 142,
+      targetPaceMinSecPerKm: 555,
+      targetPaceMaxSecPerKm: 720,
+    },
+    quality_8020: {
+      sessionType: 'quality_8020',
+      title: 'Quality 80:20 Interval',
+      durationMin: 35,
+      distanceKm: 5.0,
+      repeatCount: 5,
+      workSec: 90,
+      recoverSec: 120,
+      targetHrMin: 152,
+      targetHrMax: 170,
+      targetPaceMinSecPerKm: 390,
+      targetPaceMaxSecPerKm: 465,
+    },
+    tempo: {
+      sessionType: 'tempo',
+      title: 'Cruise Tempo 20%',
+      durationMin: 38,
+      distanceKm: 6.0,
+      repeatCount: 2,
+      workSec: 480,
+      recoverSec: 120,
+      targetHrMin: 162,
+      targetHrMax: 178,
+      targetPaceMinSecPerKm: 340,
+      targetPaceMaxSecPerKm: 375,
+    },
+    long_run: {
+      sessionType: 'long_run',
+      title: 'Long Run Z2',
+      durationMin: 55,
+      distanceKm: 7.5,
+      repeatCount: null,
+      workSec: null,
+      recoverSec: null,
+      targetHrMin: 125,
+      targetHrMax: 145,
+      targetPaceMinSecPerKm: 440,
+      targetPaceMaxSecPerKm: 510,
+    },
+    recovery: {
+      sessionType: 'recovery',
+      title: 'Recovery Easy 25 Menit',
+      durationMin: 25,
+      distanceKm: 3.0,
+      repeatCount: null,
+      workSec: null,
+      recoverSec: null,
+      targetHrMin: 110,
+      targetHrMax: 132,
+      targetPaceMinSecPerKm: 520,
+      targetPaceMaxSecPerKm: 630,
+    },
+  };
+  return {
+    dayOfWeek,
+    dayLabel: DAY_LABEL_ID[dayOfWeek],
+    ...defaults[sessionType],
+  };
+}

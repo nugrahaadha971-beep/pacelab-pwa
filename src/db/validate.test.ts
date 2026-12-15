@@ -176,7 +176,8 @@ test('normalizeWorkout menjaga field biomekanik, kalori, dan intervalLaps serta 
     walkAvgHr: 118,
     laps: [{ km: 1, paceSec: 410, avgHr: 145, avgCadence: 174, avgStepLengthM: 0.97 }],
     intervalLaps: [
-      { lap: 1, durationSec: 300, distanceKm: 1.0, paceSec: 300, avgHr: 162, avgCadence: 180, avgStepLengthM: 1.11, calories: 78 },
+      { lap: 1, stepType: 'run', durationSec: 300, distanceKm: 1.0, paceSec: 300, avgHr: 162, maxHr: 181, avgCadence: 180, avgStepLengthM: 1.11, calories: 78 },
+      { lap: 2, stepType: 'invalid_step', durationSec: 60, distanceKm: 0.1, paceSec: 600, avgHr: 130, maxHr: -5 },
       { lap: 'invalid' },
     ],
   });
@@ -192,8 +193,12 @@ test('normalizeWorkout menjaga field biomekanik, kalori, dan intervalLaps serta 
   assert.equal(rich.walkAvgHr, 118);
   assert.equal(rich.laps[0].avgCadence, 174);
   assert.equal(rich.laps[0].avgStepLengthM, 0.97);
-  assert.equal(rich.intervalLaps?.length, 1);
+  assert.equal(rich.intervalLaps?.length, 2);
+  assert.equal(rich.intervalLaps?.[0].stepType, 'run');
+  assert.equal(rich.intervalLaps?.[0].maxHr, 181);
   assert.equal(rich.intervalLaps?.[0].avgStepLengthM, 1.11);
+  assert.equal(rich.intervalLaps?.[1].stepType, undefined);
+  assert.equal(rich.intervalLaps?.[1].maxHr, undefined);
 });
 
 

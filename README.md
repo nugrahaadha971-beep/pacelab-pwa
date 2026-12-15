@@ -29,8 +29,7 @@ VITE_DEV_HOST=0.0.0.0 VITE_DEV_ALLOWED_HOSTS=<ip-atau-host-lan> npx vite
 
 ## Kunci `localStorage` aktif & migrasi kunci lama
 Daftar kunci aktif di kode saat ini (`src/db/localKeys.ts` dan store terkait):
-- `laju_schedule_v1` — penyesuaian jadwal latihan & penyelesaian manual (ikut diekspor/impor di cadangan JSON field `schedule`).
-- `laju_sleep_score_v1` — skor tidur harian.
+- `laju_schedule_v1` — penyesuaian jadwal latihan, penyelesaian manual, dan skor tidur harian (ikut diekspor/impor di cadangan JSON field `schedule`).
 - `laju_shoes_v1` — daftar sepatu lari aktif/pensiun.
 - `laju_shoe_v1` — konfigurasi sepatu tunggal (dipertahankan untuk kompatibilitas migrasi).
 - `laju_plan_mode_v1` — mode pilihan program (`auto`, `progressive5k`, `nike5k`, `maf`, atau `custom`).
@@ -42,7 +41,7 @@ Daftar kunci aktif di kode saat ini (`src/db/localKeys.ts` dan store terkait):
 - `laju_achievements_v1` — pencapaian & badge bertingkat (juga disinkronkan ke IndexedDB `achievements`).
 - Kunci metadata internal database: `laju_db_migrated_v1`, `laju_schema_version`.
 
-Kunci lama `pacelab.*` / `pacelab_*` (`pacelab.schedule`, `pacelab_shoes`, `pacelab_shoe`, `pacelab.planMode`, `pacelab.mafAdj`, `pacelab.k5`, `pacelab.lastBackup`) adalah **kunci warisan (legacy)** yang dimigrasikan otomatis satu kali ke kunci `laju_*` oleh `migrateLegacyLocalStorage()` di `src/db/localKeys.ts`, dan ikut dibersihkan oleh aksi *"Hapus semua data lokal"*.
+Kunci lama `pacelab.*` / `pacelab_*` (`pacelab.schedule`, `pacelab_shoes`, `pacelab_shoe`, `pacelab.planMode`, `pacelab.mafAdj`, `pacelab.k5`, `pacelab.lastBackup`) adalah **kunci warisan (legacy)** yang dimigrasikan otomatis satu kali ke kunci `laju_*` oleh `migrateLegacyLocalStorage()` di `src/db/localKeys.ts`, dan ikut dibersihkan (bersama kunci warisan `laju_sleep_score_v1`) oleh aksi *"Hapus semua data lokal"*.
 
 ## v1.5.0 — Rencana 8 Minggu Nike Run Club 5K
 - Data: `src/plans/nike5k.ts` (8 minggu + Hari-H). Urutan sesi mengikuti urutan teks PDF; PDF tidak mencantumkan nama hari.
@@ -65,7 +64,7 @@ Kunci lama `pacelab.*` / `pacelab_*` (`pacelab.schedule`, `pacelab_shoes`, `pace
 - Fase 4 (grafik Recharts, lima tab, UI backup, ikon PWA) belum dikerjakan.
 
 ## v1.9.0 — Fase 4 tuntas
-- `.github/workflows/deploy.yml`: build dan deploy otomatis ke GitHub Pages pada push ke `main`. Di pengaturan repositori, pilih Settings → Pages → Source: GitHub Actions. Commit `package-lock.json` agar `npm ci` dipakai; tanpa lockfile, workflow memakai `npm install`.
+- `.github/workflows/deploy.yml`: build dan deploy otomatis ke GitHub Pages pada push ke `main` menggunakan `npm ci` dengan `package-lock.json` yang di-commit. Di pengaturan repositori, pilih Settings → Pages → Source: GitHub Actions.
 - Tes tidak dijalankan di workflow karena butuh Node 22+ (`--experimental-strip-types`), sedangkan workflow memakai Node 20.
 - `UserProfile.weeklyTargetKm` dan `Workout.note` bersifat opsional, sehingga data lama tetap kompatibel.
 - Filter kategori jarak memakai jarak lomba terdekat dengan selisih ≤ 10%. Sesi di luar itu hanya tampil di "Semua jarak".
@@ -225,11 +224,10 @@ Setiap sesi latihan kini dievaluasi terhadap zona targetnya, bukan hanya dicatat
 ## v2.3.1 — Perbaikan bug & keandalan inti
 - **ACWR pengguna baru (`BUG-01`)**: baseline kronis 28 hari dibagi jumlah minggu riwayat yang tersedia (`Math.min(4, historyDays / 7)`) dan membutuhkan minimal 14 hari riwayat (`ACWR_MIN_HISTORY_DAYS = 14`) sebelum dinilai, sehingga pelari baru tidak otomatis berstatus `high_fatigue`.
 - **Validasi input & cadangan (`BUG-02`..`BUG-05`)**: menolak durasi `0`, jarak `> 300 km`, dan pace di luar `2:00–20:00 /km`; melarang target waktu `0` dan mengatur batas rentang usia (`10–100`), Resting HR (`30–120`), Max HR (`> Resting HR`, maks `230`); melaporkan sesi rusak yang dilewati saat impor; menyertakan data sepatu & preferensi (`laju_shoes_v1`, `laju_plan_mode_v1`, `laju_maf_adj_v1`, `laju_k5_v1`, beserta migrasi dari kunci legacy `pacelab_*` / `pacelab.*`) ke cadangan JSON v3 (`prefs`) tanpa mengekspor API key Gemini; memastikan "Hapus semua data lokal" membersihkan seluruh kunci di `ALL_LOCAL_KEYS` termasuk kunci warisan `pacelab.*` / `pacelab_*`.
-- **Parser & ketahanan (`BUG-06`..`BUG-12`)**: pace lap GPX/FIT memakai waktu bergerak (mengabaikan jeda/auto-pause); deteksi spm (`toSpm`) tidak menggandakan cadence `>= 120`; pemuatan IndexedDB dibungkus `try/catch` dengan layar pemulihan; `npm start` menjalankan server produksi `tsx server.ts` sementara `npm run dev` memakai `tsx server.ts --dev`; cache Pelatih AI menyertakan tanda tangan sesi (jenis, RPE, HR, jarak, durasi), profil, dan program; batas waktu per model Gemini pada klien (`aiCoach.ts`) dinaikkan menjadi 30 detik (anggaran total 75 detik) dengan penutupan stream respons; endpoint server `/api/race-day-analyze` (`server.ts`) memakai batas 30 detik per model dengan anggaran total 40 detik (di bawah batas abort klien 45 detik di `raceDayAnalyzer.ts`), mendukung `GEMINI_MODELS` (daftar dipisah koma, default `gemini-4-hydrogen`), sanitasi snapshot, pembatas laju per IP, dan tanpa membocorkan error mentah ke klien.
-- **Konfigurasi model Gemini**: atur `GEMINI_MODELS=gemini-4-hydrogen,gemini-2.5-flash` di `.env` (urutan prioritas cadangan).
+- **Parser & ketahanan (`BUG-06`..`BUG-12`)**: pace lap GPX/FIT memakai waktu bergerak (mengabaikan jeda/auto-pause); deteksi spm (`toSpm`) tidak menggandakan cadence `>= 120`; pemuatan IndexedDB dibungkus `try/catch` dengan layar pemulihan; aplikasi berjalan **100% *local-first offline*** di browser/PWA (`npm run dev` / `npm run preview` memakai Vite di port 3000) tanpa server backend maupun panggilan API eksternal.
 
 ## v2.4.0 — Peningkatan & fitur baru
-- **Peningkatan (`IMP-01`..`IMP-08`)**: endpoint relatif `'api/race-day-analyze'`; font `@fontsource/dm-sans` dan `@fontsource/jetbrains-mono` dibundel offline dan tag Google Fonts CDN dihapus; FIT/GPX non-lari (sepeda, renang, dayung, ski) ditolak saat jenis olahraga terdeteksi; opsi jenis kelamin (`male`/`female`) untuk koefisien Banister TRIMP (`0,86 / 1,67` untuk wanita); kunci `'laju_k5_v1'` (migrasi otomatis dari `'pacelab.k5'`) dipusatkan di `src/plans/k5Store.ts`; CI memakai Node 22 + `npm ci`; `steadyDrift` membatasi perhitungan cardiac drift pada sesi `easy` dan `long_run`.
+- **Peningkatan (`IMP-01`..`IMP-08`)**: seluruh analitik, penasihat pemulihan, dan strategi pacing diproses lokal di perangkat; font `@fontsource/dm-sans` dan `@fontsource/jetbrains-mono` dibundel offline dan tag Google Fonts CDN dihapus; FIT/GPX non-lari (sepeda, renang, dayung, ski) ditolak saat jenis olahraga terdeteksi; opsi jenis kelamin (`male`/`female`) untuk koefisien Banister TRIMP (`0,86 / 1,67` untuk wanita); kunci `'laju_k5_v1'` (migrasi otomatis dari `'pacelab.k5'`) dipusatkan di `src/plans/k5Store.ts`; CI memakai Node 22 + `npm ci`; `steadyDrift` membatasi perhitungan cardiac drift pada sesi `easy` dan `long_run`.
 - **Fitur (`FEAT-01`..`FEAT-05`)**:
   1. Mode restore **Gabung** (melewati duplikat via `isDuplicate`) dan unduh otomatis salinan pengaman sebelum **Ganti semua**.
   2. Edit sesi lengkap di Riwayat (tanggal, jarak, durasi untuk sesi manual, RPE 1–10, jenis sesi, sepatu, catatan) dengan hitung ulang TRIMP & EF otomatis lewat `finalizeWorkout`.

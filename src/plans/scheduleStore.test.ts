@@ -83,6 +83,7 @@ test('saveScheduleState, sleepScore, sesi kustom, preset, dan reset tersimpan ko
   let state = loadScheduleState();
   state = setSleepScoreState(state, '2026-11-20', 92);
   assert.equal(getSleepScoreForDate(state, '2026-11-20'), 92);
+  assert.equal(localStorage.getItem('laju_sleep_score_v1'), null);
   assert.equal(DEFAULT_SLEEP_SCORE, null);
   assert.equal(getSleepScoreForDate(state, '2026-11-21'), null);
 
