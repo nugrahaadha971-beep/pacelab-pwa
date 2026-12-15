@@ -32,11 +32,11 @@ const TONE_BAR: Record<InsightTone, string> = {
 };
 
 const HERO_SURFACE: Record<InsightTone, string> = {
-  good: 'border-[#BEF264]/25 bg-[#171A18]',
-  warn: 'border-amber-400/25 bg-[#171A18]',
-  bad: 'border-rose-500/30 bg-[#171A18]',
-  info: 'border-sky-400/25 bg-[#171A18]',
-  neutral: 'border-white/10 bg-[#171A18]',
+  good: 'border-[#BEF264]/25 bg-[#121216]',
+  warn: 'border-amber-400/25 bg-[#121216]',
+  bad: 'border-rose-500/30 bg-[#121216]',
+  info: 'border-sky-400/25 bg-[#121216]',
+  neutral: 'border-white/10 bg-[#121216]',
 };
 
 const BASIC_GUIDE_ITEMS = [
@@ -126,7 +126,7 @@ export default function BeginnerAnalytics({
           <button
             type="button"
             onClick={() => onOpenGlossary(hero.glossaryId)}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 self-start whitespace-nowrap rounded-xl border border-white/15 bg-[#1E2220] px-3.5 text-xs font-bold text-[#BEF264] transition hover:border-[#BEF264]/40 hover:bg-[#252A27] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:self-auto"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 self-start whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-3.5 text-xs font-bold text-[#BEF264] transition hover:border-[#BEF264]/40 hover:bg-[#222229] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:self-auto"
           >
             <span>Pelajari istilah</span>
             <ArrowRight size={14} aria-hidden />
@@ -203,16 +203,43 @@ export default function BeginnerAnalytics({
 
         <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           <div className="sport-subcard p-3.5">
-            <div className="text-[11px] font-medium text-zinc-400">EWMA ACWR</div>
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[11px] font-medium text-zinc-400">EWMA ACWR</span>
+              <span
+                className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums ${
+                  workloadV2.ewmaAcwr == null
+                    ? 'border-white/10 bg-[#121216] text-zinc-400'
+                    : workloadV2.ewmaAcwr > 1.5
+                      ? 'border-rose-500/40 bg-rose-500/15 text-rose-400'
+                      : workloadV2.ewmaAcwr > 1.3
+                        ? 'border-amber-400/40 bg-amber-400/15 text-amber-300'
+                        : workloadV2.ewmaAcwr >= 0.8
+                          ? 'border-[#BEF264]/35 bg-[#BEF264]/15 text-[#BEF264]'
+                          : 'border-sky-400/35 bg-sky-400/15 text-sky-300'
+                }`}
+              >
+                {workloadV2.ewmaAcwr == null
+                  ? 'Awal'
+                  : workloadV2.ewmaAcwr > 1.5
+                    ? 'Tinggi'
+                    : workloadV2.ewmaAcwr > 1.3
+                      ? 'Waspada'
+                      : workloadV2.ewmaAcwr >= 0.8
+                        ? 'Aman'
+                        : 'Ringan'}
+              </span>
+            </div>
             <div
               className={`mt-1 font-mono text-xl font-extrabold tabular-nums ${
-                workloadV2.status === 'sweet_spot'
-                  ? 'text-[#BEF264]'
-                  : workloadV2.status === 'high_fatigue'
+                workloadV2.ewmaAcwr == null
+                  ? 'text-zinc-300'
+                  : workloadV2.ewmaAcwr > 1.5
                     ? 'text-rose-400'
-                    : workloadV2.status === 'undertraining'
-                      ? 'text-sky-400'
-                      : 'text-zinc-300'
+                    : workloadV2.ewmaAcwr > 1.3
+                      ? 'text-amber-300'
+                      : workloadV2.ewmaAcwr >= 0.8
+                        ? 'text-[#BEF264]'
+                        : 'text-sky-400'
               }`}
             >
               {workloadV2.ewmaAcwr != null ? workloadV2.ewmaAcwr.toFixed(2).replace('.', ',') : '–'}
@@ -228,15 +255,35 @@ export default function BeginnerAnalytics({
             <div className="mt-1 font-mono text-xl font-extrabold tabular-nums text-sky-400">
               {workloadV2.efRecent != null ? workloadV2.efRecent.toFixed(2).replace('.', ',') : '–'}
             </div>
-            <div className="mt-0.5 text-xs font-semibold text-zinc-200">
+            <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-zinc-200">
               {workloadV2.latestDecouplingPct != null
                 ? `Pa:Hr ${workloadV2.latestDecouplingPct.toFixed(1).replace('.', ',')}%`
                 : 'Pa:Hr perlu lari ≥25 mnt'}
             </div>
-            <div className="mt-1 text-[11px] text-zinc-400">
-              {workloadV2.efChangePct != null
-                ? `Tren EF ${workloadV2.efChangePct >= 0 ? '+' : ''}${workloadV2.efChangePct.toFixed(1).replace('.', ',')}%`
-                : 'Sesi Z2–Z3 dengan HR'}
+            <div
+              className={`mt-1 inline-flex items-center gap-1 font-mono text-[11px] font-bold tabular-nums ${
+                workloadV2.efChangePct == null
+                  ? 'text-zinc-400'
+                  : workloadV2.efChangePct >= 1
+                    ? 'text-[#BEF264]'
+                    : workloadV2.efChangePct <= -2
+                      ? 'text-rose-400'
+                      : 'text-sky-300'
+              }`}
+            >
+              {workloadV2.efChangePct != null ? (
+                <>
+                  <span aria-hidden>
+                    {workloadV2.efChangePct > 0 ? '▲' : workloadV2.efChangePct < 0 ? '▼' : '•'}
+                  </span>
+                  <span>
+                    Tren EF {workloadV2.efChangePct >= 0 ? '+' : ''}
+                    {workloadV2.efChangePct.toFixed(1).replace('.', ',')}%
+                  </span>
+                </>
+              ) : (
+                <span className="font-sans font-normal">Sesi Z2–Z3 dengan HR</span>
+              )}
             </div>
           </div>
 

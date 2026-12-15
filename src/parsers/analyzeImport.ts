@@ -14,8 +14,23 @@ export interface AnalyzedImport {
   recommendedWorkoutType: WorkoutType;
 }
 
+export const MAX_IMPORT_BYTES = 15 * 1024 * 1024;
+
+function assertWithinImportLimit(byteLength: number, formatLabel: 'FIT' | 'GPX'): void {
+  if (byteLength > MAX_IMPORT_BYTES) {
+    throw new Error(`Ukuran berkas ${formatLabel} melebihi batas maksimal 15 MB.`);
+  }
+}
+
+function measureUtf8Bytes(text: string): number {
+  if (text.length > MAX_IMPORT_BYTES) return text.length;
+  if (text.length * 3 <= MAX_IMPORT_BYTES) return text.length;
+  return new TextEncoder().encode(text).byteLength;
+}
+
 /** Parsing + analisis mendalam berkas .FIT sambil menghasilkan draft siap simpan ke IndexedDB. */
 export function analyzeFitImport(buf: ArrayBuffer, profileMaxHr?: number): AnalyzedImport {
+  assertWithinImportLimit(buf.byteLength, 'FIT');
   const activity = fitToActivity(buf);
   const isGeneric = activity.sport === 'generic' || activity.sport.startsWith('generic:');
   if (activity.sportKind !== 'running' && activity.sportKind !== 'walking' && !isGeneric) {
@@ -39,6 +54,7 @@ export function analyzeGpxImport(
   profileMaxHr?: number,
   opts?: GpxParseOptions,
 ): AnalyzedImport {
+  assertWithinImportLimit(measureUtf8Bytes(xml), 'GPX');
   const activity = gpxToActivity(xml, opts);
   const draft = toDraft(activity, profileMaxHr);
   const insights = buildActivityInsights(activity);

@@ -15,7 +15,8 @@ import {
   evaluateCycleProgression,
   type CycleDecisionStatus,
 } from '../analytics/progressSummary.ts';
-import { acwr, efficiencyFactor } from '../analytics/workload.ts';
+import { calcWorkloadMetricsV2 } from '../analytics/engineV2Workload.ts';
+import { efficiencyFactor } from '../analytics/workload.ts';
 import {
   type CustomDaySession,
   type CustomProgram,
@@ -275,7 +276,7 @@ export function evaluateProgramProgression(input: {
     input.todayIso,
   );
 
-  const acwrMetric = acwr(input.workouts, input.profile, nowMs);
+  const workloadV2 = calcWorkloadMetricsV2(input.workouts, input.profile, nowMs);
   const efDeltaPct =
     adherence.efComparableCount >= 2
       ? adherence.efDeltaPct
@@ -287,7 +288,7 @@ export function evaluateProgramProgression(input: {
 
   const cycle = evaluateCycleProgression({
     compliancePct: adherence.adherencePct,
-    acwrRatio: acwrMetric.ratio,
+    acwrRatio: workloadV2.ewmaAcwr,
     efDeltaPct,
     efComparableCount,
     preferredLevelUpVariable: 'volume',
@@ -333,7 +334,7 @@ export function evaluateProgramProgression(input: {
       label: cycle.label,
       isCycleFinished,
       adherencePct: adherence.adherencePct,
-      acwrRatio: acwrMetric.ratio,
+      acwrRatio: workloadV2.ewmaAcwr,
       efDeltaPct,
       efComparableCount,
       actualLowPct: adherence.actualLowPct,

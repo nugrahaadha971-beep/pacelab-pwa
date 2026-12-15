@@ -333,11 +333,15 @@ test('importBackup mode merge: lewati sesi duplikat dan tambah sesi baru', async
   assert.equal(res.profile, true);
 });
 
-test('importBackup menolak JSON rusak dan format cadangan tidak valid', async () => {
+test('importBackup menolak JSON rusak, format cadangan tidak valid, dan berkas yang seluruh sesinya korup', async () => {
   await assert.rejects(importBackup('{bukan json'), /JSON yang valid/);
   await assert.rejects(
     importBackup(JSON.stringify({ app: 'UNKNOWN', workouts: [] })),
     /cadangan tidak valid/,
+  );
+  await assert.rejects(
+    importBackup(JSON.stringify({ app: 'LAJU', workouts: [{ invalid: true }] })),
+    /gagal dibaca atau tidak valid/,
   );
 });
 

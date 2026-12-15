@@ -1,7 +1,8 @@
 // Sinkronisasi status jadwal, kalkulasi progres & kepatuhan program penuh, peta minggu, tips eksekusi, dan penasihat sesi terlewat (100% lokal-first).
 import type { UserProfile, Workout } from '../analytics/types.ts';
 import { currentVdot, defaultWeeklyKmFor, velocityFor, ZONE_FRACTION } from '../analytics/predictor.ts';
-import { acwr, DAY_MS, safeDivide } from '../analytics/workload.ts';
+import { calcWorkloadMetricsV2 } from '../analytics/engineV2Workload.ts';
+import { DAY_MS, safeDivide } from '../analytics/workload.ts';
 import { hrRange, resolveMaxHr } from './hrZones.ts';
 import { fmtKm, fmtPace } from './pace.ts';
 import {
@@ -497,15 +498,15 @@ export function analyzeMissedSchedules(input: {
   const resolvedAcwrRatio =
     input.acwrRatio !== undefined
       ? input.acwrRatio
-      : acwr(
-          workouts as Workout[],
+      : calcWorkloadMetricsV2(
+          workouts,
           {
+            age: profile.age,
             restingHr: profile.restingHr,
             maxHr: resolveMaxHr(profile, workouts as Workout[]) ?? profile.maxHr,
-            sex: profile.sex,
           },
           now,
-        ).ratio;
+        ).ewmaAcwr;
 
   const targetRaceIso =
     input.targetRaceIso !== undefined

@@ -8,7 +8,8 @@ import {
   SLEEP_MODERATE_ADAPT_THRESHOLD,
   SLEEP_PRIMA_THRESHOLD,
 } from '../analytics/thresholds.ts';
-import { acwr, DAY_MS, efficiencyFactor, steadyDrift } from '../analytics/workload.ts';
+import { calcWorkloadMetricsV2 } from '../analytics/engineV2Workload.ts';
+import { DAY_MS, efficiencyFactor, steadyDrift } from '../analytics/workload.ts';
 import type { UserProfile, Workout } from '../analytics/types.ts';
 import {
   adaptBeginnerSessionBySleepScore,
@@ -226,7 +227,7 @@ export interface Gathered { input: AdaptiveInput; last: LastSessionInfo | null }
 export function gatherAdaptiveInput(workouts: Workout[], profile: UserProfile, now: number): Gathered {
   const past = workouts.filter((w) => w.date <= now);
   const last = [...past].sort((a, b) => b.date - a.date)[0];
-  const ratio = acwr(workouts, profile, now).ratio;
+  const ratio = calcWorkloadMetricsV2(workouts, profile, now).ewmaAcwr;
   if (!last) return { input: { acwrRatio: ratio, lastEf: null, avgEf14: null, lastDriftPct: null }, last: null };
   const efOf = (w: Workout) => w.efficiencyFactor ?? efficiencyFactor(w);
   const base = past

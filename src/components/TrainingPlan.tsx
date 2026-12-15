@@ -9,7 +9,7 @@ import type { UserProfile, Workout } from '../analytics/types';
 import { stripMarkdown } from '../analytics/raceDayAnalyzer';
 import { defaultWeeklyKmFor, distanceToKm } from '../analytics/predictor';
 import { weekPace } from '../plans/adaptiveEngine';
-import { resolveMaxHr, ZONE_LABEL } from '../plans/hrZones';
+import { formatHrWithZone, resolveMaxHr, ZONE_LABEL, zoneRestingHr } from '../plans/hrZones';
 import { fmtKm, fmtPace, fmtRangeKm, nearestRow, paceSecPerKm } from '../plans/pace';
 import {
   addDays,
@@ -325,7 +325,7 @@ export default function TrainingPlan({
               : null;
 
             const targetHrDisplay = s.hr
-              ? `${s.hr[0]}–${s.hr[1]} bpm`
+              ? (formatHrWithZone(s.hr, s.zone, maxHr, zoneRestingHr(profile)) ?? `${s.hr[0]}–${s.hr[1]} bpm`)
               : customPaceText
                 ? customPaceText
                 : easy

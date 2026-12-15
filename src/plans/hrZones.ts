@@ -18,7 +18,7 @@ export const HR_ZONES: Record<Exclude<Zone, 'maf'>, readonly [number, number]> =
 };
 
 export const ZONE_LABEL: Record<Zone, string> = {
-  easy: 'Zona 2',
+  easy: 'Zona 2 (%HRmaks 71–82%)',
   interval: 'Zona 4',
   race: 'Zona 4',
   test: 'Zona 4',
@@ -122,7 +122,9 @@ export function detectHrZoneLabel(
     const frac = useHrr ? (mid - (restingHr as number)) / (maxHr - (restingHr as number)) : mid / maxHr;
 
     if (frac < 0.6) return 'Zona 1';
-    if (frac < 0.7) return 'Zona 2';
+    if (frac < 0.7) {
+      return useHrr ? 'Zona 2 Aerobik (Karvonen HRR 60–70%)' : 'Zona 2 (%HRmaks 60–70%)';
+    }
     if (frac < 0.8) return 'Zona 3';
     if (frac < 0.9) return 'Zona 4';
     return 'Zona 5';
@@ -171,9 +173,9 @@ export function speedHrSegments({
   let workZoneCode = 'Z4–Z5';
   if (sessionHr && maxHr && maxHr > 0) {
     const detected = detectHrZoneLabel(sessionHr, undefined, maxHr, restingHr);
-    if (detected === 'Zona 1' || detected === 'Zona 2' || detected === 'Zona 3') {
-      workZoneCode = detected.replace('Zona ', 'Z');
-    }
+    if (detected?.startsWith('Zona 1')) workZoneCode = 'Z1';
+    else if (detected?.startsWith('Zona 2')) workZoneCode = 'Z2';
+    else if (detected?.startsWith('Zona 3')) workZoneCode = 'Z3';
   }
 
   const restCap = z2 ? Math.round((z2.min + z2.max) / 2) : null;

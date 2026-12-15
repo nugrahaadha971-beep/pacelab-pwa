@@ -73,7 +73,7 @@ test('ACWR lonjakan beban > 1,5 mendeteksi high_fatigue', () => {
 });
 
 test('sessionTrimp dan banisterTrimp aman terhadap ketiadaan HR/RPE serta input nol atau NaN', () => {
-  assert.equal(sessionTrimp({ durationSec: 2400, avgHr: null, rpe: 5 }, HR_PROFILE), 200);
+  assert.equal(sessionTrimp({ durationSec: 2400, avgHr: null, rpe: 5 }, HR_PROFILE), 50);
   assert.equal(sessionTrimp({ durationSec: 2400, avgHr: null, rpe: null }, HR_PROFILE), 0);
   assert.equal(sessionTrimp({ durationSec: 0, avgHr: 150, rpe: 5 }, HR_PROFILE), 0);
   assert.equal(sessionTrimp({ durationSec: NaN, avgHr: 150, rpe: 5 }, HR_PROFILE), 0);

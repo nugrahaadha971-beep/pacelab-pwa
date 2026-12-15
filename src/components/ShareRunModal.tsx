@@ -17,11 +17,17 @@ import {
 } from './statistikHelpers';
 
 export type PosterTheme = 'oled' | 'story' | 'fire';
+export type PosterRatio = '4:5' | '9:16';
 
 const THEME_OPTIONS: ReadonlyArray<{ id: PosterTheme; label: string }> = [
   { id: 'oled', label: 'Gelap Neon' },
   { id: 'story', label: 'Transparan Story' },
   { id: 'fire', label: 'Energi Api' },
+];
+
+const RATIO_OPTIONS: ReadonlyArray<{ id: PosterRatio; label: string }> = [
+  { id: '4:5', label: '4:5 Feed' },
+  { id: '9:16', label: '9:16 Story' },
 ];
 
 interface ShareRunModalProps {
@@ -62,6 +68,7 @@ export default function ShareRunModal({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   const [theme, setTheme] = useState<PosterTheme>('oled');
+  const [ratio, setRatio] = useState<PosterRatio>('4:5');
   const [showSplits, setShowSplits] = useState(true);
   const [showHr, setShowHr] = useState(true);
   const [busyMode, setBusyMode] = useState<'download' | 'share' | null>(null);
@@ -102,7 +109,8 @@ export default function ShareRunModal({
             background: 'radial-gradient(circle at top right, #1D2614, #09090B 62%)',
           };
 
-  const displaySplits = splitAnalysis.blocks.slice(0, 6);
+  const isTall = ratio === '9:16';
+  const displaySplits = splitAnalysis.blocks.slice(0, isTall ? 8 : 6);
 
   const showToast = (msg: string) => {
     setToastMsg(msg);
@@ -120,14 +128,16 @@ export default function ShareRunModal({
     setBusyMode(mode);
     try {
       const W = 1080;
-      const H = 1350;
+      const H = ratio === '9:16' ? 1920 : 1350;
+      canvas.width = W;
+      canvas.height = H;
       ctx.clearRect(0, 0, W, H);
 
       // Background
       if (theme === 'oled') {
-        const grad = ctx.createRadialGradient(W * 0.85, H * 0.1, 60, W * 0.5, H * 0.5, W * 0.95);
-        grad.addColorStop(0, '#1F2B14');
-        grad.addColorStop(0.6, '#09090B');
+        const grad = ctx.createRadialGradient(W * 0.85, H * 0.1, 60, W * 0.5, H * 0.5, H * 0.85);
+        grad.addColorStop(0, '#1B2918');
+        grad.addColorStop(0.55, '#09090B');
         grad.addColorStop(1, '#050507');
         ctx.fillStyle = grad;
         ctx.fillRect(0, 0, W, H);
@@ -149,42 +159,46 @@ export default function ShareRunModal({
       }
 
       // Outer border
-      ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
       ctx.lineWidth = 4;
       drawRoundRect(ctx, 24, 24, W - 48, H - 48, 44);
       ctx.stroke();
 
+      const topPad = ratio === '9:16' ? 110 : 72;
+
       // Brand Header
       ctx.fillStyle = accentHex;
-      drawRoundRect(ctx, 72, 72, 64, 64, 16);
+      drawRoundRect(ctx, 72, topPad, 64, 64, 16);
       ctx.fill();
       ctx.fillStyle = '#09090B';
       ctx.font = '800 38px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('L', 104, 117);
+      ctx.fillText('L', 104, topPad + 45);
 
       ctx.fillStyle = accentHex;
       ctx.font = 'italic 800 42px "Plus Jakarta Sans", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText('LAJU', 154, 118);
+      ctx.fillText('LAJU', 154, topPad + 46);
 
       ctx.fillStyle = '#D4D4D8';
       ctx.font = '600 28px "JetBrains Mono", monospace';
       ctx.textAlign = 'right';
-      ctx.fillText(dateLabel, W - 72, 114);
+      ctx.fillText(dateLabel, W - 72, topPad + 42);
 
       // Subtitle & Workout Title
+      const titleY = topPad + 152;
       ctx.textAlign = 'left';
       ctx.fillStyle = '#A1A1AA';
       ctx.font = '700 26px "Plus Jakarta Sans", sans-serif';
       const targetBadge = profile.targetDistance ? `PROGRAM ${profile.targetDistance}` : 'SESI LARI LAJU';
-      ctx.fillText(targetBadge, 72, 224);
+      ctx.fillText(targetBadge, 72, titleY);
 
       ctx.fillStyle = '#FFFFFF';
       ctx.font = '800 46px "Plus Jakarta Sans", sans-serif';
-      ctx.fillText(title.slice(0, 32), 72, 288);
+      ctx.fillText(title.slice(0, 32), 72, titleY + 64);
 
       // 3 Hero Metrics
+      const metricsY = titleY + 162;
       const metrics = [
         { label: 'JARAK', val: `${workout.distanceKm.toFixed(2)} km`, color: '#FFFFFF' },
         { label: 'WAKTU', val: durationLabel, color: '#FFFFFF' },
@@ -194,18 +208,18 @@ export default function ShareRunModal({
         const colX = 72 + idx * 320;
         ctx.fillStyle = '#A1A1AA';
         ctx.font = '700 24px "Plus Jakarta Sans", sans-serif';
-        ctx.fillText(m.label, colX, 386);
+        ctx.fillText(m.label, colX, metricsY);
 
         ctx.fillStyle = m.color;
         ctx.font = '800 52px "JetBrains Mono", monospace';
-        ctx.fillText(m.val, colX, 452);
+        ctx.fillText(m.val, colX, metricsY + 66);
       });
 
-      // Split Pace Blocks
+      // Split Pace Blocks (Electric Green-Blue Gradient)
       if (showSplits && displaySplits.length > 0) {
-        const boxY = 520;
-        const boxH = 540;
-        ctx.fillStyle = 'rgba(19, 19, 23, 0.85)';
+        const boxY = metricsY + 134;
+        const boxH = ratio === '9:16' ? 920 : 540;
+        ctx.fillStyle = 'rgba(18, 18, 22, 0.9)';
         drawRoundRect(ctx, 72, boxY, W - 144, boxH, 32);
         ctx.fill();
         ctx.strokeStyle = 'rgba(255,255,255,0.12)';
@@ -226,10 +240,11 @@ export default function ShareRunModal({
         const rowGap = (boxH - 110) / maxRows;
         displaySplits.forEach((s, idx) => {
           const ry = boxY + 95 + idx * rowGap;
-          const barH = Math.min(44, rowGap - 18);
+          const barH = Math.min(48, rowGap - 18);
           const pct = s.widthPct / 100;
           const trackX = 215;
           const trackW = W - 460;
+          const barW = Math.max(44, trackW * pct);
 
           ctx.fillStyle = '#E4E4E7';
           ctx.font = '800 26px "JetBrains Mono", monospace';
@@ -240,8 +255,16 @@ export default function ShareRunModal({
           drawRoundRect(ctx, trackX, ry, trackW, barH, 12);
           ctx.fill();
 
-          ctx.fillStyle = s.isFastest ? accentHex : s.zone === 'push' ? '#F59E0B' : '#38BDF8';
-          drawRoundRect(ctx, trackX, ry, Math.max(40, trackW * pct), barH, 12);
+          const barGrad = ctx.createLinearGradient(trackX, ry, trackX + barW, ry);
+          if (s.isFastest) {
+            barGrad.addColorStop(0, '#38BDF8');
+            barGrad.addColorStop(1, '#C6FF00');
+          } else {
+            barGrad.addColorStop(0, '#0EA5E9');
+            barGrad.addColorStop(1, '#BEF264');
+          }
+          ctx.fillStyle = barGrad;
+          drawRoundRect(ctx, trackX, ry, barW, barH, 12);
           ctx.fill();
 
           ctx.fillStyle = '#FFFFFF';
@@ -253,8 +276,8 @@ export default function ShareRunModal({
 
       // Footer HR & Cadence
       if (showHr) {
-        const footY = 1140;
-        ctx.strokeStyle = 'rgba(255,255,255,0.15)';
+        const footY = H - (ratio === '9:16' ? 230 : 210);
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(72, footY);
@@ -279,7 +302,7 @@ export default function ShareRunModal({
         });
       }
 
-      const fileName = `LAJU-${workout.id ?? workout.date}-${theme}.png`;
+      const fileName = `LAJU-${workout.id ?? workout.date}-${theme}-${ratio === '9:16' ? '9x16' : '4x5'}.png`;
 
       // Jalur Native APK Capacitor
       if (Capacitor.isNativePlatform() && mode === 'share') {
@@ -358,13 +381,13 @@ export default function ShareRunModal({
         aria-modal="true"
         aria-labelledby="share-poster-judul"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[94dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-[#BEF264]/40 bg-[#131317] shadow-2xl sm:rounded-[28px] sm:border"
+        className="flex max-h-[94dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-white/10 bg-[#121216] shadow-2xl sm:rounded-[28px] sm:border"
       >
         {/* Header Modal */}
-        <div className="flex shrink-0 items-center justify-between border-b border-[#23232A] px-5 pb-3 pt-3.5">
+        <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 pb-3 pt-3.5">
           <div>
-            <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#BEF264]">
-              Poster Generator • 1080×1350 PNG
+            <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#BEF264] tabular-nums">
+              Poster Generator • {ratio === '9:16' ? '1080×1920' : '1080×1350'} PNG
             </span>
             <h3 id="share-poster-judul" className="font-display text-base font-extrabold text-white">
               Bagikan Kartu Hasil Lari
@@ -374,7 +397,7 @@ export default function ShareRunModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup share poster"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-[#23232A] bg-[#1A1A20] text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-[#09090B] text-zinc-300 transition hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
             <X size={16} aria-hidden />
           </button>
@@ -402,7 +425,7 @@ export default function ShareRunModal({
           <div
             role="group"
             aria-label="Pilih tema kartu poster"
-            className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#23232A] bg-[#09090B] p-1"
+            className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-[#09090B] p-1"
           >
             {THEME_OPTIONS.map((t) => {
               const active = theme === t.id;
@@ -412,7 +435,7 @@ export default function ShareRunModal({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setTheme(t.id)}
-                  className={`min-h-[38px] rounded-lg px-2 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  className={`min-h-[38px] rounded-lg px-2 text-[11px] transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                     active
                       ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
                       : 'font-bold text-zinc-400 hover:text-white'
@@ -424,9 +447,35 @@ export default function ShareRunModal({
             })}
           </div>
 
+          {/* Aspect Ratio Selector (4:5 vs 9:16) */}
+          <div
+            role="group"
+            aria-label="Pilih rasio kartu poster"
+            className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-[#09090B] p-1"
+          >
+            {RATIO_OPTIONS.map((r) => {
+              const active = ratio === r.id;
+              return (
+                <button
+                  key={r.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setRatio(r.id)}
+                  className={`min-h-[36px] rounded-lg px-2 font-mono text-[11px] tabular-nums transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                    active
+                      ? 'bg-sky-400 font-extrabold text-[#09090B]'
+                      : 'font-bold text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              );
+            })}
+          </div>
+
           {/* Element Toggles */}
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-[#26262F] bg-[#1A1A20] px-3 py-2">
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#09090B] px-3 py-2">
               <span className="text-[11px] font-bold text-zinc-200">Blok Split /km</span>
               <input
                 type="checkbox"
@@ -435,7 +484,7 @@ export default function ShareRunModal({
                 className="h-4 w-4 rounded accent-[#BEF264]"
               />
             </label>
-            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-[#26262F] bg-[#1A1A20] px-3 py-2">
+            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#09090B] px-3 py-2">
               <span className="text-[11px] font-bold text-zinc-200">HR &amp; Kadens</span>
               <input
                 type="checkbox"
@@ -446,9 +495,11 @@ export default function ShareRunModal({
             </label>
           </div>
 
-          {/* Live 4:5 Poster Preview */}
+          {/* Live Poster Preview (4:5 or 9:16) */}
           <div
-            className="mx-auto aspect-[4/5] w-full max-w-[295px] overflow-hidden rounded-2xl border border-white/15 shadow-2xl"
+            className={`mx-auto w-full overflow-hidden rounded-2xl border border-white/15 shadow-2xl ${
+              isTall ? 'aspect-[9/16] max-w-[235px]' : 'aspect-[4/5] max-w-[295px]'
+            }`}
             style={
               theme === 'story'
                 ? {
@@ -495,7 +546,7 @@ export default function ShareRunModal({
                   </h4>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 font-mono">
+                <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
                   <div>
                     <p className="font-sans text-[9px] text-zinc-400">Jarak</p>
                     <p className="text-base font-extrabold leading-tight text-white">
@@ -519,33 +570,30 @@ export default function ShareRunModal({
                 </div>
 
                 {showSplits && displaySplits.length > 0 && (
-                  <div className="space-y-1.5 rounded-xl border border-white/10 bg-black/55 p-2.5">
+                  <div className="space-y-1.5 rounded-xl border border-white/10 bg-[#09090B]/75 p-2.5">
                     <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wider text-zinc-400">
                       <span>Split Pace /km</span>
                       <span style={{ color: accentHex }}>{splitAnalysis.strategyLabel}</span>
                     </div>
                     <div className="space-y-1">
-                      {displaySplits.map((s) => {
-                        const barColor = s.isFastest
-                          ? accentHex
-                          : s.zone === 'push'
-                            ? '#F59E0B'
-                            : '#38BDF8';
-                        return (
-                          <div key={s.kmNum} className="flex items-center gap-1.5 font-mono text-[9px]">
-                            <span className="w-7 font-bold text-zinc-300">{s.kmLabel}</span>
-                            <div className="h-3 flex-1 overflow-hidden rounded bg-white/10">
-                              <div
-                                className="h-full rounded"
-                                style={{ width: `${s.widthPct}%`, backgroundColor: barColor }}
-                              />
-                            </div>
-                            <span className="w-9 text-right font-extrabold text-white">
-                              {s.paceStr}
-                            </span>
+                      {displaySplits.map((s) => (
+                        <div key={s.kmNum} className="flex items-center gap-1.5 font-mono text-[9px] tabular-nums">
+                          <span className="w-7 font-bold text-zinc-300">{s.kmLabel}</span>
+                          <div className="h-3 flex-1 overflow-hidden rounded bg-white/10">
+                            <div
+                              className={`h-full rounded bg-gradient-to-r ${
+                                s.isFastest
+                                  ? 'from-[#38BDF8] to-[#C6FF00]'
+                                  : 'from-[#0EA5E9] to-[#BEF264]'
+                              }`}
+                              style={{ width: `${s.widthPct}%` }}
+                            />
                           </div>
-                        );
-                      })}
+                          <span className="w-9 text-right font-extrabold text-white">
+                            {s.paceStr}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 )}
@@ -554,7 +602,7 @@ export default function ShareRunModal({
               {/* Footer HR, Cadence, TRIMP */}
               <div>
                 {showHr && (
-                  <div className="grid grid-cols-3 gap-1.5 border-t border-white/15 pt-2 text-center font-mono">
+                  <div className="grid grid-cols-3 gap-1.5 border-t border-white/15 pt-2 text-center font-mono tabular-nums">
                     <div>
                       <p className="font-sans text-[8px] uppercase text-zinc-400">Avg HR</p>
                       <p className="text-[11px] font-extrabold text-[#F43F5E]">{hrVal}</p>
@@ -581,7 +629,7 @@ export default function ShareRunModal({
               type="button"
               disabled={busyMode !== null}
               onClick={() => void renderCanvasAndExport('download')}
-              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-[#1A1A20] px-3 py-2.5 text-xs font-extrabold text-white transition hover:bg-white/10 active:scale-[0.98] disabled:opacity-50"
+              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-[#09090B] px-3 py-2.5 text-xs font-extrabold text-white transition hover:bg-white/10 active:scale-[0.97] disabled:opacity-50"
             >
               <Download size={15} aria-hidden />
               <span>{busyMode === 'download' ? 'Menyimpan...' : 'Unduh PNG'}</span>
@@ -591,7 +639,7 @@ export default function ShareRunModal({
               type="button"
               disabled={busyMode !== null}
               onClick={() => void renderCanvasAndExport('share')}
-              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#BEF264] px-3 py-2.5 text-xs font-extrabold text-[#09090B] shadow-lg shadow-[#BEF264]/20 transition hover:bg-[#d2f88c] active:scale-[0.98] disabled:opacity-50"
+              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#BEF264] px-3 py-2.5 text-xs font-extrabold text-[#09090B] shadow-lg shadow-[#BEF264]/20 transition hover:bg-[#d2f88c] active:scale-[0.97] disabled:opacity-50"
             >
               <Share2 size={15} aria-hidden />
               <span>{busyMode === 'share' ? 'Membuka...' : 'Share Sheet'}</span>
@@ -599,8 +647,14 @@ export default function ShareRunModal({
           </div>
         </div>
 
-        {/* Hidden High-Res Offscreen Canvas 1080×1350 */}
-        <canvas ref={canvasRef} width={1080} height={1350} className="hidden" aria-hidden="true" />
+        {/* Hidden High-Res Offscreen Canvas (1080×1350 atau 1080×1920) */}
+        <canvas
+          ref={canvasRef}
+          width={1080}
+          height={isTall ? 1920 : 1350}
+          className="hidden"
+          aria-hidden="true"
+        />
       </div>
     </div>
   );

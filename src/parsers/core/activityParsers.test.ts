@@ -7,7 +7,7 @@ import { gpxPointsToActivity, gpxToActivity, parseGpxXmlPoints, type GpxPointInp
 import { toDraft } from './toDraft.ts';
 import { parseFit } from '../fitParser.ts';
 import { analyzeGpxPointsLegacy } from '../gpxParser.ts';
-import { analyzeGpxImport } from '../analyzeImport.ts';
+import { analyzeFitImport, analyzeGpxImport, MAX_IMPORT_BYTES } from '../analyzeImport.ts';
 
 const T0 = 1_100_000_000;
 
@@ -285,6 +285,14 @@ describe('GPX parser XML murni, noise/spike filter, parameter ambang, dan lap in
 
     const hikeXml = walkXml.replace('<type>Walking</type>', '<type>hiking</type>');
     assert.equal(gpxToActivity(hikeXml).sportKind, 'walking');
+  });
+
+  it('menolak berkas FIT dan GPX yang melebihi batas 15 MB sebelum parsing', () => {
+    const oversizedFit = new ArrayBuffer(MAX_IMPORT_BYTES + 1);
+    assert.throws(() => analyzeFitImport(oversizedFit, 190), /melebihi batas maksimal 15 MB/);
+
+    const oversizedGpx = 'a'.repeat(MAX_IMPORT_BYTES + 1);
+    assert.throws(() => analyzeGpxImport(oversizedGpx, 190), /melebihi batas maksimal 15 MB/);
   });
 
   it('memfilter noise GPS saat berhenti (< 0.5 m/s && < 2 m) dan lonjakan GPS (> 9 m/s)', () => {

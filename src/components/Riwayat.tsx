@@ -236,14 +236,14 @@ export default function Riwayat({
             onChange={(e) => setQ(e.target.value)}
             type="search"
             placeholder="Cari sesi atau catatan"
-            className="block min-h-[44px] w-full rounded-2xl border border-[#23232A] bg-[#131317] py-2 pl-10 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#BEF264] focus:outline-none focus:ring-2 focus:ring-[#BEF264]/35"
+            className="block min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#121216] py-2 pl-10 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#BEF264] focus:outline-none focus:ring-2 focus:ring-[#BEF264]/35"
           />
         </label>
         <button
           type="button"
           onClick={() => setPanel(true)}
           aria-haspopup="dialog"
-          className="flex min-h-[44px] items-center gap-2 rounded-2xl border border-[#23232A] bg-[#131317] px-3.5 text-xs font-extrabold text-zinc-100 transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          className="flex min-h-[44px] items-center gap-2 rounded-2xl border border-white/10 bg-[#121216] px-3.5 text-xs font-extrabold text-zinc-100 transition hover:border-white/20 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
         >
           <SlidersHorizontal size={15} aria-hidden />
           <span>Filter</span>
@@ -256,7 +256,7 @@ export default function Riwayat({
       </div>
 
       {/* Filter Pills: Semua | Lari | Jalan */}
-      <div role="group" aria-label="Filter jenis aktivitas" className="grid grid-cols-3 gap-1.5 rounded-xl border border-[#23232A] bg-[#131317] p-1">
+      <div role="group" aria-label="Filter jenis aktivitas" className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-[#121216] p-1">
         {(
           [
             { id: 'all', label: 'Semua' },
@@ -275,7 +275,7 @@ export default function Riwayat({
                 if (mode.id === 'run' && f.type === 'walk') setF({ ...f, type: 'all' });
                 if (mode.id === 'walk' && f.type !== 'all' && f.type !== 'walk') setF({ ...f, type: 'all' });
               }}
-              className={`min-h-[38px] rounded-lg px-3 text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`min-h-[38px] rounded-lg px-3 text-xs transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                 on
                   ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
                   : 'font-bold text-zinc-400 hover:text-zinc-100'
@@ -312,13 +312,13 @@ export default function Riwayat({
       )}
 
       {sorted.length === 0 && (
-        <div className="rounded-[20px] border border-[#23232A] bg-[#131317] p-5 text-sm text-zinc-300">
+        <div className="rounded-[20px] border border-white/10 bg-[#121216] p-5 text-sm text-zinc-300">
           Belum ada sesi tercatat. Catat lari atau unggah file <strong className="text-[#BEF264]">.FIT</strong> dari tab <strong className="text-white">Hari Ini</strong>.
         </div>
       )}
 
       {sorted.length > 0 && list.length === 0 && (
-        <div className="space-y-3 rounded-[20px] border border-[#23232A] bg-[#131317] p-4 text-sm text-zinc-300">
+        <div className="space-y-3 rounded-[20px] border border-white/10 bg-[#121216] p-4 text-sm text-zinc-300">
           <p>Tidak ada sesi yang cocok dengan filter ini.</p>
           <Button variant="secondary" onClick={() => { setQ(''); setF(NO_FILTER); setActivityMode('all'); }}>
             Reset filter
@@ -345,7 +345,7 @@ export default function Riwayat({
                   setSel(w);
                 }
               }}
-              className="cursor-pointer space-y-3 rounded-[20px] border border-[#23232A] bg-[#131317] p-3.5 transition hover:border-[#BEF264]/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="cursor-pointer space-y-3 rounded-[20px] border border-white/10 bg-[#121216] p-3.5 transition hover:border-[#BEF264]/40 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -366,7 +366,7 @@ export default function Riwayat({
                     setShareTarget(w);
                   }}
                   aria-label={`Bagikan ${title}`}
-                  className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-2.5 py-1.5 text-[11px] font-extrabold text-[#BEF264] transition hover:bg-[#BEF264]/20 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-2.5 py-1.5 text-[11px] font-extrabold text-[#BEF264] transition hover:bg-[#BEF264]/20 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
                 >
                   <Share2 size={13} aria-hidden />
                   <span>Bagikan</span>
@@ -374,7 +374,7 @@ export default function Riwayat({
               </div>
 
               {/* Main 4-Stat Row */}
-              <div className="grid grid-cols-4 gap-2 border-t border-[#23232A] pt-2.5 font-mono text-xs tabular-nums">
+              <div className="grid grid-cols-4 gap-2 border-t border-white/10 pt-2.5 font-mono text-xs tabular-nums">
                 <div>
                   <p className="font-sans text-[10px] text-zinc-500">Jarak</p>
                   <p className="font-extrabold text-white">{w.distanceKm.toFixed(2)} km</p>
@@ -396,7 +396,7 @@ export default function Riwayat({
               </div>
 
               {/* Mini Preview Spark-Bars of Splits + CTA */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-[#23232A]/80 bg-[#0D0D10] px-3 py-2">
+              <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#09090B] px-3 py-2">
                 <div className="max-w-[175px] flex-1 space-y-1">
                   {previewBlocks.map((b) => (
                     <div
@@ -630,10 +630,10 @@ function DetailModal({
         aria-modal="true"
         aria-labelledby="detail-aktivitas-judul"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border-t border-[#23232A] bg-[#131317] shadow-2xl sm:rounded-[28px] sm:border"
+        className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border-t border-white/10 bg-[#121216] shadow-2xl sm:rounded-[28px] sm:border"
       >
         {/* Sticky Modal Header */}
-        <div className="shrink-0 border-b border-[#23232A] px-5 pb-3 pt-3">
+        <div className="shrink-0 border-b border-white/10 px-5 pb-3 pt-3">
           <div aria-hidden className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-zinc-700 sm:hidden" />
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -648,7 +648,7 @@ function DetailModal({
               type="button"
               onClick={onClose}
               aria-label="Tutup detail sesi"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#23232A] bg-[#1A1A20] text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#18181D] text-zinc-300 transition hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
             >
               <X size={16} aria-hidden />
             </button>
@@ -662,38 +662,38 @@ function DetailModal({
         >
           {/* 6-Metric Summary Grid */}
           <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
-            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
               <p className="font-sans text-[10px] text-zinc-400">Jarak</p>
               <p className="mt-0.5 text-sm font-extrabold text-white">{w.distanceKm.toFixed(2)} km</p>
             </div>
-            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
               <p className="font-sans text-[10px] text-zinc-400">Waktu</p>
               <p className="mt-0.5 text-sm font-extrabold text-white">{fmtCompactDuration(w.durationSec)}</p>
             </div>
-            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
               <p className="font-sans text-[10px] text-zinc-400">Avg Pace</p>
               <p className="mt-0.5 text-sm font-extrabold text-[#BEF264]">{fmtPace(w.avgPaceSecPerKm)} /km</p>
             </div>
-            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
               <p className="font-sans text-[10px] text-zinc-400">Avg HR</p>
               <p className="mt-0.5 text-sm font-extrabold text-[#F43F5E]">
                 {w.avgHr != null && w.avgHr > 0 ? `${Math.round(w.avgHr)} bpm` : '–'}
               </p>
             </div>
-            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
               <p className="font-sans text-[10px] text-zinc-400">Cadence</p>
               <p className="mt-0.5 text-sm font-extrabold text-[#38BDF8]">
                 {cadenceVal != null && cadenceVal > 0 ? `${Math.round(cadenceVal)} spm` : '–'}
               </p>
             </div>
-            <div className="rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-2.5">
+            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
               <p className="font-sans text-[10px] text-zinc-400">TRIMP</p>
               <p className="mt-0.5 text-sm font-extrabold text-[#F59E0B]">{trimpVal} pts</p>
             </div>
           </div>
 
           {/* GRAFIK BLOK HORIZONTAL SPLIT PACE PER KM */}
-          <div className="space-y-3 rounded-[14px] border border-[#26262F] bg-[#1A1A20] p-3.5">
+          <div className="space-y-3 rounded-[14px] border border-white/10 bg-[#18181D] p-3.5">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h4 className="font-display text-xs font-extrabold text-white">
@@ -733,7 +733,7 @@ function DetailModal({
                   left: `calc(48px + (100% - 120px) * ${(splitAnalysis.avgBarWidthPct / 100).toFixed(3)})`,
                 }}
               >
-                <span className="inline-block -translate-x-1/2 whitespace-nowrap rounded border border-white/20 bg-[#09090B] px-1.5 py-0.5 font-mono text-[9px] font-bold text-zinc-200">
+                <span className="inline-block -translate-x-1/2 whitespace-nowrap rounded border border-white/20 bg-[#09090B] px-1.5 py-0.5 font-mono text-[9px] font-bold tabular-nums text-zinc-200">
                   Avg {fmtPace(splitAnalysis.avgPaceSec)}
                 </span>
               </div>
@@ -750,15 +750,15 @@ function DetailModal({
 
                   return (
                     <div key={s.kmNum} className="flex items-center gap-2">
-                      <span className="w-10 shrink-0 font-mono text-[11px] font-extrabold text-zinc-300">
+                      <span className="w-10 shrink-0 font-mono text-[11px] font-extrabold tabular-nums text-zinc-300">
                         {s.kmLabel}
                       </span>
-                      <div className="relative flex h-8 flex-1 items-center rounded-xl border border-[#23232A] bg-[#131317] p-1">
+                      <div className="relative flex h-8 flex-1 items-center rounded-xl border border-white/10 bg-[#121216] p-1">
                         <div
                           className={`flex h-full items-center justify-between rounded-lg bg-gradient-to-r px-2.5 ${BLOCK_GRADIENT[s.zone]}`}
                           style={{ width: `${s.widthPct}%` }}
                         >
-                          <span className="whitespace-nowrap font-mono text-[11px] font-extrabold text-[#09090B]">
+                          <span className="whitespace-nowrap font-mono text-[11px] font-extrabold tabular-nums text-[#09090B]">
                             {s.paceStr} /km
                           </span>
                           {s.isFastest && (
@@ -782,7 +782,7 @@ function DetailModal({
           </div>
 
           {/* Evaluasi Singkat Mesin LAJU */}
-          <div className="space-y-1 rounded-2xl border border-[#23232A] bg-[#0D0D10] p-3">
+          <div className="space-y-1 rounded-2xl border border-white/10 bg-[#09090B] p-3">
             <p className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
               Catatan Evaluasi Mesin LAJU
             </p>
@@ -793,14 +793,14 @@ function DetailModal({
           <button
             type="button"
             onClick={onOpenShare}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#BEF264] px-4 py-3 text-sm font-extrabold text-[#09090B] shadow-lg shadow-[#BEF264]/20 transition hover:bg-[#d2f88c] active:scale-[0.98]"
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#BEF264] px-4 py-3 text-sm font-extrabold text-[#09090B] shadow-lg shadow-[#BEF264]/20 transition hover:bg-[#d2f88c] active:scale-[0.97]"
           >
             <Share2 size={16} aria-hidden />
             <span>Bagikan Hasil Lari</span>
           </button>
 
           {/* Analisis Lengkap (Grafik Pace vs HR, Zona HR, & Tabel Lap) */}
-          <details className="group rounded-2xl border border-[#23232A] bg-[#18181D]">
+          <details className="group rounded-2xl border border-white/10 bg-[#18181D]">
             <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">
               <span>Analisis lengkap &amp; metrik lanjutan</span>
               <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
@@ -811,7 +811,7 @@ function DetailModal({
           </details>
 
           {/* Edit & Hapus Sesi */}
-          <details className="group rounded-2xl border border-[#23232A] bg-[#18181D]">
+          <details className="group rounded-2xl border border-white/10 bg-[#18181D]">
             <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">
               <span>Edit sesi &amp; catatan</span>
               <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />

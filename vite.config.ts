@@ -48,6 +48,7 @@ export default defineConfig({
       },
     },
     VitePWA({
+      disable: process.env.CAPACITOR_BUILD === 'true',
       registerType: 'prompt',
       includeAssets: [
         'icon.png',

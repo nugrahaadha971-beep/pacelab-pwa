@@ -3,11 +3,12 @@
 @tailwind utilities;
 
 html, body, #root {
-  background: #111312;
+  background: #09090B;
   color: #f4f4f5;
 }
 html, body {
   min-height: 100dvh;
+  height: auto;
   overflow-x: hidden;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -38,12 +39,10 @@ h1, h2, h3 {
 
 @layer components {
   .sport-card {
-    @apply rounded-3xl bg-[#171A18];
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    @apply rounded-3xl border border-white/10 bg-[#121216];
   }
   .sport-subcard {
-    @apply rounded-2xl bg-[#1E2220];
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    @apply rounded-2xl border border-white/10 bg-[#18181D];
   }
   .race-hero-glow {
     @apply rounded-3xl;

@@ -272,7 +272,7 @@ export function calcWorkloadMetricsV2(
     } else {
       zone = 'high_fatigue';
       status = 'high_fatigue';
-      zoneLabel = 'Risiko Tinggi (> 1,5)';
+      zoneLabel = 'Lonjakan Beban (> 1,5)';
     }
   }
 

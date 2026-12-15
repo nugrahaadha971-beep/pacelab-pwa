@@ -106,10 +106,11 @@ export default function Analitik({
 
   const efDeltaBadge = useMemo(() => {
     const pct = status30d.aerobicEf.deltaPct;
-    if (pct == null) return { text: 'Belum ada pembanding', cls: 'text-zinc-400' };
-    if (pct >= 1) return { text: `+${dec(pct, 1)}% lebih hemat`, cls: 'text-[#BEF264]' };
-    if (pct <= -2) return { text: `${dec(pct, 1)}% menurun`, cls: 'text-amber-300' };
-    return { text: `${pct > 0 ? '+' : ''}${dec(pct, 1)}% stabil`, cls: 'text-sky-300' };
+    if (pct == null) return { text: 'Belum ada pembanding', cls: 'text-zinc-400', arrow: '' };
+    if (pct >= 1) return { text: `+${dec(pct, 1)}% lebih hemat`, cls: 'text-[#BEF264]', arrow: '▲' };
+    if (pct <= -2) return { text: `${dec(pct, 1)}% menurun`, cls: 'text-rose-400', arrow: '▼' };
+    const arrow = pct > 0 ? '▲' : pct < 0 ? '▼' : '•';
+    return { text: `${pct > 0 ? '+' : ''}${dec(pct, 1)}% stabil`, cls: 'text-sky-300', arrow };
   }, [status30d.aerobicEf.deltaPct]);
 
   const cadenceBadge = useMemo(() => {
@@ -140,33 +141,40 @@ export default function Analitik({
     };
   }, [status30d.cadence.deltaSpm, status30d.cadence.targetStatus]);
 
-  // Status ringkas EWMA ACWR (maks 1-2 baris + tautan kamus)
+  // Status ringkas EWMA ACWR (0.8–1.3 hijau aman, 1.3–1.5 amber waspada, >1.5 merah)
   const acwrVal = status30d.ewmaAcwr;
   const acwrState = useMemo(() => {
     if (acwrVal == null) {
       return {
         badge: 'Data Awal',
-        cls: 'border-white/10 bg-[#1A1A20] text-zinc-400',
+        cls: 'border-white/10 bg-[#18181D] text-zinc-400',
         note: 'Butuh lebih banyak sesi lari untuk menghitung rasio beban 7 vs 28 hari.',
+      };
+    }
+    if (acwrVal > 1.5) {
+      return {
+        badge: 'Risiko Tinggi (>1,5)',
+        cls: 'border-rose-500/40 bg-rose-500/15 text-rose-400',
+        note: 'Lonjakan beban 7 hari melampaui 1,50. Prioritaskan istirahat atau recovery run ringan.',
       };
     }
     if (acwrVal > ACWR_SWEET_SPOT_MAX) {
       return {
-        badge: 'Beban Tinggi',
-        cls: 'border-rose-500/35 bg-rose-500/15 text-rose-400',
-        note: 'Lonjakan beban 7 hari di atas zona aman (0,80–1,30). Prioritaskan pemulihan ringan.',
+        badge: 'Waspada (1,3–1,5)',
+        cls: 'border-amber-400/40 bg-amber-400/15 text-amber-300',
+        note: 'Beban mulai naik di atas batas optimal (1,30). Pantau rasa pegal & jaga tidur cukup.',
       };
     }
     if (acwrVal < ACWR_SWEET_SPOT_MIN) {
       return {
-        badge: 'Ringan',
-        cls: 'border-sky-400/30 bg-sky-400/15 text-sky-300',
+        badge: 'Ringan (<0,8)',
+        cls: 'border-sky-400/35 bg-sky-400/15 text-sky-300',
         note: 'Beban minggu ini lebih rendah dari kebiasaan 28 hari; aman naikkan volume bertahap.',
       };
     }
     return {
-      badge: 'Zona Aman',
-      cls: 'border-emerald-500/30 bg-emerald-500/15 text-emerald-300',
+      badge: 'Zona Aman (0,8–1,3)',
+      cls: 'border-[#BEF264]/35 bg-[#BEF264]/15 text-[#BEF264]',
       note: 'Rasio beban 7 vs 28 hari berada dalam zona adaptasi aman (0,80–1,30).',
     };
   }, [acwrVal]);
@@ -182,14 +190,14 @@ export default function Analitik({
       {/* 1. KARTU UTAMA: STATUS PERKEMBANGAN (30 HARI TERAKHIR) */}
       <section
         aria-label="Status Perkembangan 30 Hari Terakhir"
-        className="space-y-3.5 rounded-2xl border border-white/10 bg-[#131317] p-4"
+        className="space-y-3.5 rounded-2xl border border-white/10 bg-[#121216] p-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="space-y-0.5">
             <h2 className="font-display text-sm font-extrabold text-white">
               Status Perkembangan (30 Hari Terakhir)
             </h2>
-            <p className="font-mono text-[10px] text-zinc-400">
+            <p className="font-mono text-[10px] tabular-nums text-zinc-400">
               14 hari terakhir ({status30d.runsCurrent14Count} lari) vs 14–28 hari lalu (
               {status30d.runsPrev14Count} lari)
             </p>
@@ -207,7 +215,7 @@ export default function Analitik({
         {/* Grid 3 Metrik Delta Utama */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
           {/* 1. Tren Pace Lari Santai (Z2) */}
-          <div className="rounded-xl border border-white/10 bg-[#0D0D10] p-3">
+          <div className="rounded-xl border border-white/10 bg-[#09090B] p-3">
             <p className="text-[11px] font-semibold text-zinc-400">Pace Lari Santai (Z2)</p>
             <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-white">
               {status30d.easyPace.currentSec != null
@@ -217,13 +225,13 @@ export default function Analitik({
                 <span className="ml-1 text-[11px] font-semibold text-zinc-400">/km</span>
               )}
             </p>
-            <p className={`mt-1 font-mono text-[11px] font-bold ${paceDeltaBadge.cls}`}>
+            <p className={`mt-1 font-mono text-[11px] font-bold tabular-nums ${paceDeltaBadge.cls}`}>
               {paceDeltaBadge.text}
             </p>
           </div>
 
           {/* 2. Tren HR pada Pace Setara (Aerobic EF) */}
-          <div className="rounded-xl border border-white/10 bg-[#0D0D10] p-3">
+          <div className="rounded-xl border border-white/10 bg-[#09090B] p-3">
             <p className="text-[11px] font-semibold text-zinc-400">Aerobic EF (Fase Lari)</p>
             <div className="mt-1 flex items-baseline gap-2">
               <p className="font-mono text-xl font-extrabold tabular-nums text-white">
@@ -232,18 +240,19 @@ export default function Analitik({
                   : '–'}
               </p>
               {status30d.aerobicEf.currentAvgHr != null && (
-                <span className="font-mono text-[11px] text-zinc-400">
+                <span className="font-mono text-[11px] tabular-nums text-zinc-400">
                   Avg {status30d.aerobicEf.currentAvgHr} bpm
                 </span>
               )}
             </div>
-            <p className={`mt-1 font-mono text-[11px] font-bold ${efDeltaBadge.cls}`}>
-              {efDeltaBadge.text}
+            <p className={`mt-1 inline-flex items-center gap-1 font-mono text-[11px] font-bold tabular-nums ${efDeltaBadge.cls}`}>
+              {efDeltaBadge.arrow && <span aria-hidden>{efDeltaBadge.arrow}</span>}
+              <span>{efDeltaBadge.text}</span>
             </p>
           </div>
 
           {/* 3. Konsistensi Kadens Lari */}
-          <div className="rounded-xl border border-white/10 bg-[#0D0D10] p-3">
+          <div className="rounded-xl border border-white/10 bg-[#09090B] p-3">
             <p className="text-[11px] font-semibold text-zinc-400">Kadens Fase Lari</p>
             <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-white">
               {status30d.cadence.currentSpm != null ? status30d.cadence.currentSpm : '–'}
@@ -251,7 +260,7 @@ export default function Analitik({
                 <span className="ml-1 text-[11px] font-semibold text-zinc-400">spm</span>
               )}
             </p>
-            <p className={`mt-1 font-mono text-[11px] font-bold ${cadenceBadge.cls}`}>
+            <p className={`mt-1 font-mono text-[11px] font-bold tabular-nums ${cadenceBadge.cls}`}>
               {cadenceBadge.text}
             </p>
           </div>
@@ -282,9 +291,9 @@ export default function Analitik({
         </div>
 
         {headToHead.available ? (
-          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#131317]">
+          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#121216]">
             {/* Info Pasangan Sesi */}
-            <div className="grid grid-cols-1 gap-2 border-b border-white/10 bg-[#0D0D10]/70 px-3.5 py-2.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-2 border-b border-white/10 bg-[#09090B]/80 px-3.5 py-2.5 sm:grid-cols-2">
               <div className="min-w-0">
                 <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
                   Baseline ({headToHead.baselineDateLabel})
@@ -346,7 +355,7 @@ export default function Analitik({
             </div>
           </div>
         ) : (
-          <div className="rounded-2xl border border-white/10 bg-[#131317] p-4 text-xs text-zinc-400">
+          <div className="rounded-2xl border border-white/10 bg-[#121216] p-4 text-xs text-zinc-400">
             {headToHead.latestDateLabel !== '–' ? (
               <p className="leading-relaxed">
                 Sesi terakhir tercatat pada{' '}
@@ -388,7 +397,7 @@ export default function Analitik({
           </div>
         </div>
 
-        <div className="space-y-3 rounded-2xl border border-white/10 bg-[#131317] p-4">
+        <div className="space-y-3 rounded-2xl border border-white/10 bg-[#121216] p-4">
           {sub40.hasData && sub40.estimatedFormatted ? (
             <>
               <div className="flex flex-wrap items-end justify-between gap-3">
@@ -471,11 +480,11 @@ export default function Analitik({
         className="grid grid-cols-1 gap-3 border-t border-white/10 pt-5 sm:grid-cols-2"
       >
         {/* EWMA ACWR */}
-        <article className="flex flex-col justify-between space-y-2 rounded-2xl border border-white/10 bg-[#131317] p-3.5">
+        <article className="flex flex-col justify-between space-y-2 rounded-2xl border border-white/10 bg-[#121216] p-3.5">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-zinc-300">EWMA ACWR (Beban Kerja)</h3>
-              <span className={`rounded-md border px-1.5 py-0.5 text-[10px] font-extrabold ${acwrState.cls}`}>
+              <span className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums ${acwrState.cls}`}>
                 {acwrState.badge}
               </span>
             </div>
@@ -487,18 +496,18 @@ export default function Analitik({
           <button
             type="button"
             onClick={() => openTerm('acwr')}
-            className="inline-flex min-h-[36px] items-center self-start rounded text-xs font-semibold text-sky-400 hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[36px] items-center self-start rounded text-xs font-semibold text-sky-400 transition hover:text-sky-300 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
             Pelajari istilahnya di Kamus →
           </button>
         </article>
 
         {/* Konsistensi 14 Hari */}
-        <article className="flex flex-col justify-between space-y-2 rounded-2xl border border-white/10 bg-[#131317] p-3.5">
+        <article className="flex flex-col justify-between space-y-2 rounded-2xl border border-white/10 bg-[#121216] p-3.5">
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-xs font-bold text-zinc-300">Konsistensi 14 Hari</h3>
-              <span className="font-mono text-[11px] font-bold text-zinc-400">
+              <span className="font-mono text-[11px] font-bold tabular-nums text-zinc-400">
                 {consistency14.totalKm.toFixed(1).replace('.', ',')} km
               </span>
             </div>
@@ -526,7 +535,7 @@ export default function Analitik({
           <button
             type="button"
             onClick={() => openTerm('easy_run')}
-            className="inline-flex min-h-[36px] items-center self-start rounded text-xs font-semibold text-sky-400 hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[36px] items-center self-start rounded text-xs font-semibold text-sky-400 transition hover:text-sky-300 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
             Pelajari istilahnya di Kamus →
           </button>

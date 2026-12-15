@@ -222,7 +222,7 @@ export const GLOSSARY_TERMS: readonly GlossaryTerm[] = [
     group: 'beban',
     summary: 'Perbandingan beban lari 7 hari terakhir terhadap rata-rata mingguan 28 hari terakhir.',
     detail:
-      'Angka ini membantu mencegah latihan yang tiba-tiba terlalu berat. Zona aman umumnya berada di 0,8–1,3. Jika di atas 1,3, tubuh sedang menerima lonjakan beban yang memperbesar risiko kelelahan atau cedera.',
+      'Angka ini membantu mencegah latihan yang tiba-tiba terlalu berat. Zona aman umumnya berada di 0,8–1,3. Jika di atas 1,3, itu menandakan lonjakan beban mendadak sehingga tubuh butuh pemulihan ekstra.',
     tip: 'Bila ACWR masuk kategori tinggi, cukup kurangi jarak atau ganti satu sesi dengan jalan santai dan istirahat.',
     example: 'ACWR 1,05 berarti beban minggu ini hampir seimbang dengan kebiasaan sebulan terakhir.',
     relatedIds: ['trimp', 'rpe'],

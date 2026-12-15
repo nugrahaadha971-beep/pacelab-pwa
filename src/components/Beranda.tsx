@@ -413,7 +413,7 @@ export default function Beranda({
         <button
           type="button"
           onClick={onOpenCatat}
-          className="inline-flex min-h-[48px] w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-[#C6FF00] px-5 font-display text-sm font-extrabold text-[#111312] shadow-[0_0_24px_rgba(198,255,0,0.2)] transition duration-150 hover:bg-[#d4ff33] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#111312] sm:w-auto"
+          className="inline-flex min-h-[48px] w-full shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-[#C6FF00] px-5 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_24px_rgba(198,255,0,0.2)] transition duration-150 hover:bg-[#d4ff33] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B] sm:w-auto"
         >
           <Upload size={17} strokeWidth={2.4} aria-hidden />
           <span>Upload .FIT / Catat Lari</span>
@@ -503,14 +503,14 @@ export default function Beranda({
           <button
             type="button"
             onClick={() => onOpenStatistik('analitik')}
-            className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/10 bg-[#18181D] px-4 text-xs font-bold text-zinc-100 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/10 bg-[#18181D] px-4 text-xs font-bold text-zinc-100 transition hover:border-white/25 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
             <span>Detail Analitik →</span>
           </button>
           <button
             type="button"
             onClick={() => onOpenStatistik('riwayat')}
-            className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/10 bg-[#18181D] px-4 text-xs font-bold text-zinc-100 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/10 bg-[#18181D] px-4 text-xs font-bold text-zinc-100 transition hover:border-white/25 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
             <span>Lihat Riwayat →</span>
           </button>
@@ -518,7 +518,7 @@ export default function Beranda({
             <button
               type="button"
               onClick={onStartRacePreview}
-              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#BEF264]/30 bg-[#BEF264]/10 px-4 text-xs font-bold text-[#BEF264] transition hover:border-[#BEF264]/50 hover:bg-[#BEF264]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#BEF264]/30 bg-[#BEF264]/10 px-4 text-xs font-bold text-[#BEF264] transition hover:border-[#BEF264]/50 hover:bg-[#BEF264]/15 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
             >
               <Flag size={13} aria-hidden />
               <span>Pratinjau Hari H</span>
@@ -543,9 +543,9 @@ export default function Beranda({
               }
             : undefined
         }
-        className={`relative overflow-hidden rounded-3xl border border-white/10 bg-[#121215] p-5 ${
+        className={`relative overflow-hidden rounded-3xl border border-white/10 bg-[#121216] p-5 ${
           next && s
-            ? 'cursor-pointer transition hover:border-[#BEF264]/35 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]'
+            ? 'cursor-pointer transition hover:border-[#BEF264]/35 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]'
             : ''
         }`}
       >
@@ -609,14 +609,14 @@ export default function Beranda({
                   role="radio"
                   aria-checked={selected}
                   onClick={() => handleSelectSleep(opt.id)}
-                  className={`min-h-[44px] rounded-xl border px-2 py-1.5 text-center text-[11px] font-bold leading-tight transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  className={`min-h-[44px] rounded-xl border px-2 py-1.5 text-center text-[11px] font-bold leading-tight transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                     selected
                       ? opt.id === 'pendek'
                         ? 'border-rose-400/70 bg-rose-500/20 text-rose-200'
                         : opt.id === 'kurang'
                           ? 'border-amber-400/70 bg-amber-400/20 text-amber-200'
                           : 'border-[#BEF264]/70 bg-[#BEF264]/20 text-[#BEF264]'
-                      : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25 hover:text-white'
+                      : 'border-white/10 bg-[#121216] text-zinc-300 hover:border-white/25 hover:text-white'
                   }`}
                 >
                   {opt.label}
@@ -656,7 +656,7 @@ export default function Beranda({
             <button
               type="button"
               onClick={handleDowngradeToday}
-              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#BEF264] px-3.5 font-display text-xs font-extrabold text-[#111312] transition hover:bg-[#d4f98a] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:w-auto"
+              className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl bg-[#BEF264] px-3.5 font-display text-xs font-extrabold text-[#09090B] transition hover:bg-[#d4f98a] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:w-auto"
             >
               <Sparkles size={14} aria-hidden />
               <span>Turunkan ke Recovery / Easy Run Z1–Z2 (25 mnt)</span>
@@ -748,7 +748,7 @@ export default function Beranda({
                   <button
                     type="button"
                     onClick={handleApplySleepToSchedule}
-                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#BEF264] px-3 text-xs font-extrabold text-[#111312] transition hover:bg-[#d4f98a] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#BEF264] px-3 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d4f98a] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
                   >
                     <RefreshCw size={13} aria-hidden />
                     <span>Terapkan ke Jadwal Hari Ini</span>
@@ -787,7 +787,7 @@ export default function Beranda({
             }
           }}
           aria-label="Buka progres dan peta minggu program di tab Jadwal"
-          className="relative mt-3.5 rounded-2xl border border-white/[0.08] bg-[#18181D]/80 px-3.5 py-2.5 transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          className="relative mt-3.5 rounded-2xl border border-white/10 bg-[#18181D]/80 px-3.5 py-2.5 transition hover:border-white/20 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-semibold text-zinc-300">
@@ -907,7 +907,7 @@ export default function Beranda({
             setRaceModalOpen(true);
           }
         }}
-        className="sport-card cursor-pointer space-y-3 p-5 transition duration-150 hover:border-[#BEF264]/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+        className="sport-card cursor-pointer space-y-3 p-5 transition duration-150 hover:border-[#BEF264]/40 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -1026,7 +1026,7 @@ export default function Beranda({
           <button
             type="button"
             onClick={() => onNavigate('program')}
-            className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-4 text-xs font-bold text-[#BEF264] transition hover:border-[#BEF264]/55 hover:bg-[#BEF264]/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-4 text-xs font-bold text-[#BEF264] transition hover:border-[#BEF264]/55 hover:bg-[#BEF264]/15 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
             <span>Pelajari & Susun Program →</span>
           </button>
@@ -1058,7 +1058,7 @@ export default function Beranda({
             {warningShoes.map((item) => (
               <li
                 key={item.shoe.id}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#121215]/90 px-3.5 py-2.5 text-xs"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#121216]/90 px-3.5 py-2.5 text-xs"
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <Footprints size={14} className="shrink-0 text-amber-400" aria-hidden />

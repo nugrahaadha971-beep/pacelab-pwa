@@ -12,7 +12,7 @@ export const MIN_CUSTOM_RACE_KM = 0.5;
 export const MAX_CUSTOM_RACE_KM = 250;
 
 const DAY_MS = 86_400_000;
-const RIEGEL_EXP = 1.06;
+const RIEGEL_EXP = 1.09;
 const BEST_WINDOW_DAYS = 42;
 const LOAD_WINDOW_DAYS = 28;
 const MIN_BASE_KM = 5;
@@ -105,7 +105,7 @@ export function defaultWeeklyKmFor(dist: RaceDistance | string, customDistanceKm
   return Math.min(100, Math.round(km * 1.55));
 }
 
-/** Riegel: T2 = T1 × (D2 / D1)^1,06. Mengembalikan 0 bila input <= 0 atau non-finit. */
+/** Riegel: T2 = T1 × (D2 / D1)^1,09. Mengembalikan 0 bila input <= 0 atau non-finit. */
 export function riegelProject(t1Sec: number, d1Km: number, d2Km: number): number {
   if (
     !Number.isFinite(t1Sec) ||

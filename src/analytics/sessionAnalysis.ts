@@ -130,7 +130,10 @@ function buildTargetZoneLabel(
 
   if (matchedPlan?.hr && range && (matchedPlan.id.startsWith('cp-') || matchedPlan.id.startsWith('custom-'))) {
     const detected = detectHrZoneLabel(range, undefined, maxHr, restHr);
-    return detected ? `${detected} · Target Sesi (% ${methodTag})` : `Target Sesi (% ${methodTag})`;
+    if (!detected) return `Target Sesi (% ${methodTag})`;
+    return detected.includes('HRR') || detected.includes('HRmaks')
+      ? `${detected} · Target Sesi`
+      : `${detected} · Target Sesi (% ${methodTag})`;
   }
 
   switch (zone) {

@@ -471,7 +471,7 @@ test('HR Zone presets, formatHrWithZone, dan speedHrSegments menghitung HRR & HR
 
   assert.equal(calcHrZonePresetRange(1, 0, 50), null);
 
-  assert.equal(formatHrWithZone([130, 150], 'easy', 182, 55), 'Zona 2 · 130–150 bpm');
+  assert.equal(formatHrWithZone([130, 150], 'easy', 182, 55), 'Zona 2 (%HRmaks 71–82%) · 130–150 bpm');
   assert.equal(formatHrWithZone([164, 175], 'interval', 182, 55), 'Zona 4 · 164–175 bpm');
   assert.equal(formatHrWithZone([169, 182], undefined, 182, 55), 'Zona 5 · 169–182 bpm');
 

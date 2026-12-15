@@ -318,6 +318,9 @@ export async function importBackup(
     throw new Error('Berkas bukan JSON yang valid.');
   }
   const { workouts, profile, skipped, schedule, prefs, achievements, customPrograms } = parseBackup(data);
+  if (workouts.length === 0 && skipped > 0) {
+    throw new Error('Semua sesi di berkas cadangan gagal dibaca atau tidak valid.');
+  }
 
   // Tahap 1: Susun & validasi seluruh payload baru di memori sebelum mengubah atau menghapus data apa pun.
   const now = Date.now();

@@ -15,9 +15,10 @@
 6. **Cadence GPX** dikali 2 (spm) karena banyak perangkat mencatat per kaki.
 
 ## Menjalankan
+Prasyarat: **Node 22** (minimal `22.6` untuk `--experimental-strip-types`).
 ```
 npm ci          # atau npm install untuk pembaruan dependensi
-npm test        # butuh Node ≥ 22.6 (--experimental-strip-types)
+npm test        # butuh Node 22 (>= 22.6) untuk --experimental-strip-types
 npm run dev
 npm run build
 ```
@@ -86,7 +87,7 @@ Tambahan:
 - Impor cadangan divalidasi (`src/db/validate.ts`): sesi rusak dilewati dan dilaporkan; profil lama dipertahankan bila cadangan tidak memuat profil valid.
 - Input 5K di Program tersimpan di localStorage (tidak ikut cadangan JSON) dan terisi awal dari prediksi Riegel.
 - Ikon stopwatch baru, termasuk varian maskable.
-- Workflow menjalankan tes (Node 22) sebelum build (Node 20). Hapus job `test` dan `needs: test` bila tidak diinginkan.
+- Workflow saat ini menjalankan tes dan build pada **Node 22** (menggantikan Node 20 di versi awal). Hapus job `test` dan `needs: test` bila tidak diinginkan.
 - `src/analytics`, `src/parsers`, dan `src/plans` tidak diubah dari v1.9.
 
 ## v2.1.0 — Pelatih Pemecah PB Adaptif dengan Jadwal Tanggal Nyata
@@ -250,7 +251,7 @@ Setiap sesi latihan kini dievaluasi terhadap zona targetnya, bukan hanya dicatat
    git push -u origin main
    ```
 3. Di GitHub: **Settings → Pages → Source: GitHub Actions**.
-4. Push ke `main` memicu `.github/workflows/deploy.yml` (tes Node 22 → build Node 22 dengan `npm ci` → deploy) dan `.github/workflows/build-apk.yml` (build Android APK dengan Node 22 & `npm ci`). Setelah hijau, aplikasi web berjalan di `https://<user>.github.io/<repo>/`.
+4. Push ke `main` memicu `.github/workflows/deploy.yml` (tes Node 22 → build Node 22 dengan `npm ci` → deploy) dan `.github/workflows/build-apk.yml` (Node 22 & `npm ci` → `npm run typecheck && npm test` → build `CAPACITOR_BUILD=true` → Android APK). Setelah hijau, aplikasi web berjalan di `https://<user>.github.io/<repo>/`.
 
 Lokal: `npm ci && npm run typecheck && npm test && npm run build && npm run preview`.
 

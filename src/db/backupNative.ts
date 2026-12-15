@@ -12,5 +12,9 @@ export async function saveViaNativeShare(json: string, filename: string, title: 
     directory: Directory.Cache,
     encoding: Encoding.UTF8,
   });
-  await Share.share({ title, url: uri, dialogTitle: 'Simpan cadangan LAJU' });
+  try {
+    await Share.share({ title, url: uri, dialogTitle: 'Simpan cadangan LAJU' });
+  } finally {
+    await Filesystem.deleteFile({ path: filename, directory: Directory.Cache }).catch(() => undefined);
+  }
 }

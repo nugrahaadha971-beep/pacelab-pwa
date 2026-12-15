@@ -1,6 +1,6 @@
 import type { RaceDistance, UserProfile, Workout } from './types.ts';
+import { calcWorkloadMetricsV2 } from './engineV2Workload.ts';
 import {
-  acwr,
   DAY_MS,
   efTrend,
   safeDivide,
@@ -133,7 +133,7 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
   const raceDateIso = raceTs > 0 ? isoFromRaceTs(raceTs) : null;
   const daysToRace = raceDateIso ? remaining(raceDateIso, todayIsoFrom(now)).daysRemaining : null;
 
-  const load = acwr(input.workouts, input.profile, now);
+  const load = calcWorkloadMetricsV2(input.workouts, input.profile, now);
   const ef = efTrend(input.workouts, now);
   const targetKm = distanceToKm(distance, input.profile.customDistanceKm);
   const profileKm = distanceToKm(input.profile.targetDistance, input.profile.customDistanceKm);
@@ -200,7 +200,7 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
     estimatedFinishTime: fmtTimeClock(estimatedFinishSec),
     targetPaceSecPerKm,
     targetPacePerKm: `${fmtPace(targetPaceSecPerKm)} /km`,
-    acwrRatio: load.ratio,
+    acwrRatio: load.ewmaAcwr,
     acwrStatus: load.status,
     avgDriftPct,
     efRecent: ef.recent,

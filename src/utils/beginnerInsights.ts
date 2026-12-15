@@ -1,7 +1,8 @@
 // Kalkulasi ringkasan & insight analitik ramah pemula.
 // Murni (tanpa UI/DOM) agar dapat diuji langsung dengan node:test.
 import type { UserProfile, Workout } from '../analytics/types.ts';
-import { acwr, DAY_MS, safeDivide } from '../analytics/workload.ts';
+import { calcWorkloadMetricsV2 } from '../analytics/engineV2Workload.ts';
+import { DAY_MS, safeDivide } from '../analytics/workload.ts';
 import { calcHrZonePresetRange, resolveMaxHr, zoneRestingHr } from '../plans/hrZones.ts';
 import { fmtPace } from '../plans/pace.ts';
 import { isoFromLocal } from '../plans/scheduleDates.ts';
@@ -181,10 +182,10 @@ export function computeBeginnerInsights(
   const prevWeekKm = Math.round(prevWeekRuns.reduce((s, w) => s + w.distanceKm, 0) * 10) / 10;
   const changePct =
     prevWeekKm >= 3 ? Math.round(((thisWeekKm - prevWeekKm) / prevWeekKm) * 100) : null;
-  const acwrState = acwr(runs, profile, now);
+  const workloadV2 = calcWorkloadMetricsV2(runs, profile, now);
   const acwrRatio =
-    acwrState.ratio != null && Number.isFinite(acwrState.ratio)
-      ? Math.round(acwrState.ratio * 100) / 100
+    workloadV2.ewmaAcwr != null && Number.isFinite(workloadV2.ewmaAcwr)
+      ? Math.round(workloadV2.ewmaAcwr * 100) / 100
       : null;
 
   const isSpike =

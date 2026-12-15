@@ -30,7 +30,14 @@ test('hrmax: formatHrWithZone memakai % HRmaks ketika Resting HR diganti zoneRes
   const p = { restingHr: 55, hrMethod: 'hrmax' as const };
   const z = calcHrZonePresetRange(2, 182, zoneRestingHr(p));
   assert.equal(z?.method, 'max');
-  assert.equal(formatHrWithZone([109, 127], undefined, 182, zoneRestingHr(p)), 'Zona 2 · 109–127 bpm');
+  assert.equal(
+    formatHrWithZone([109, 127], undefined, 182, zoneRestingHr(p)),
+    'Zona 2 (%HRmaks 60–70%) · 109–127 bpm',
+  );
+  assert.equal(
+    formatHrWithZone([131, 144], undefined, 182, 55),
+    'Zona 2 Aerobik (Karvonen HRR 60–70%) · 131–144 bpm',
+  );
 });
 
 test('getZoneBpm memakai % HRmaks ketika restingHr null (hrmax) dan HRR ketika valid', () => {

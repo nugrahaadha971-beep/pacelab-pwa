@@ -42,16 +42,6 @@ export function haversineM(a: { lat: number; lon: number }, b: { lat: number; lo
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-const num = (s: string | null | undefined): number | null => {
-  if (s == null || s === '') return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
-};
-const child = (el: Element, name: string) =>
-  Array.from(el.children).find((c) => c.localName === name)?.textContent?.trim() ?? null;
-const desc = (el: Element, name: string) =>
-  Array.from(el.getElementsByTagName('*')).find((c) => c.localName === name)?.textContent ?? null;
-
 function computeHrZonePct(
   zoneSec: [number, number, number, number, number],
 ): [number, number, number, number, number] | undefined {
@@ -309,46 +299,4 @@ export function analyzeGpxPointsLegacy(pts: ReadonlyArray<GpxPoint>, profileMaxH
 
 export function parseGpx(xml: string, profileMaxHr?: number, opts?: GpxParseOptions): Draft {
   return toDraft(gpxToActivity(xml, opts), profileMaxHr);
-}
-
-/** Parser GPX berbasis DOMParser lama (disimpan sementara sebagai fallback referensi). */
-export function parseGpxLegacy(xml: string, profileMaxHr?: number): Draft {
-  const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  if (doc.getElementsByTagName('parsererror').length) throw new Error('Berkas GPX tidak valid (XML rusak).');
-
-  const trk = doc.getElementsByTagName('trk')[0];
-  const trkType = trk ? (child(trk, 'type') ?? '').toLowerCase() : '';
-  if (/cycl|bik|ride|swim|row|ski/.test(trkType)) {
-    throw new Error(`Berkas GPX ini tampaknya bukan lari (jenis: ${trkType}).`);
-  }
-
-  const trksegs = Array.from(doc.getElementsByTagName('trkseg'));
-  const pts: GpxPoint[] = [];
-  const pushPoint = (el: Element, seg?: number) => {
-    const lat = Number(el.getAttribute('lat'));
-    const lon = Number(el.getAttribute('lon'));
-    const t = Date.parse(child(el, 'time') ?? '');
-    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !Number.isFinite(t)) return;
-    pts.push({
-      lat,
-      lon,
-      ele: num(child(el, 'ele')),
-      t,
-      hr: num(desc(el, 'hr')),
-      cad: num(desc(el, 'cad')),
-      ...(seg !== undefined ? { seg } : {}),
-    });
-  };
-  if (trksegs.length > 0) {
-    trksegs.forEach((segEl, segIdx) => {
-      for (const el of Array.from(segEl.getElementsByTagName('trkpt'))) {
-        pushPoint(el, segIdx);
-      }
-    });
-  } else {
-    for (const el of Array.from(doc.getElementsByTagName('trkpt'))) {
-      pushPoint(el);
-    }
-  }
-  return analyzeGpxPointsLegacy(pts, profileMaxHr);
 }

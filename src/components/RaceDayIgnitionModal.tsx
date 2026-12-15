@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { Flame, X } from 'lucide-react';
 import type { UserProfile, Workout } from '../analytics/types';
-import { acwr } from '../analytics/workload';
+import { calcWorkloadMetricsV2 } from '../analytics/engineV2Workload';
 import { fmtPace } from '../plans/pace';
 import { formatClockHms, type RaceDayState } from '../plans/raceDay';
 import { calcAllShoesMileage, loadShoes } from '../plans/shoeStore';
@@ -37,7 +37,7 @@ export default function RaceDayIgnitionModal({
   }, [workouts]);
 
   const acwrBadge = useMemo(() => {
-    const { ratio } = acwr([...workouts], profile, Date.now());
+    const { ewmaAcwr: ratio } = calcWorkloadMetricsV2(workouts, profile, Date.now());
     if (ratio == null) {
       return {
         text: 'Data latihan terbatas',

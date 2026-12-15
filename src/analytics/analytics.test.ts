@@ -18,18 +18,18 @@ test('Banister: ΔHR 0 → 0; ΔHR 1 → durasi × 0,64 × e^1,92', () => {
   assert.ok(Math.abs(banisterTrimp(60, 187, 50, 187) - 60 * 0.64 * Math.exp(1.92)) < 1e-9);
 });
 
-test('Session-RPE tanpa HR: 50 menit × RPE 6 = 300', () => {
-  assert.equal(sessionTrimp({ durationSec: 3000, avgHr: null, rpe: 6 }, HR), 300);
+test('Session-RPE tanpa HR: 50 menit × RPE 6 × 0,25 = 75', () => {
+  assert.equal(sessionTrimp({ durationSec: 3000, avgHr: null, rpe: 6 }, HR), 75);
 });
 
 test('ACWR beban konstan = 1,0 (kronis = total 28 hari ÷ 4)', () => {
   const now = 1000 * DAY_MS;
   const ws = Array.from({ length: 28 }, (_, i) => mk({ date: now - i * DAY_MS, rpe: null, avgHr: null, durationSec: 6000 }));
-  // 6000 dtk = 100 menit; pakai RPE agar TRIMP = 100 × RPE
+  // 6000 dtk = 100 menit; pakai RPE 1 agar TRIMP ternormalisasi = 100 × 1 × 0,25 = 25/hari
   const ws2 = ws.map((w) => ({ ...w, rpe: 1 }));
   const r = acwr(ws2, HR, now);
-  assert.equal(r.acute, 700);
-  assert.equal(r.chronicWeekly, 700);
+  assert.equal(r.acute, 175);
+  assert.equal(r.chronicWeekly, 175);
   assert.equal(r.ratio, 1);
   assert.equal(r.status, 'sweet_spot');
 });
@@ -50,8 +50,8 @@ test('Tren EF naik ≥ 2% → Kapasitas Aerobik Meningkat', () => {
   assert.equal(t.improving, true);
 });
 
-test('Riegel: 5K 21:40 → 10K ≈ 45:09', () => {
-  assert.ok(Math.abs(riegelProject(1300, 5, 10) - 2709) < 2);
+test('Riegel (eksponen 1,09): 5K 21:40 → 10K ≈ 46:07', () => {
+  assert.ok(Math.abs(riegelProject(1300, 5, 10) - 2767) < 2);
 });
 
 test('Prediksi: penalti hanya untuk 21,1K & 42,2K', () => {

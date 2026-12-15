@@ -44,14 +44,14 @@ export default function Statistik({
           <div
             role="tablist"
             aria-label="Tampilan Statistik"
-            className="inline-flex rounded-xl border border-[#23232A] bg-[#131317] p-1"
+            className="inline-flex rounded-xl border border-white/10 bg-[#121216] p-1"
           >
             <button
               type="button"
               role="tab"
               aria-selected={subTab === 'analitik'}
               onClick={() => onSubTabChange('analitik')}
-              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                 subTab === 'analitik'
                   ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
                   : 'font-bold text-zinc-400 hover:text-zinc-100'
@@ -66,7 +66,7 @@ export default function Statistik({
               role="tab"
               aria-selected={subTab === 'riwayat'}
               onClick={() => onSubTabChange('riwayat')}
-              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                 subTab === 'riwayat'
                   ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
                   : 'font-bold text-zinc-400 hover:text-zinc-100'
@@ -82,7 +82,7 @@ export default function Statistik({
             onClick={() => openGlossary()}
             aria-label="Buka Kamus Istilah Lari"
             title="Kamus Istilah Lari"
-            className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl border border-[#23232A] bg-[#131317] font-mono text-sm font-extrabold text-[#BEF264] transition hover:border-[#BEF264]/50 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#121216] font-mono text-sm font-extrabold text-[#BEF264] transition hover:border-[#BEF264]/50 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
             ?
           </button>

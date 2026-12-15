@@ -54,7 +54,10 @@ export function banisterTrimp(
   return Number.isFinite(val) ? val : 0;
 }
 
-/** Banister bila ada HR; Session-RPE (durasi × RPE) bila tidak. */
+/** Skala TRIMP fallback tanpa HR agar setara dengan Banister/Zone-Weighted (~25–150 untuk sesi 30–60 menit). */
+export const SESSION_RPE_TRIMP_SCALE = 0.25;
+
+/** Banister bila ada HR; Session-RPE ternormalisasi (durasi × RPE × 0,25) bila tidak. */
 export function sessionTrimp(w: Pick<Workout, 'durationSec' | 'avgHr' | 'rpe'>, p: HrProfile): number {
   if (!Number.isFinite(w.durationSec) || w.durationSec <= 0) return 0;
   const min = w.durationSec / 60;
@@ -62,7 +65,7 @@ export function sessionTrimp(w: Pick<Workout, 'durationSec' | 'avgHr' | 'rpe'>, 
     return banisterTrimp(min, w.avgHr, p.restingHr, p.maxHr, p.sex);
   }
   if (w.rpe != null && Number.isFinite(w.rpe) && w.rpe > 0) {
-    const val = min * w.rpe;
+    const val = min * w.rpe * SESSION_RPE_TRIMP_SCALE;
     return Number.isFinite(val) ? val : 0;
   }
   return 0;

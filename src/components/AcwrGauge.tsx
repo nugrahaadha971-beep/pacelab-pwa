@@ -24,7 +24,7 @@ function resolveZoneVisual(ratio: number | null, status: AcwrStatus): ZoneVisual
   if (ratio <= 1.5) {
     return { label: 'Waspada (1,3–1,5)', color: '#F59E0B', badgeText: 'text-amber-400' };
   }
-  return { label: 'Risiko Tinggi (> 1,5)', color: '#F43F5E', badgeText: 'text-rose-400' };
+  return { label: 'Lonjakan Beban (> 1,5)', color: '#F43F5E', badgeText: 'text-rose-400' };
 }
 
 function point(v: number, r: number): [number, number] {
@@ -167,6 +167,9 @@ export default function AcwrGauge({
           <div className="mt-0.5 text-zinc-400">Tinggi</div>
         </div>
       </div>
+      <p className="mt-3 text-center text-[11px] leading-relaxed text-zinc-500">
+        ACWR adalah indikator perbandingan beban latihan, bukan diagnosis risiko cedera medis.
+      </p>
     </div>
   );
 }

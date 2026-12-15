@@ -103,7 +103,13 @@ export function HrZoneCard({
                   <div className="font-semibold tabular-nums text-zinc-100">
                     {z.min}–{z.max} bpm
                   </div>
-                  <div className="text-[10px] text-zinc-400">{z.pctLabel}</div>
+                  <div className="text-[10px] text-zinc-400">
+                    {z.zone === 2
+                      ? z.method === 'hrr'
+                        ? 'Zona 2 Aerobik (Karvonen HRR 60–70%)'
+                        : 'Zona 2 (%HRmaks 60–70%)'
+                      : z.pctLabel}
+                  </div>
                 </div>
               </div>
               <span className="text-right text-[11px] text-zinc-400">{z.name}</span>

@@ -134,6 +134,13 @@ export default function App() {
         : null
     : null;
   const isInfernoActive = activeRaceDay != null;
+  const hasAppDialogOpen = catatOpen || newlyUnlocked.length > 0 || (isInfernoActive && ignitionOpen);
+
+  useEffect(() => {
+    if (!hasAppDialogOpen && !document.querySelector('[role="dialog"][aria-modal="true"]')) {
+      document.body.style.overflow = '';
+    }
+  }, [hasAppDialogOpen, tab, statistikTab]);
 
   useEffect(() => {
     if (!profile || !isActualRaceDay || !activeRaceDay || activeRaceDay.isPreview) return;
@@ -183,7 +190,7 @@ export default function App() {
 
   if (loadError) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#111312] px-6 text-center text-zinc-300">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#09090B] px-6 text-center text-zinc-300">
         <p className="text-sm font-semibold text-rose-400">Gagal membuka penyimpanan lokal.</p>
         <p className="max-w-sm text-xs text-zinc-400">
           {loadError} Jika memakai mode privat, buka LAJU di jendela biasa. Data tidak dihapus.
@@ -191,7 +198,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => void reload()}
-          className="min-h-[44px] rounded-2xl bg-[#C6FF00] px-5 font-display text-sm font-extrabold text-[#111312]"
+          className="min-h-[44px] rounded-2xl bg-[#C6FF00] px-5 font-display text-sm font-extrabold text-[#09090B] transition active:scale-[0.97]"
         >
           Coba lagi
         </button>
@@ -201,7 +208,7 @@ export default function App() {
 
   if (profile === undefined) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#111312] text-sm text-zinc-400">
+      <div className="flex min-h-dvh items-center justify-center bg-[#09090B] text-sm text-zinc-400">
         Memuat data latihan…
       </div>
     );
@@ -209,7 +216,7 @@ export default function App() {
 
   if (profile === null) {
     return (
-      <div className="flex min-h-dvh flex-col bg-[#111312] text-zinc-100">
+      <div className="flex min-h-dvh flex-col bg-[#09090B] text-zinc-100">
         <main className="mx-auto w-full max-w-xl flex-1 min-h-0 px-4 pb-12 pt-8 sm:px-6">
           <Profil profile={null} onSaved={reload} />
         </main>
@@ -220,7 +227,7 @@ export default function App() {
   return (
     <div
       className={`relative flex min-h-dvh flex-col text-zinc-100 ${
-        isInfernoActive ? 'race-day-active bg-[#0B0B0E]' : 'bg-[#111312]'
+        isInfernoActive ? 'race-day-active bg-[#09090B]' : 'bg-[#09090B]'
       }`}
     >
       {isInfernoActive && <RaceDayInfernoLayer enabled={fireEnabled} />}
@@ -230,8 +237,8 @@ export default function App() {
         aria-label="Navigasi desktop"
         className={`hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-60 md:flex-col md:border-r lg:w-64 ${
           isInfernoActive
-            ? 'md:border-amber-500/20 md:bg-[#131317]/95'
-            : 'md:border-white/10 md:bg-[#141715]/95 md:backdrop-blur-md'
+            ? 'md:border-amber-500/20 md:bg-[#121216]/95'
+            : 'md:border-white/10 md:bg-[#121216]/95 md:backdrop-blur-md'
         }`}
       >
         <div className="flex h-16 items-center px-5">
@@ -249,7 +256,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setCatatOpen(true)}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C6FF00] px-4 font-display text-sm font-extrabold text-[#111312] shadow-[0_0_24px_rgba(198,255,0,0.2)] transition duration-150 hover:bg-[#d4ff33] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#111312]"
+            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C6FF00] px-4 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_24px_rgba(198,255,0,0.2)] transition duration-150 hover:bg-[#d4ff33] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]"
           >
             <Plus size={18} strokeWidth={2.6} aria-hidden />
             <span className="whitespace-nowrap">Upload .FIT / Catat Lari</span>
@@ -265,7 +272,7 @@ export default function App() {
                 type="button"
                 onClick={() => setTab(id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-h-[44px] w-full items-center gap-3 rounded-2xl border px-3.5 text-sm font-semibold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
+                className={`flex min-h-[44px] w-full items-center gap-3 rounded-2xl border px-3.5 text-sm font-semibold transition duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
                   active
                     ? 'border-[#C6FF00]/25 bg-[#C6FF00]/10 text-[#C6FF00]'
                     : 'border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100'
@@ -279,7 +286,7 @@ export default function App() {
         </nav>
 
         <div className="border-t border-white/10 p-4">
-          <div className="rounded-2xl border border-white/[0.07] bg-[#171A18] px-3.5 py-3 text-xs">
+          <div className="rounded-2xl border border-white/10 bg-[#09090B] px-3.5 py-3 text-xs">
             <div className="text-[11px] font-medium text-zinc-400">Target Lomba</div>
             <div className="mt-1 flex items-baseline justify-between gap-2 tabular-nums">
               <span className="font-mono text-sm font-bold text-[#C6FF00]">{profile.targetDistance}</span>
@@ -293,8 +300,8 @@ export default function App() {
       <header
         className={`sticky top-0 z-30 border-b md:hidden ${
           isInfernoActive
-            ? 'border-amber-500/20 bg-[#131317]/95'
-            : 'border-white/10 bg-[#111312]/90 backdrop-blur-md'
+            ? 'border-amber-500/20 bg-[#09090B]/95'
+            : 'border-white/10 bg-[#09090B]/90 backdrop-blur-md'
         }`}
       >
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4">
@@ -324,10 +331,10 @@ export default function App() {
               onClick={() => setTab('profil')}
               aria-label="Profil"
               aria-current={tab === 'profil' ? 'page' : undefined}
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
                 tab === 'profil'
                   ? 'border-[#C6FF00]/45 bg-[#C6FF00]/15 text-[#C6FF00]'
-                  : 'border-white/10 bg-[#171A18] text-zinc-300 hover:border-white/20 hover:text-white'
+                  : 'border-white/10 bg-[#121216] text-zinc-300 hover:border-white/20 hover:text-white'
               }`}
             >
               <User size={18} aria-hidden />
@@ -342,15 +349,15 @@ export default function App() {
         <header
           className={`sticky top-0 z-20 hidden h-14 items-center justify-end gap-2.5 border-b px-6 md:flex lg:px-8 ${
             isInfernoActive
-              ? 'border-amber-500/20 bg-[#131317]/95'
-              : 'border-white/10 bg-[#111312]/90 backdrop-blur-md'
+              ? 'border-amber-500/20 bg-[#09090B]/95'
+              : 'border-white/10 bg-[#09090B]/90 backdrop-blur-md'
           }`}
         >
           {isInfernoActive && (
             <button
               type="button"
               onClick={() => setIgnitionOpen(true)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-orange-400/50 bg-orange-500/20 px-3.5 text-xs font-extrabold text-amber-200 transition hover:bg-orange-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-orange-400/50 bg-orange-500/20 px-3.5 text-xs font-extrabold text-amber-200 transition hover:bg-orange-500/30 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
             >
               <Flame size={14} className="text-amber-300" aria-hidden />
               <span>Pop-Up Hari H</span>
@@ -362,10 +369,10 @@ export default function App() {
             onClick={() => setTab('profil')}
             aria-label="Profil & Pengaturan"
             aria-current={tab === 'profil' ? 'page' : undefined}
-            className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
+            className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-3.5 text-xs font-bold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
               tab === 'profil'
                 ? 'border-[#C6FF00]/45 bg-[#C6FF00]/15 text-[#C6FF00]'
-                : 'border-white/10 bg-[#171A18] text-zinc-300 hover:border-white/20 hover:text-white'
+                : 'border-white/10 bg-[#121216] text-zinc-300 hover:border-white/20 hover:text-white'
             }`}
           >
             <User size={15} aria-hidden />
@@ -451,7 +458,7 @@ export default function App() {
         />
       )}
 
-      {activeRaceDay && (
+      {activeRaceDay && ignitionOpen && (
         <RaceDayIgnitionModal
           open={ignitionOpen}
           state={activeRaceDay}
@@ -467,8 +474,8 @@ export default function App() {
       <div
         className={`pointer-events-none fixed inset-x-0 bottom-0 z-40 border-t md:hidden ${
           isInfernoActive
-            ? 'border-amber-500/20 bg-[#131317]/95'
-            : 'border-white/10 bg-[#111312]/95 backdrop-blur-md'
+            ? 'border-amber-500/20 bg-[#09090B]/95'
+            : 'border-white/10 bg-[#09090B]/95 backdrop-blur-md'
         }`}
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
@@ -485,7 +492,7 @@ export default function App() {
                 onClick={() => setTab(id)}
                 aria-label={label}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
+                className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-semibold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
                   active ? 'text-[#C6FF00]' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >

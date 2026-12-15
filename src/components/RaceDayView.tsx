@@ -10,7 +10,8 @@ import {
   Upload,
 } from 'lucide-react';
 import type { UserProfile, Workout } from '../analytics/types';
-import { acwr, sessionTrimp } from '../analytics/workload';
+import { calcWorkloadMetricsV2 } from '../analytics/engineV2Workload';
+import { sessionTrimp } from '../analytics/workload';
 import { fmtPace } from '../plans/pace';
 import {
   formatClockHms,
@@ -123,11 +124,11 @@ export default function RaceDayView({
   const doneCount = checklistItems.filter((item) => checkedMap[item.id]).length;
 
   const now = Date.now();
-  const acwrState = useMemo(() => acwr([...workouts], profile, now), [workouts, profile, now]);
+  const acwrState = useMemo(() => calcWorkloadMetricsV2(workouts, profile, now), [workouts, profile, now]);
   const hrTarget = useMemo(() => getRaceHrTarget(profile, workouts), [profile, workouts]);
 
   const taperingMeta = useMemo(() => {
-    const r = acwrState.ratio;
+    const r = acwrState.ewmaAcwr;
     if (r == null) {
       return {
         headline: 'Belum ada ACWR',
@@ -171,7 +172,7 @@ export default function RaceDayView({
       subClass: 'text-sky-400',
       valueClass: 'text-sky-400',
     };
-  }, [acwrState.ratio]);
+  }, [acwrState.ewmaAcwr]);
 
   const shoeSubLabel = primaryShoe
     ? primaryShoe.status === 'replace'
@@ -499,7 +500,7 @@ export default function RaceDayView({
               <div className="sport-subcard p-3 sm:p-4">
                 <dt className="text-[11px] text-zinc-400">Beban (ACWR)</dt>
                 <dd className={`mt-1 font-mono text-lg font-extrabold tabular-nums sm:text-xl ${taperingMeta.valueClass}`}>
-                  {acwrState.ratio != null ? dec(acwrState.ratio, 2) : '–'}
+                  {acwrState.ewmaAcwr != null ? dec(acwrState.ewmaAcwr, 2) : '–'}
                 </dd>
                 <div className={`mt-0.5 text-[11px] font-medium ${taperingMeta.subClass}`}>
                   {taperingMeta.subLabel}

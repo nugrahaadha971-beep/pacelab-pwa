@@ -28,7 +28,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Run typecheck and tests
+        run: npm run typecheck && npm test
+
       - name: Build web app
+        env:
+          CAPACITOR_BUILD: 'true'
         run: npm run build
 
       - name: Add Capacitor Android platform
@@ -43,7 +48,7 @@ jobs:
         run: |
           mkdir -p assets
           cp public/icon.png assets/icon.png
-          npx @capacitor/assets generate --android --iconBackgroundColor '#111315' --splashBackgroundColor '#111315'
+          npx @capacitor/assets@^3.0.5 generate --android --iconBackgroundColor '#111315' --splashBackgroundColor '#111315'
 
       - name: Sync Capacitor Android
         run: npx cap sync android

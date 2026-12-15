@@ -262,7 +262,9 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
 
   const efSubText = [
     m.runEf != null ? `EF Lari ${dec2(m.runEf)}` : null,
-    m.efDiffPct != null ? `${m.efDiffPct >= 0 ? '+' : ''}${dec1(m.efDiffPct)}% vs 28 hr` : null,
+    m.efDiffPct != null
+      ? `${m.efDiffPct > 0 ? '▲ +' : m.efDiffPct < 0 ? '▼ ' : ''}${dec1(m.efDiffPct)}% vs 28 hr`
+      : null,
   ]
     .filter(Boolean)
     .join(' • ');
