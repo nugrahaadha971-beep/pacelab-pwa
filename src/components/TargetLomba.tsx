@@ -595,21 +595,50 @@ export default function TargetLomba({
               <span
                 className={`mt-1.5 inline-block rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
                   hasPredData
-                    ? (activeScaledPrediction.confidence ?? predictionPack.base5K.confidence) === 'tinggi'
-                      ? 'border-sky-400/30 bg-sky-400/10 text-sky-300'
-                      : 'border-amber-400/30 bg-amber-400/10 text-amber-300'
-                    : 'border-white/10 bg-[#121216] text-zinc-400'
+                    ? predictionPack.base5K.usedRunWalkFallback || predictionPack.base5K.usedFallbackHistory
+                      ? 'border-amber-400/35 bg-amber-400/10 text-amber-300'
+                      : (activeScaledPrediction.confidence ?? predictionPack.base5K.confidence) === 'tinggi'
+                        ? 'border-sky-400/30 bg-sky-400/10 text-sky-300'
+                        : 'border-amber-400/30 bg-amber-400/10 text-amber-300'
+                    : workouts.length > 0
+                      ? 'border-amber-400/30 bg-amber-400/10 text-amber-300'
+                      : 'border-white/10 bg-[#121216] text-zinc-400'
                 }`}
               >
                 {hasPredData
-                  ? `Keyakinan ${activeScaledPrediction.confidenceLabel ?? predictionPack.base5K.confidenceLabel}`
-                  : 'Riwayat Belum Ada'}
+                  ? predictionPack.base5K.usedRunWalkFallback
+                    ? 'Estimasi Run-Walk · Keyakinan Rendah'
+                    : predictionPack.base5K.usedFallbackHistory
+                      ? 'Keyakinan Rendah · Riwayat Lama'
+                      : `Keyakinan ${activeScaledPrediction.confidenceLabel ?? predictionPack.base5K.confidenceLabel}`
+                  : workouts.length > 0
+                    ? `Ada ${workouts.length} sesi`
+                    : 'Riwayat Belum Ada'}
               </span>
 
               <div className="mt-2 font-mono text-lg font-extrabold tracking-tight tabular-nums text-white sm:text-2xl">
                 {activeDistanceLabel} ·{' '}
                 {activeScaledPrediction.estimatedFormatted ?? 'Data belum cukup'}
               </div>
+              {hasPredData && predictionPack.base5K.usedRunWalkFallback ? (
+                <div className="mt-1 text-[10px] leading-snug text-amber-300/90">
+                  (basis {predictionPack.base5K.basisTitle ?? 'sesi run-walk'}
+                  {predictionPack.base5K.usedFallbackHistory && predictionPack.base5K.basisAgeDays != null
+                    ? ` · ${predictionPack.base5K.basisAgeDays} hari lalu`
+                    : ''}
+                  )
+                </div>
+              ) : (
+                hasPredData && predictionPack.base5K.usedFallbackHistory && (
+                  <div className="mt-1 text-[10px] leading-snug text-amber-300/90">
+                    (estimasi dari riwayat lama
+                    {predictionPack.base5K.basisAgeDays != null
+                      ? ` · ${predictionPack.base5K.basisAgeDays} hari lalu`
+                      : ''}
+                    )
+                  </div>
+                )
+              )}
             </div>
 
             <div className="mt-2.5 space-y-0.5 border-t border-white/[0.06] pt-2">
@@ -618,10 +647,19 @@ export default function TargetLomba({
                   ? `${fmtPace(activeScaledPrediction.estimatedPaceSecPerKm)} /km`
                   : 'Pace belum terukur'}
               </div>
-              <div className="font-mono text-[11px] tabular-nums text-zinc-400">
-                {evaluation.predictedVdot != null
-                  ? `VDOT ${dec(evaluation.predictedVdot, 1)}`
-                  : 'Butuh lari ≥ 1,5 km'}
+              <div className="text-[11px] leading-snug text-zinc-400">
+                {evaluation.predictedVdot != null ? (
+                  <span className="font-mono tabular-nums">
+                    VDOT {dec(evaluation.predictedVdot, 1)}
+                  </span>
+                ) : workouts.length === 0 ? (
+                  <span className="font-mono tabular-nums">Butuh lari ≥ 1,5 km</span>
+                ) : !predictionPack.base5K.hasData ? (
+                  predictionPack.base5K.emptyReasonSummary ??
+                  `Ada ${workouts.length} sesi, belum ada lari kontinu ≥ 1,5 km dalam ${predictionPack.base5K.windowDays} hari terakhir.`
+                ) : (
+                  activeScaledPrediction.detailMessage
+                )}
               </div>
               {activeScaledPrediction.extrapolationWarning && (
                 <div className="pt-1 text-[10px] leading-snug text-amber-300/90">

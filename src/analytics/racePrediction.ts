@@ -47,6 +47,19 @@ export interface Calculate5KPredictionOptions {
   now?: number;
 }
 
+export interface PredictionExclusionStats {
+  totalWorkouts: number;
+  walkCount: number;
+  intervalCount: number;
+  stridesOrFartlekCount: number;
+  highWalkShareCount: number;
+  tooShortCount: number;
+  outsideWindowCount: number;
+  olderValidCount: number;
+  invalidDataCount: number;
+  validInWindowCount: number;
+}
+
 export interface Unified5KPrediction {
   hasData: boolean;
   validSessionCount: number;
@@ -54,6 +67,13 @@ export interface Unified5KPrediction {
   windowDays: number;
   riegelExponent: number;
   weatherCondition: 'cool' | 'humid_hot';
+
+  // Status sumber fallback / diagnostik filter saat tidak ada sesi valid di jendela utama
+  usedFallbackHistory?: boolean;
+  usedRunWalkFallback?: boolean;
+  basisAgeDays?: number | null;
+  exclusionStats?: PredictionExclusionStats;
+  emptyReasonSummary?: string | null;
 
   // Estimasi 5K (Single Source of Truth)
   estimatedSec: number | null;
@@ -503,11 +523,111 @@ function buildReadinessCopy(
   };
 }
 
+function formatEmptyPredictionReason(
+  stats: PredictionExclusionStats,
+  windowDays: number,
+): string {
+  if (stats.totalWorkouts === 0) {
+    return 'Belum ada sesi yang tercatat.';
+  }
+  const parts: string[] = [];
+  if (stats.highWalkShareCount > 0) {
+    parts.push(`${stats.highWalkShareCount} run-walk (>15% jalan)`);
+  }
+  if (stats.walkCount > 0) {
+    parts.push(`${stats.walkCount} jalan kaki`);
+  }
+  if (stats.tooShortCount > 0) {
+    parts.push(`${stats.tooShortCount} < 1,5 km`);
+  }
+  if (stats.intervalCount > 0) {
+    parts.push(`${stats.intervalCount} interval`);
+  }
+  if (stats.stridesOrFartlekCount > 0) {
+    parts.push(`${stats.stridesOrFartlekCount} strides/fartlek`);
+  }
+  if (stats.outsideWindowCount > 0) {
+    parts.push(`${stats.outsideWindowCount} di luar ${windowDays}h`);
+  }
+  if (stats.invalidDataCount > 0) {
+    parts.push(`${stats.invalidDataCount} data belum lengkap`);
+  }
+  const reasonTail = parts.length > 0 ? ` (${parts.join(', ')})` : '';
+  return `Ada ${stats.totalWorkouts} sesi, tetapi belum ada lari kontinu ≥ 1,5 km dalam ${windowDays} hari terakhir${reasonTail}.`;
+}
+
+function buildEmpty5KPrediction(
+  stats: PredictionExclusionStats,
+  windowDays: number,
+  weatherCondition: 'cool' | 'humid_hot',
+  targetSec: number,
+  targetFormatted: string,
+  targetPaceFormatted: string,
+): Unified5KPrediction {
+  const isTrulyEmpty = stats.totalWorkouts === 0;
+  const emptyReasonSummary = formatEmptyPredictionReason(stats, windowDays);
+  return {
+    hasData: false,
+    validSessionCount: 0,
+    hasEnoughHistory: false,
+    windowDays,
+    riegelExponent: PREDICTION_RIEGEL_EXPONENT,
+    weatherCondition,
+    usedFallbackHistory: false,
+    usedRunWalkFallback: false,
+    basisAgeDays: null,
+    exclusionStats: stats,
+    emptyReasonSummary,
+    estimatedSec: null,
+    estimatedFormatted: null,
+    estimatedPaceSecPerKm: null,
+    estimatedPaceFormatted: null,
+    optimisticSec: null,
+    optimisticFormatted: null,
+    conservativeSec: null,
+    conservativeFormatted: null,
+    bestRecentPaceSecPerKm: null,
+    bestRecentPaceFormatted: null,
+    avgEasyPaceSecPerKm: null,
+    avgEasyPaceFormatted: null,
+    vdotScore: null,
+    basisDateMs: null,
+    basisTitle: null,
+    basisDistanceKm: null,
+    basisDurationSec: null,
+    basisPaceSecPerKm: null,
+    basisUsedActivePhase: false,
+    confidence: 'rendah',
+    confidenceLabel: 'Rendah',
+    confidenceReason: isTrulyEmpty
+      ? `Belum ada segmen lari aktif ≥ 1,5 km dalam ${windowDays} hari terakhir.`
+      : emptyReasonSummary,
+    targetSec,
+    targetFormatted,
+    targetPaceFormatted,
+    diffSec: null,
+    fasterThanRealisticPct: null,
+    successProbabilityPct: null,
+    readinessStatus: 'realistic',
+    headline: isTrulyEmpty
+      ? 'Data Riwayat Latihan Masih Kosong'
+      : `Belum Ada Lari Kontinu ≥ 1,5 km (${stats.totalWorkouts} sesi)`,
+    detailMessage: isTrulyEmpty
+      ? `Catat atau impor minimal 1 sesi lari dengan fase lari aktif ≥ 1,5 km dalam ${windowDays} hari terakhir untuk menghitung prediksi 5K.`
+      : `${emptyReasonSummary} Catat minimal 1 sesi lari kontinu ≥ 1,5 km untuk menghitung prediksi 5K.`,
+    historyWarning: isTrulyEmpty
+      ? `Data riwayat masih minim (0 dari minimal 3 sesi lari ≥ 1,5 km dalam ${windowDays} hari terakhir).`
+      : emptyReasonSummary,
+  };
+}
+
 /**
  * Utility Tunggal (Single Source of Truth) untuk prediksi waktu lomba 5K:
  * 1. Mengambil segmen fase lari aktif (pace < 10:00/km atau lap kerja non-jalan) dalam 30–42 hari terakhir.
  * 2. Memakai formula Riegel T2 = T1 × (5.0 / D1)^1.09 dengan minimal segmen D1 >= 1,5 km.
- * 3. Menghitung Peluang Berhasil (%) berdasarkan selisih estimasi5K terhadap target5K.
+ * 3. Jika belum ada sesi valid di jendela utama tetapi ada sesi lari kontinu ≥ 1,5 km sebelumnya,
+ *    gunakan sesi terbaru di luar jendela sebagai estimasi fallback berlabel keyakinan rendah.
+ * 4. Menghitung Peluang Berhasil (%) berdasarkan selisih estimasi5K terhadap target5K.
  */
 export function calculate5KPrediction(
   workouts: ReadonlyArray<Workout>,
@@ -525,60 +645,121 @@ export function calculate5KPrediction(
   const targetPaceSec = Math.round(safeDivide(targetSec, 5.0, 480));
   const targetPaceFormatted = `${fmtPace(targetPaceSec)} /km`;
 
-  const extracted = workouts
-    .filter((w) => {
-      if (w.workoutType === 'interval') return false;
-      if (!Number.isFinite(w.date) || w.date < minDate || w.date > now) return false;
-      const pattern = resolveSessionPattern(w, null);
-      if (pattern === 'interval' || pattern === 'easy_strides' || /\bfartlek\b/i.test(w.note ?? '')) {
-        return false;
+  const exclusionStats: PredictionExclusionStats = {
+    totalWorkouts: workouts.length,
+    walkCount: 0,
+    intervalCount: 0,
+    stridesOrFartlekCount: 0,
+    highWalkShareCount: 0,
+    tooShortCount: 0,
+    outsideWindowCount: 0,
+    olderValidCount: 0,
+    invalidDataCount: 0,
+    validInWindowCount: 0,
+  };
+
+  const inWindowExtracted: ActiveRunSegment[] = [];
+  const olderValidExtracted: ActiveRunSegment[] = [];
+  const runWalkFallbackCandidates: Array<{ workout: Workout; walkShare: number }> = [];
+
+  for (const w of workouts) {
+    if (
+      !Number.isFinite(w.date) ||
+      !Number.isFinite(w.distanceKm) ||
+      w.distanceKm <= 0 ||
+      !Number.isFinite(w.durationSec) ||
+      w.durationSec <= 0
+    ) {
+      exclusionStats.invalidDataCount += 1;
+      continue;
+    }
+    if (w.workoutType === 'walk') {
+      exclusionStats.walkCount += 1;
+      continue;
+    }
+    const pattern = resolveSessionPattern(w, null);
+    const isRace = w.workoutType === 'race';
+    if (!isRace && (w.workoutType === 'interval' || pattern === 'interval')) {
+      exclusionStats.intervalCount += 1;
+      continue;
+    }
+    if (!isRace && (pattern === 'easy_strides' || /\bfartlek\b/i.test(w.note ?? ''))) {
+      exclusionStats.stridesOrFartlekCount += 1;
+      continue;
+    }
+    const walkShare = getWorkoutWalkShare(w);
+    if (walkShare > DRIFT_MAX_WALK_SHARE) {
+      exclusionStats.highWalkShareCount += 1;
+      if (w.date <= now && w.distanceKm >= PREDICTION_MIN_SEGMENT_KM) {
+        runWalkFallbackCandidates.push({ workout: w, walkShare });
       }
-      return true;
-    })
-    .map(extractActiveRunSegmentFor5K)
-    .filter((seg): seg is ActiveRunSegment => seg != null && seg.segmentDistanceKm >= PREDICTION_MIN_SEGMENT_KM);
+      continue;
+    }
+
+    const seg = extractActiveRunSegmentFor5K(w);
+    if (!seg || seg.segmentDistanceKm < PREDICTION_MIN_SEGMENT_KM) {
+      exclusionStats.tooShortCount += 1;
+      continue;
+    }
+
+    if (w.date > now) {
+      exclusionStats.outsideWindowCount += 1;
+      continue;
+    }
+    if (w.date < minDate) {
+      exclusionStats.outsideWindowCount += 1;
+      exclusionStats.olderValidCount += 1;
+      olderValidExtracted.push(seg);
+      continue;
+    }
+
+    exclusionStats.validInWindowCount += 1;
+    inWindowExtracted.push(seg);
+  }
+
+  let usedFallbackHistory = false;
+  let usedRunWalkFallback = false;
+  let fallbackWalkSharePct: number | null = null;
+  let extracted = inWindowExtracted;
+  if (extracted.length === 0 && olderValidExtracted.length > 0) {
+    // Gunakan sesi lari kontinu ≥ 1,5 km paling baru di luar jendela 42 hari
+    const latestOlder = [...olderValidExtracted].sort((a, b) => b.workout.date - a.workout.date)[0];
+    extracted = [latestOlder];
+    usedFallbackHistory = true;
+  } else if (extracted.length === 0 && runWalkFallbackCandidates.length > 0) {
+    // Prioritas 2: bila Prioritas 1 kosong, pakai sesi non-walk >= 1,5 km (utamakan 'race', lalu terbaru dengan walkShare terendah)
+    const bestRw = [...runWalkFallbackCandidates].sort((a, b) => {
+      const raceA = a.workout.workoutType === 'race' ? 1 : 0;
+      const raceB = b.workout.workoutType === 'race' ? 1 : 0;
+      if (raceA !== raceB) return raceB - raceA;
+      if (b.workout.date !== a.workout.date) return b.workout.date - a.workout.date;
+      return a.walkShare - b.walkShare;
+    })[0];
+    const rw = bestRw.workout;
+    extracted = [
+      {
+        workout: rw,
+        segmentDistanceKm: rw.distanceKm,
+        segmentDurationSec: Math.round(rw.durationSec),
+        segmentPaceSecPerKm: safeDivide(rw.durationSec, rw.distanceKm, 0),
+        activeAvgHr: rw.avgHr,
+        usedActivePhase: false,
+      },
+    ];
+    usedRunWalkFallback = true;
+    usedFallbackHistory = rw.date < minDate;
+    fallbackWalkSharePct = Math.round(bestRw.walkShare * 100);
+  }
 
   if (extracted.length === 0) {
-    return {
-      hasData: false,
-      validSessionCount: 0,
-      hasEnoughHistory: false,
+    return buildEmpty5KPrediction(
+      exclusionStats,
       windowDays,
-      riegelExponent: PREDICTION_RIEGEL_EXPONENT,
       weatherCondition,
-      estimatedSec: null,
-      estimatedFormatted: null,
-      estimatedPaceSecPerKm: null,
-      estimatedPaceFormatted: null,
-      optimisticSec: null,
-      optimisticFormatted: null,
-      conservativeSec: null,
-      conservativeFormatted: null,
-      bestRecentPaceSecPerKm: null,
-      bestRecentPaceFormatted: null,
-      avgEasyPaceSecPerKm: null,
-      avgEasyPaceFormatted: null,
-      vdotScore: null,
-      basisDateMs: null,
-      basisTitle: null,
-      basisDistanceKm: null,
-      basisDurationSec: null,
-      basisPaceSecPerKm: null,
-      basisUsedActivePhase: false,
-      confidence: 'rendah',
-      confidenceLabel: 'Rendah',
-      confidenceReason: `Belum ada segmen lari aktif ≥ 1,5 km dalam ${windowDays} hari terakhir.`,
       targetSec,
       targetFormatted,
       targetPaceFormatted,
-      diffSec: null,
-      fasterThanRealisticPct: null,
-      successProbabilityPct: null,
-      readinessStatus: 'realistic',
-      headline: 'Data Riwayat Latihan Masih Kosong',
-      detailMessage: `Catat atau impor minimal 1 sesi lari dengan fase lari aktif ≥ 1,5 km dalam ${windowDays} hari terakhir untuk menghitung prediksi 5K.`,
-      historyWarning: `Data riwayat masih minim (0 dari minimal 3 sesi lari ≥ 1,5 km dalam ${windowDays} hari terakhir).`,
-    };
+    );
   }
 
   // Jika ada segmen dengan pace aktif <= 10:00/km, utamakan segmen-segmen lari aktif tersebut
@@ -613,10 +794,18 @@ export function calculate5KPrediction(
     .sort((a, b) => a.projected5kSec - b.projected5kSec || b.seg.workout.date - a.seg.workout.date);
 
   if (candidates.length === 0) {
-    return calculate5KPrediction([], options);
+    return buildEmpty5KPrediction(
+      exclusionStats,
+      windowDays,
+      weatherCondition,
+      targetSec,
+      targetFormatted,
+      targetPaceFormatted,
+    );
   }
 
   const best = candidates[0];
+  const basisAgeDays = Math.max(0, Math.round((now - best.seg.workout.date) / DAY_MS));
   // Gunakan Top 2 performa aktif terbaik (bila kandidat ke-2 masih dalam 8% dari performa terbaik,
   // agar sesi easy/recovery tidak menarik turun kemampuan terbaik)
   const topCluster = candidates
@@ -656,16 +845,22 @@ export function calculate5KPrediction(
 
   let confidence: PredictionConfidence = 'rendah';
   let confidenceLabel: Unified5KPrediction['confidenceLabel'] = 'Rendah';
-  let confidenceReason = `Riwayat fase lari aktif masih terbatas (${pool.length} sesi dalam ${windowDays} hari).`;
+  let confidenceReason = usedRunWalkFallback
+    ? `Estimasi Run-Walk dari ${formatRunTitle(best.seg.workout)} (${fmtShortDateId(best.seg.workout.date)}${fallbackWalkSharePct != null ? ` · ${fallbackWalkSharePct}% jalan` : ''}). Catat lari kontinu ≥ 1,5 km untuk kalibrasi akurat.`
+    : usedFallbackHistory
+      ? `Estimasi dari riwayat lama (${basisAgeDays} hari lalu · belum ada lari kontinu ≥ 1,5 km dalam ${windowDays} hari terakhir).`
+      : `Riwayat fase lari aktif masih terbatas (${pool.length} sesi dalam ${windowDays} hari).`;
 
-  if (pool.length >= 4 && hasQualityEffort && (longestSegmentKm >= 4.0 || weeklyKm28 >= 15)) {
-    confidence = 'tinggi';
-    confidenceLabel = 'Tinggi';
-    confidenceReason = `Kalibrasi kuat dari ${pool.length} sesi fase lari aktif (${windowDays} hari terakhir).`;
-  } else if (pool.length >= 2 && (longestSegmentKm >= 2.5 || weeklyKm28 >= 8)) {
-    confidence = 'sedang';
-    confidenceLabel = 'Sedang';
-    confidenceReason = `Menggabungkan segmen lari aktif terbaik dari ${pool.length} sesi (${windowDays} hari terakhir).`;
+  if (!usedFallbackHistory && !usedRunWalkFallback) {
+    if (pool.length >= 4 && hasQualityEffort && (longestSegmentKm >= 4.0 || weeklyKm28 >= 15)) {
+      confidence = 'tinggi';
+      confidenceLabel = 'Tinggi';
+      confidenceReason = `Kalibrasi kuat dari ${pool.length} sesi fase lari aktif (${windowDays} hari terakhir).`;
+    } else if (pool.length >= 2 && (longestSegmentKm >= 2.5 || weeklyKm28 >= 8)) {
+      confidence = 'sedang';
+      confidenceLabel = 'Sedang';
+      confidenceReason = `Menggabungkan segmen lari aktif terbaik dari ${pool.length} sesi (${windowDays} hari terakhir).`;
+    }
   }
 
   const optSpread = confidence === 'tinggi' ? 0.968 : confidence === 'sedang' ? 0.96 : 0.95;
@@ -696,18 +891,26 @@ export function calculate5KPrediction(
     windowDays,
   );
 
-  const historyWarning =
-    extracted.length < 3
-      ? `Data riwayat masih minim (${extracted.length} dari minimal 3 sesi lari ≥ 1,5 km dalam ${windowDays} hari terakhir).`
-      : null;
+  const historyWarning = usedRunWalkFallback
+    ? `Estimasi memakai sesi run-walk${fallbackWalkSharePct != null ? ` (${fallbackWalkSharePct}% jalan)` : ''}. Catat lari kontinu ≥ 1,5 km untuk kalibrasi akurat.`
+    : usedFallbackHistory
+      ? `Estimasi dari riwayat lama (${basisAgeDays} hari lalu). Catat lari kontinu ≥ 1,5 km dalam ${windowDays} hari terakhir untuk akurasi terbaru.`
+      : extracted.length < 3
+        ? `Data riwayat masih minim (${extracted.length} dari minimal 3 sesi lari ≥ 1,5 km dalam ${windowDays} hari terakhir).`
+        : null;
 
   return {
     hasData: true,
-    validSessionCount: extracted.length,
-    hasEnoughHistory: extracted.length >= 3,
+    validSessionCount: usedFallbackHistory || usedRunWalkFallback ? 0 : extracted.length,
+    hasEnoughHistory: !usedFallbackHistory && !usedRunWalkFallback && extracted.length >= 3,
     windowDays,
     riegelExponent: PREDICTION_RIEGEL_EXPONENT,
     weatherCondition,
+    usedFallbackHistory,
+    usedRunWalkFallback,
+    basisAgeDays,
+    exclusionStats,
+    emptyReasonSummary: null,
     estimatedSec,
     estimatedFormatted,
     estimatedPaceSecPerKm,
@@ -738,7 +941,11 @@ export function calculate5KPrediction(
     successProbabilityPct: gap.successProbabilityPct,
     readinessStatus: gap.readinessStatus,
     headline: copy.headline,
-    detailMessage: copy.detailMessage,
+    detailMessage: usedRunWalkFallback
+      ? `${copy.detailMessage} (estimasi run-walk${fallbackWalkSharePct != null ? ` ${fallbackWalkSharePct}% jalan` : ''}${usedFallbackHistory ? `, ${basisAgeDays} hari lalu` : ''}).`
+      : usedFallbackHistory
+        ? `${copy.detailMessage} (estimasi dari riwayat lama ${basisAgeDays} hari lalu).`
+        : copy.detailMessage,
     historyWarning,
   };
 }

@@ -349,7 +349,10 @@ describe('calculate5KPrediction (Single Source of Truth)', () => {
     assert.equal(extractActiveRunSegmentFor5K(fartlek), null);
 
     const pred = calculate5KPrediction([runWalk, strides, fartlek], { now: NOW });
-    assert.equal(pred.hasData, false);
+    assert.equal(pred.hasData, true);
+    assert.equal(pred.usedRunWalkFallback, true);
+    assert.equal(pred.confidence, 'rendah');
+    assert.equal(pred.validSessionCount, 0);
   });
 
   it('Prioritas #3 menghitung jarak dan durasi berbobot distM pada lap parsial', () => {
@@ -526,5 +529,109 @@ describe('calculate5KPrediction (Single Source of Truth)', () => {
     assert.equal(evaluateGapProbability(3342, 2400).successProbabilityPct, 10);
     assert.equal(statProj.successProbabilityPct, evalRes.horizonProbabilityPct);
   });
+
+  it('memakai sesi lari kontinu ≥ 1,5 km terbaru di luar 42 hari sebagai fallback berlabel keyakinan rendah', () => {
+    const olderFast = makeWorkout({
+      id: 950,
+      date: NOW - 120 * DAY,
+      workoutType: 'tempo',
+      distanceKm: 5,
+      durationSec: 1800,
+    });
+    const moreRecentOld = makeWorkout({
+      id: 951,
+      date: NOW - 55 * DAY,
+      workoutType: 'easy',
+      distanceKm: 4,
+      durationSec: 2000,
+    });
+    const recentWalk = makeWorkout({
+      id: 952,
+      date: NOW - 2 * DAY,
+      workoutType: 'walk',
+      distanceKm: 3,
+      durationSec: 2400,
+    });
+
+    const pred = calculate5KPrediction([olderFast, moreRecentOld, recentWalk], { now: NOW });
+    assert.equal(pred.hasData, true);
+    assert.equal(pred.usedFallbackHistory, true);
+    assert.equal(pred.basisAgeDays, 55);
+    assert.equal(pred.confidence, 'rendah');
+    assert.equal(pred.confidenceLabel, 'Rendah');
+    assert.equal(pred.validSessionCount, 0);
+    assert.equal(pred.hasEnoughHistory, false);
+    assert.equal(pred.basisDistanceKm, 4);
+    assert.match(pred.detailMessage, /estimasi dari riwayat lama/i);
+    assert.match(pred.historyWarning ?? '', /55 hari lalu/);
+  });
+
+  it('menyusun exclusionStats & emptyReasonSummary spesifik saat workouts ada tetapi semua tersaring', () => {
+    const workouts: Workout[] = [
+      makeWorkout({ id: 960, date: NOW - 2 * DAY, workoutType: 'walk', distanceKm: 3, durationSec: 2400 }),
+      makeWorkout({ id: 961, date: NOW - 3 * DAY, workoutType: 'easy', distanceKm: 1.2, durationSec: 900, runSec: 600, walkSec: 300 }),
+      makeWorkout({ id: 962, date: NOW - 4 * DAY, workoutType: 'easy', distanceKm: 1.0, durationSec: 480 }),
+      makeWorkout({ id: 963, date: NOW - 5 * DAY, workoutType: 'interval', distanceKm: 3, durationSec: 1200 }),
+    ];
+
+    const pred = calculate5KPrediction(workouts, { now: NOW });
+    assert.equal(pred.hasData, false);
+    assert.equal(pred.usedFallbackHistory, false);
+    assert.equal(pred.usedRunWalkFallback, false);
+    assert.equal(pred.exclusionStats?.totalWorkouts, 4);
+    assert.equal(pred.exclusionStats?.walkCount, 1);
+    assert.equal(pred.exclusionStats?.highWalkShareCount, 1);
+    assert.equal(pred.exclusionStats?.tooShortCount, 1);
+    assert.equal(pred.exclusionStats?.intervalCount, 1);
+    assert.match(pred.emptyReasonSummary ?? '', /Ada 4 sesi/);
+    assert.match(pred.emptyReasonSummary ?? '', /1 run-walk/);
+    assert.match(pred.emptyReasonSummary ?? '', /1 jalan kaki/);
+    assert.match(pred.emptyReasonSummary ?? '', /1 < 1,5 km/);
+    assert.match(pred.emptyReasonSummary ?? '', /1 interval/);
+    assert.ok(!/Kosong/i.test(pred.headline));
+
+    const trulyEmpty = calculate5KPrediction([], { now: NOW });
+    assert.equal(trulyEmpty.hasData, false);
+    assert.equal(trulyEmpty.exclusionStats?.totalWorkouts, 0);
+    assert.equal(trulyEmpty.headline, 'Data Riwayat Latihan Masih Kosong');
+  });
+
+  it('Prioritas 2: memakai race run-walk 5,39 km / 3130 dtk (walkSec 1125) sebagai estimasi 5K ~48–50 mnt saat Prioritas 1 kosong', () => {
+    const workouts: Workout[] = [
+      makeWorkout({ id: 1, date: NOW - 2 * DAY, workoutType: 'walk', distanceKm: 3.0, durationSec: 2500 }),
+      makeWorkout({
+        id: 2,
+        date: NOW - 3 * DAY,
+        workoutType: 'easy',
+        distanceKm: 4.0,
+        durationSec: 2900,
+        runSec: 1700,
+        walkSec: 1200, // walkShare ~41%
+      }),
+      makeWorkout({
+        id: 10,
+        date: NOW - 15 * DAY,
+        workoutType: 'race',
+        distanceKm: 5.39,
+        durationSec: 3130,
+        runSec: 2005,
+        walkSec: 1125, // walkShare ~36%
+      }),
+    ];
+
+    const pred = calculate5KPrediction(workouts, { now: NOW });
+    assert.equal(pred.hasData, true);
+    assert.equal(pred.usedRunWalkFallback, true);
+    assert.equal(pred.confidence, 'rendah');
+    assert.equal(pred.confidenceLabel, 'Rendah');
+    assert.equal(pred.validSessionCount, 0);
+    assert.equal(pred.basisDistanceKm, 5.39);
+    assert.equal(pred.basisDurationSec, 3130);
+    assert.ok(
+      pred.estimatedSec != null && pred.estimatedSec >= 48 * 60 && pred.estimatedSec <= 50 * 60,
+      `Expected 48–50 min, got ${pred.estimatedSec}s (${pred.estimatedFormatted})`,
+    );
+  });
 });
+
 

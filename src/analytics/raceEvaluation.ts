@@ -234,7 +234,9 @@ export function evaluateTargetFromHistory(
     decision = 'butuh_peningkatan';
     decisionLabel = 'Butuh Peningkatan';
     decisionSummary =
-      'Belum ada riwayat lari aktif ≥ 1,5 km. Catat 2–3 sesi lari awal untuk mengkalibrasi kesiapan target.';
+      input.workouts.length > 0
+        ? `Ada ${input.workouts.length} sesi tercatat, tetapi belum ada lari kontinu yang memenuhi syarat prediksi ${input.distanceLabel}. Catat 1–3 sesi lari kontinu terbaru untuk mengkalibrasi kesiapan target.`
+        : 'Belum ada riwayat lari aktif ≥ 1,5 km. Catat 2–3 sesi lari awal untuk mengkalibrasi kesiapan target.';
   } else if (timeShorterThanMin && (highGapTarget || impPct > 2 || distanceShort)) {
     const shortageWeeks = Math.max(0.5, idealMin - weeksAvailable!);
     const shortageLabel = shortageWeeks % 1 === 0 ? String(shortageWeeks) : dec(shortageWeeks, 1);
