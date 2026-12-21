@@ -60,14 +60,14 @@ describe('FIT decoder & fitActivity (Item 5, 8, 10, 11)', () => {
     u32be(100_000);
     u8(152);
 
-    // Local 5: session (global 18), big-endian: start(2), timer(7), elapsed(8), dist(9), sport(5)
+    // Local 5: session (global 18), big-endian: start(2), elapsed(7), timer(8), dist(9), sport(5)
     u8(0x45, 0, 1);
     u16be(18);
     u8(5, 2, 4, 0x86, 7, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
     u8(0x05);
     u32be(T0);
-    u32be(300_000);
     u32be(320_000);
+    u32be(300_000);
     u32be(100_000);
     u8(1);
 
@@ -566,6 +566,149 @@ describe('activityAnalysis & toDraft parity (Item 2)', () => {
     );
     const zeroDraft = toDraft(zeroOnly, 195, { restingHr: 59, hrMethod: 'hrr' });
     assert.equal(zeroDraft.hrZonePct, undefined);
+  });
+
+  it('Bug 2: sesi jalan 8 menit (5 km/jam) dengan 10 titik cepat singkat (< 60 dtk) → runSec=0 & metrik lari null', () => {
+    const t0 = Date.UTC(2026, 11, 21, 6, 0, 0);
+    const pts = [];
+    let t = t0;
+    let dist = 0;
+    const walkSpeed = 5 / 3.6; // ~1.389 m/s (5 km/jam)
+    pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr: 100, cadSpm: 112, speedMs: walkSpeed, seg: 0 });
+    // 240 interval × 2 dtk = 480 dtk (8 menit); sisipkan 10 titik cepat singkat (10 × 2 dtk = 20 dtk < 60 dtk)
+    for (let i = 1; i <= 240; i++) {
+      const isBurst = i >= 100 && i < 110;
+      const spd = isBurst ? 2.1 : walkSpeed;
+      const cad = isBurst ? 140 : 112;
+      const hr = isBurst ? 115 : 101;
+      t += 2000;
+      dist += spd * 2;
+      pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr, cadSpm: cad, speedMs: spd, seg: 0 });
+    }
+    const draft = toDraft({
+      source: 'fit',
+      sport: 'walking',
+      sportKind: 'walking',
+      explicitSportMeta: true,
+      deviceName: null,
+      startedAtMs: t0,
+      distanceM: dist,
+      movingSec: 480,
+      elapsedSec: 480,
+      avgHr: 101,
+      maxHr: 115,
+      avgCadenceSpm: 113,
+      cadenceUnit: 'spm',
+      elevationGainM: null,
+      eleThresholdM: 0,
+      laps: [],
+      points: pts,
+    });
+    assert.equal(draft.runSec, 0);
+    assert.equal(draft.runPaceSecPerKm, null);
+    assert.equal(draft.runAvgCadence, undefined);
+    assert.equal(draft.runAvgStepLengthM, undefined);
+    assert.equal(draft.runAvgHr, undefined);
+    assert.equal(draft.runEfficiencyFactor, undefined);
+    assert.equal(draft.walkCount, 0);
+    assert.equal(draft.walkSec, 480);
+  });
+
+  it('Bug 2 (sebaliknya): sesi run-walk dengan fase lari ≥ 60 dtk tetap menghasilkan metrik lari', () => {
+    const t0 = Date.UTC(2026, 11, 21, 6, 0, 0);
+    const pts = [];
+    let t = t0;
+    let dist = 0;
+    pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr: 130, cadSpm: 112, speedMs: 1.3, seg: 0 });
+    // 90 dtk lari (9 × 10 dtk @ 2.5 m/s, 168 spm, HR 155) + 30 dtk jalan (3 × 10 dtk @ 1.2 m/s, 112 spm, HR 118)
+    for (let i = 0; i < 9; i++) {
+      t += 10_000;
+      dist += 25;
+      pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr: 155, cadSpm: 168, speedMs: 2.5, seg: 0 });
+    }
+    for (let i = 0; i < 3; i++) {
+      t += 10_000;
+      dist += 12;
+      pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr: 118, cadSpm: 112, speedMs: 1.2, seg: 0 });
+    }
+    const draft = toDraft({
+      source: 'fit',
+      sport: 'running',
+      sportKind: 'running',
+      explicitSportMeta: true,
+      deviceName: null,
+      startedAtMs: t0,
+      distanceM: dist,
+      movingSec: 120,
+      elapsedSec: 120,
+      avgHr: 146,
+      maxHr: 155,
+      avgCadenceSpm: 154,
+      cadenceUnit: 'spm',
+      elevationGainM: null,
+      eleThresholdM: 0,
+      laps: [],
+      points: pts,
+    });
+    assert.equal(draft.runSec, 90);
+    assert.equal(draft.walkSec, 30);
+    assert.equal(draft.walkCount, 1);
+    assert.ok(draft.runPaceSecPerKm != null && draft.runPaceSecPerKm > 0);
+    assert.equal(draft.runAvgCadence, 168);
+    assert.equal(draft.runAvgHr, 155);
+    assert.ok(draft.runAvgStepLengthM != null && draft.runAvgStepLengthM > 0);
+  });
+
+  it('Bug 3: gap 195 dtk di tengah sesi jalan tidak masuk walkSec/runSec dan tidak mengubah kadens rata-rata', () => {
+    const t0 = Date.UTC(2026, 11, 21, 6, 0, 0);
+    const buildWalk = (withGap: boolean) => {
+      const pts = [];
+      let t = t0;
+      let dist = 0;
+      pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr: 100, cadSpm: 112, speedMs: 1.3, seg: 0 });
+      for (let i = 0; i < 6; i++) {
+        t += 10_000;
+        dist += 13;
+        pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr: 100, cadSpm: 112, speedMs: 1.3, seg: 0 });
+      }
+      if (withGap) {
+        // Gap 195 dtk (> PAUSE_GAP_SEC = 30 dtk) dengan kadens/kecepatan tinggi palsu
+        t += 195_000;
+        dist += 100;
+        pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr: 165, cadSpm: 176, speedMs: 2.5, seg: 0 });
+      }
+      for (let i = 0; i < 6; i++) {
+        t += 10_000;
+        dist += 13;
+        pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr: 102, cadSpm: 114, speedMs: 1.3, seg: 0 });
+      }
+      return toDraft({
+        source: 'fit',
+        sport: 'walking',
+        sportKind: 'walking',
+        explicitSportMeta: true,
+        deviceName: null,
+        startedAtMs: t0,
+        distanceM: dist,
+        movingSec: 120,
+        elapsedSec: withGap ? 315 : 120,
+        avgHr: 101,
+        maxHr: 165,
+        avgCadenceSpm: 113,
+        cadenceUnit: 'spm',
+        elevationGainM: null,
+        eleThresholdM: 0,
+        laps: [],
+        points: pts,
+      });
+    };
+
+    const noGap = buildWalk(false);
+    const withGap = buildWalk(true);
+    assert.equal(noGap.walkSec + (noGap.runSec ?? 0), 120);
+    assert.ok((withGap.walkSec ?? 0) + (withGap.runSec ?? 0) <= 120);
+    assert.equal(withGap.walkAvgCadence, noGap.walkAvgCadence);
+    assert.equal(withGap.runSec, 0);
   });
 });
 

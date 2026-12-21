@@ -717,3 +717,55 @@ test('F-02 & F-11: mergeCustomProgramsById memilih updatedAt terbaru & saveSched
     });
   }
 });
+
+test('BH-07: deleteCustomProgram gagal Dexie tidak menghapus localStorage; saveCustomProgram tidak menimpa saat toArray() gagal', async () => {
+  const { db } = await import('../db/database.ts');
+  const prog = instantiatePreset8020('beginner_80_20', '2026-11-16', { id: 'p-bh07', name: 'Uji BH-07' });
+  await saveCustomProgram(prog);
+  setActiveCustomProgramId(prog.id);
+
+  const origIdbDesc = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  const origTable = db.customPrograms;
+
+  Object.defineProperty(globalThis, 'indexedDB', { configurable: true, value: {} });
+  try {
+    // 1) Delete gagal di Dexie → harus melempar & tidak boleh menghapus dari localStorage / activeId
+    db.customPrograms = {
+      toArray: async () => [prog],
+      put: async () => prog.id,
+      bulkPut: async () => prog.id,
+      delete: async () => {
+        throw new Error('DexieDeleteFailed');
+      },
+    } as unknown as typeof db.customPrograms;
+
+    await assert.rejects(() => deleteCustomProgram(prog.id), /DexieDeleteFailed/);
+    const afterFailedDelete = await loadCustomPrograms();
+    assert.equal(afterFailedDelete.some((p) => p.id === prog.id), true);
+    assert.equal(getActiveCustomProgramId(), prog.id);
+
+    // 2) saveCustomProgram saat toArray() gagal → harus melempar & tidak boleh menimpa localStorage
+    const other = instantiatePreset8020('intermediate_80_20', '2026-11-16', { id: 'p-other', name: 'Baru' });
+    db.customPrograms = {
+      toArray: async () => {
+        throw new Error('DexieReadFailed');
+      },
+      put: async () => other.id,
+      bulkPut: async () => other.id,
+      delete: async () => {},
+    } as unknown as typeof db.customPrograms;
+
+    await assert.rejects(() => saveCustomProgram(other), /DexieReadFailed/);
+    const rawAfterFailedSave = localStorage.getItem('laju_custom_programs_v1') ?? '';
+    assert.ok(rawAfterFailedSave.includes('p-bh07'), 'localStorage tidak boleh tertimpa saat toArray() gagal');
+    assert.ok(!rawAfterFailedSave.includes('p-other'), 'program baru tidak boleh tersimpan setengah saat toArray() gagal');
+  } finally {
+    db.customPrograms = origTable;
+    if (origIdbDesc) {
+      Object.defineProperty(globalThis, 'indexedDB', origIdbDesc);
+    } else {
+      delete (globalThis as Record<string, unknown>).indexedDB;
+    }
+  }
+});
+

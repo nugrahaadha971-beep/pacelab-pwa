@@ -277,3 +277,44 @@ export function SegmentedTabs<T extends string>({
     </div>
   );
 }
+
+/* ------------------------------------------------------------ ToggleSwitch */
+
+/** Sakelar toggle gelap bergaya Electric Lime untuk menggantikan checkbox bawaan browser (BH-12). */
+export function ToggleSwitch({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={cx(
+        'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition duration-150',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]',
+        'disabled:cursor-not-allowed disabled:opacity-50',
+        checked ? 'border-[#BEF264] bg-[#BEF264]' : 'border-white/15 bg-[#18181D]',
+      )}
+    >
+      <span
+        aria-hidden
+        className={cx(
+          'inline-block h-4 w-4 transform rounded-full transition duration-150',
+          checked ? 'translate-x-6 bg-[#09090B]' : 'translate-x-1 bg-zinc-400',
+        )}
+      />
+    </button>
+  );
+}
+

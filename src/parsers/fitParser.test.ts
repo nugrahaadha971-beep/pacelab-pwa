@@ -54,10 +54,10 @@ function buildFitWithSessionExtra({ sport, cadence, timerSec }: { sport?: number
   u8(0x41, 0, 0); u16(18);
   const fields: Array<[number, number, number, () => void]> = [
     [2, 4, 0x86, () => u32(T0)],
-    [8, 4, 0x86, () => u32(420_000)],
+    [7, 4, 0x86, () => u32(420_000)],
     [9, 4, 0x86, () => u32(200_000)],
   ];
-  if (timerSec !== undefined) fields.push([7, 4, 0x86, () => u32(timerSec * 1000)]);
+  if (timerSec !== undefined) fields.push([8, 4, 0x86, () => u32(timerSec * 1000)]);
   if (sport !== undefined) fields.push([5, 1, 0x00, () => u8(sport)]);
   if (cadence !== undefined) fields.push([18, 1, 0x02, () => u8(cadence)]);
   u8(fields.length);
@@ -80,7 +80,7 @@ test('FIT: cadence >= 120 dianggap sudah spm dan tidak dikali 2 lagi', () => {
   assert.equal(parseFit(buildFitWithSessionExtra({ sport: 1, cadence: 86 })).avgCadence, 172);
 });
 
-test('FIT: memakai total_timer_time (field 7) bila ada, fallback ke total_elapsed_time (field 8)', () => {
+test('FIT: memakai total_timer_time (field 8) bila ada, fallback ke total_elapsed_time (field 7)', () => {
   const withPause = parseFit(buildFitWithSessionExtra({ sport: 1, timerSec: 300 }));
   assert.equal(withPause.durationSec, 300);
   assert.equal(withPause.avgPaceSecPerKm, 150);
@@ -125,7 +125,7 @@ test('FIT: mengekstrak total_calories, max_cadence, step_length (0.1 mm & turuna
   // Lap 2: 420s, 1060m, 80 kkal, HR 140, cad 78 (->156), step 8900 (0.89m), speed 2524 (2.524 m/s)
   u8(0x01); u32(T0 + 360); u32(420_000); u32(106_000); u16(80); u8(140, 78); u16(8900); u16(2524);
 
-  // Local 2: session (global 18): start(2), timer(7), elapsed(8), dist(9), calories(11), sport(5), avg_hr(16), max_hr(17), avg_cad(18), max_cad(19), avg_step(142)
+  // Local 2: session (global 18): start(2), elapsed(7), timer(8), dist(9), calories(11), sport(5), avg_hr(16), max_hr(17), avg_cad(18), max_cad(19), avg_step(142)
   u8(0x42, 0, 0); u16(18);
   u8(11, 2, 4, 0x86, 7, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 11, 2, 0x84, 5, 1, 0x00, 16, 1, 0x02, 17, 1, 0x02, 18, 1, 0x02, 19, 1, 0x02, 142, 2, 0x84);
   u8(0x02); u32(T0); u32(780_000); u32(780_000); u32(206_000); u16(155); u8(1, 142, 152, 82, 91); u16(9300);
@@ -341,18 +341,19 @@ test('FIT: file bersatuan spm dengan titik jalan 118 spm tidak digandakan menjad
   u8(4, 253, 4, 0x86, 5, 4, 0x86, 3, 1, 0x02, 4, 1, 0x02);
   const cads = [162, 164, 166, 118, 116, 164, 168, 164];
   let distCm = 0;
+  // Interval 15 dtk (5 interval lari = 75 dtk >= MIN_RUN_PHASE_SEC 60 dtk) agar fase lari tetap terpisah dari jalan
   cads.forEach((cad, i) => {
-    if (i > 0) distCm += cad < 130 ? 600 : 1200; // 1.2 m/s jalan vs 2.4 m/s lari (dt = 5 dtk)
+    if (i > 0) distCm += cad < 130 ? 1800 : 3600; // 1.2 m/s jalan vs 2.4 m/s lari (dt = 15 dtk)
     u8(0x00);
-    u32(T0 + i * 5);
+    u32(T0 + i * 15);
     u32(distCm);
     u8(cad < 130 ? 128 : 160, cad);
   });
 
   // session dengan avg_cadence 158 (>= 120 -> satuan spm) dan max_cadence 168
   u8(0x41, 0, 0); u16(18);
-  u8(6, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00, 18, 1, 0x02, 19, 1, 0x02);
-  u8(0x01); u32(T0); u32((cads.length - 1) * 5000); u32(distCm); u8(1, 158, 168);
+  u8(6, 2, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00, 18, 1, 0x02, 19, 1, 0x02);
+  u8(0x01); u32(T0); u32((cads.length - 1) * 15000); u32(distCm); u8(1, 158, 168);
 
   const buf = new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
   const r = parseFit(buf);
@@ -452,5 +453,32 @@ test('fitToActivity: lonjakan speedMs > 9 m/s diset null dan parserVersion teris
 
   const draft = parseFit(buf);
   assert.equal(draft.parserVersion, CURRENT_PARSER_VERSION);
+});
+
+test('FIT: profil session field 7=total_elapsed_time (730274 ms) dan field 8=total_timer_time (535263 ms)', () => {
+  const b: number[] = [];
+  const u8 = (...xs: number[]) => { b.push(...xs); };
+  const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+  const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+
+  // Session: start(2), total_elapsed_time(7)=730274, total_timer_time(8)=535263, total_distance(9)=76840 (768.4 m), sport(5)=11 (walking)
+  u8(0x41, 0, 0); u16(18);
+  u8(5, 2, 4, 0x86, 7, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+  u8(0x01); u32(T0); u32(730_274); u32(535_263); u32(76_840); u8(11);
+
+  const buf = new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
+  const act = fitToActivity(buf);
+  assert.ok(Math.abs(act.movingSec - 535.263) < 0.05, `movingSec=${act.movingSec}`);
+  assert.ok(Math.abs(act.elapsedSec - 730.274) < 0.05, `elapsedSec=${act.elapsedSec}`);
+  assert.ok(act.movingSec <= act.elapsedSec);
+
+  const draft = parseFit(buf);
+  assert.equal(draft.durationSec, 535);
+  assert.equal(draft.elapsedSec, 730);
+  assert.ok(draft.durationSec <= draft.elapsedSec);
+  // 535.263 / 0.7684 ≈ 696.59 dtk/km ≈ 11:36/km
+  assert.ok(Math.abs(draft.avgPaceSecPerKm - 696.6) < 1, `avgPace=${draft.avgPaceSecPerKm}`);
+  const wholeSec = Math.floor(draft.avgPaceSecPerKm);
+  assert.equal(`${Math.floor(wholeSec / 60)}:${String(wholeSec % 60).padStart(2, '0')}`, '11:36');
 });
 

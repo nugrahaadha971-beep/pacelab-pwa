@@ -1,4 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Search, Share2, SlidersHorizontal, X, Zap } from 'lucide-react';
 import { db } from '../db/database';
 import { editWorkout } from '../db/workoutEdit';
@@ -766,9 +767,9 @@ function DetailModal({
     }
   };
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex flex-col justify-end bg-black/80 sm:items-center sm:justify-center sm:p-4"
+      className="fixed inset-0 z-[60] flex flex-col justify-end bg-black/80 sm:items-center sm:justify-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -777,7 +778,7 @@ function DetailModal({
         aria-modal="true"
         aria-labelledby="detail-aktivitas-judul"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border-t border-white/10 bg-[#121216] shadow-2xl sm:rounded-[28px] sm:border"
+        className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border-t border-white/10 bg-[#121216] shadow-2xl sm:rounded-[28px] sm:border"
       >
         {/* Sticky Modal Header */}
         <div className="shrink-0 border-b border-white/10 px-5 pb-3 pt-3">
@@ -1104,4 +1105,6 @@ function DetailModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

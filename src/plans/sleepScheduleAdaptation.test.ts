@@ -24,6 +24,7 @@ import {
   resolveScheduleItems,
   syncMissedSchedules,
 } from './scheduleAdherence.ts';
+import { summarizeWorkout } from './workoutTypes.ts';
 import {
   adjustSessionForSleep,
   applyAdaptiveSleepSchedule,
@@ -167,8 +168,9 @@ describe('adjustSessionForSleep & blok Garmin', () => {
 
     assert.equal(res.mode, 'moderate_cut');
     assert.equal(res.noteText, SLEEP_MODERATE_NOTE);
-    assert.equal(res.session.distanceKm, 4.0);
-    assert.equal(res.session.durationMin, 32);
+    // BH-01: angka akhir mengikuti summarizeWorkout dari blok terpotong (warmup 480s + 4×240s = 24 mnt)
+    assert.equal(res.session.durationMin, 24);
+    assert.equal(res.session.distanceKm, 2.6);
     assert.deepEqual(res.session.hr, [155, 165]);
     assert.ok(res.session.name.includes('4×'));
     const repBlock = res.session.structuredSteps?.find((b) => b.type === 'repeat');
@@ -223,7 +225,8 @@ describe('adjustSessionForSleep & blok Garmin', () => {
     assert.equal(res.session.kind, 'recovery');
     assert.equal(res.session.zone, 'easy');
     assert.ok((res.session.durationMin ?? 99) <= 20);
-    assert.ok((res.session.distanceKm ?? 0) >= 1.8 && (res.session.distanceKm ?? 0) <= 2.0);
+    // BH-04: 20 mnt di pace midpoint 705 s/km = 1.7 km (sinkron dengan blok)
+    assert.equal(res.session.distanceKm, 1.7);
     assert.deepEqual(res.session.hr, [125, 138]);
     assert.ok(res.session.structuredSteps && res.session.structuredSteps.every((b) => b.type !== 'repeat'));
   });
@@ -2562,3 +2565,264 @@ describe('Regresi Mode Ringan: Konversi Fisiologis Penuh & Kebersihan Metadata',
     assert.equal(rest.pace, undefined);
   });
 });
+
+describe('Bug Hunt Tahap 3 (BH-01, BH-04, BH-05)', () => {
+  const LIGHT_TODAY = '2026-12-17';
+  const HRR_PROFILE: UserProfile = {
+    ...PROFILE,
+    age: 32,
+    restingHr: 59,
+    maxHr: 191,
+    hrMethod: 'hrr',
+  };
+
+  it('BH-01: adjustSessionForSleep(kurang) pada vo2max/tempo/race_pace/easy_strides/cadence membersihkan panduan berat & menyinkronkan kartu dengan blok', () => {
+    const patterns: Array<{
+      pattern: PlanSession['sessionPattern'];
+      kind: PlanSession['kind'];
+      name: string;
+      pace: [number, number];
+      hr: [number, number];
+      rpe: [number, number];
+      cadence: [number, number];
+      blocks: NonNullable<PlanSession['structuredSteps']>;
+    }> = [
+      {
+        pattern: 'vo2max',
+        kind: 'speed',
+        name: 'VO2max 4×2m',
+        pace: [290, 310],
+        hr: [172, 185],
+        rpe: [8, 9],
+        cadence: [174, 180],
+        blocks: [
+          { id: 'vw', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 480, targetType: 'hr_zone', hrZone: 2 },
+          {
+            id: 'vr',
+            type: 'repeat',
+            count: 4,
+            steps: [
+              { id: 'vw1', type: 'step', kind: 'run', durationType: 'time', durationValue: 120, targetType: 'custom_hr', hrRange: [172, 185], rpeRange: [8, 9], ignoreHr: true, note: 'Rep 1 terkontrol' },
+              { id: 'vrec', type: 'step', kind: 'recover', durationType: 'time', durationValue: 120, targetType: 'hr_zone', hrZone: 1 },
+            ],
+          },
+          { id: 'vc', type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 360, targetType: 'hr_zone', hrZone: 1 },
+        ],
+      },
+      {
+        pattern: 'tempo',
+        kind: 'speed',
+        name: 'Tempo 2×8m',
+        pace: [330, 350],
+        hr: [158, 173],
+        rpe: [7, 8],
+        cadence: [168, 174],
+        blocks: [
+          { id: 'tw', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 480, targetType: 'hr_zone', hrZone: 2 },
+          {
+            id: 'tr',
+            type: 'repeat',
+            count: 2,
+            steps: [
+              { id: 'tw1', type: 'step', kind: 'run', durationType: 'time', durationValue: 480, targetType: 'custom_hr', hrRange: [158, 173], rpeRange: [7, 8], note: 'Rep 1 terkontrol' },
+              { id: 'trec', type: 'step', kind: 'recover', durationType: 'time', durationValue: 120, targetType: 'hr_zone', hrZone: 1 },
+            ],
+          },
+          { id: 'tc', type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 360, targetType: 'hr_zone', hrZone: 1 },
+        ],
+      },
+      {
+        pattern: 'race_pace',
+        kind: 'speed',
+        name: 'Race Pace 3×3m',
+        pace: [315, 330],
+        hr: [165, 176],
+        rpe: [8, 9],
+        cadence: [170, 176],
+        blocks: [
+          { id: 'rw', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 480, targetType: 'hr_zone', hrZone: 2 },
+          {
+            id: 'rr',
+            type: 'repeat',
+            count: 3,
+            steps: [
+              { id: 'rw1', type: 'step', kind: 'run', durationType: 'time', durationValue: 180, targetType: 'custom_hr', hrRange: [165, 176], rpeRange: [8, 9], note: 'Rep 1 terkontrol' },
+              { id: 'rrec', type: 'step', kind: 'recover', durationType: 'time', durationValue: 90, targetType: 'hr_zone', hrZone: 1 },
+            ],
+          },
+          { id: 'rc', type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 360, targetType: 'hr_zone', hrZone: 1 },
+        ],
+      },
+      {
+        pattern: 'easy_strides',
+        kind: 'recovery',
+        name: 'Easy + Strides',
+        pace: [410, 440],
+        hr: [130, 146],
+        rpe: [7, 8],
+        cadence: [174, 182],
+        blocks: [
+          { id: 'sw', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 300, targetType: 'hr_zone', hrZone: 1 },
+          { id: 'sm', type: 'step', kind: 'run', durationType: 'time', durationValue: 1500, targetType: 'hr_zone', hrZone: 2, ignoreHr: true },
+          {
+            id: 'sr',
+            type: 'repeat',
+            count: 4,
+            steps: [
+              { id: 'sr1', type: 'step', kind: 'run', durationType: 'time', durationValue: 20, targetType: 'none', ignoreHr: true, note: 'Strides' },
+              { id: 'srec', type: 'step', kind: 'recover', durationType: 'time', durationValue: 60, targetType: 'none' },
+            ],
+          },
+          { id: 'sc', type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 300, targetType: 'hr_zone', hrZone: 1 },
+        ],
+      },
+      {
+        pattern: 'cadence',
+        kind: 'recovery',
+        name: 'Easy + Cadence 3×2m',
+        pace: [410, 440],
+        hr: [130, 146],
+        rpe: [6, 7],
+        cadence: [176, 184],
+        blocks: [
+          { id: 'cw', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 300, targetType: 'hr_zone', hrZone: 1 },
+          {
+            id: 'cr',
+            type: 'repeat',
+            count: 3,
+            steps: [
+              { id: 'cr1', type: 'step', kind: 'run', durationType: 'time', durationValue: 120, targetType: 'hr_zone', hrZone: 2, cadenceRange: [176, 184], note: 'Cadence tinggi' },
+              { id: 'crec', type: 'step', kind: 'recover', durationType: 'time', durationValue: 60, targetType: 'hr_zone', hrZone: 1 },
+            ],
+          },
+          { id: 'cc', type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 300, targetType: 'hr_zone', hrZone: 1 },
+        ],
+      },
+    ];
+
+    for (const tc of patterns) {
+      const orig: PlanSession = {
+        id: `bh01-${tc.pattern}`,
+        weekNo: 2,
+        phase: 'build',
+        kind: tc.kind,
+        zone: tc.kind === 'speed' ? 'interval' : 'easy',
+        name: tc.name,
+        date: LIGHT_TODAY,
+        baseDate: LIGHT_TODAY,
+        distanceKm: 6.0,
+        durationMin: 40,
+        hr: tc.hr,
+        pace: tc.pace,
+        sessionPattern: tc.pattern,
+        targetRpe: tc.rpe,
+        targetCadenceSpm: tc.cadence,
+        ignoreHr: tc.pattern === 'vo2max' || tc.pattern === 'easy_strides' ? true : undefined,
+        formCues: ['Fokus intensitas tinggi'],
+        executionTips: [{ title: 'Rep 1 terkontrol', body: 'Dorong RPE 8–9 di blok inti.' }],
+        steps: ['WU', tc.name, 'CD'],
+        note: 'RPE 8–9 Rep 1 terkontrol',
+        structuredSteps: tc.blocks,
+      };
+      const res = adjustSessionForSleep({
+        session: orig,
+        sleepCondition: 'kurang',
+        profile: HRR_PROFILE,
+        workouts: [],
+      });
+      const serialized = JSON.stringify({
+        name: res.session.name,
+        note: res.session.note,
+        formCues: res.session.formCues,
+        executionTips: res.session.executionTips,
+        structuredSteps: res.session.structuredSteps,
+      });
+      assert.ok(!/RPE 8–9|RPE 8-9/i.test(serialized), `${tc.pattern}: masih ada RPE 8–9`);
+      assert.ok(!/Rep 1 terkontrol/i.test(serialized), `${tc.pattern}: masih ada Rep 1 terkontrol`);
+      assert.equal(res.session.ignoreHr, undefined, `${tc.pattern}: ignoreHr harus dibersihkan`);
+      assert.equal(res.session.sessionPattern, 'easy', `${tc.pattern}: sessionPattern harus easy`);
+      const paceMid =
+        res.session.pace && res.session.pace[0] > 0 && res.session.pace[1] > 0
+          ? Math.round((res.session.pace[0] + res.session.pace[1]) / 2)
+          : 390;
+      const summary = summarizeWorkout(res.session.structuredSteps!, HRR_PROFILE.maxHr!, HRR_PROFILE.restingHr!, paceMid);
+      assert.ok(
+        Math.abs((res.session.durationMin ?? 0) - summary.durationMin) <= 1,
+        `${tc.pattern}: durationMin ${res.session.durationMin} vs blok ${summary.durationMin}`,
+      );
+      assert.ok(
+        Math.abs((res.session.distanceKm ?? 0) - summary.distanceKm) <= 0.15,
+        `${tc.pattern}: distanceKm ${res.session.distanceKm} vs blok ${summary.distanceKm}`,
+      );
+    }
+  });
+
+  it('BH-04: adjustSessionForSleep(pendek) menghitung distanceKm dari blok (pace midpoint 705 s/km)', () => {
+    const orig: PlanSession = {
+      id: 'bh04-long',
+      weekNo: 2,
+      phase: 'base',
+      kind: 'long',
+      zone: 'easy',
+      name: 'Long Run',
+      date: LIGHT_TODAY,
+      baseDate: LIGHT_TODAY,
+      distanceKm: 6.0,
+      durationMin: 45,
+      hr: [130, 145],
+      steps: ['Long'],
+    };
+    const res = adjustSessionForSleep({
+      session: orig,
+      sleepCondition: 'pendek',
+      profile: HRR_PROFILE,
+      workouts: [],
+    });
+    const expected = summarizeWorkout(res.session.structuredSteps!, HRR_PROFILE.maxHr!, HRR_PROFILE.restingHr!, 705);
+    assert.equal(res.session.durationMin, 20);
+    assert.equal(res.session.distanceKm, expected.distanceKm);
+    assert.equal(res.session.distanceKm, 1.7);
+  });
+
+  it('BH-05: buildSessionVariant(light) pada sesi cadence mengubah repeat block menjadi blok easy kontinu', () => {
+    const hrZones = resolveAdaptationHrZones(HRR_PROFILE, []);
+    const cadenceSession: PlanSession = {
+      id: 'bh05-cad',
+      weekNo: 2,
+      phase: 'base',
+      kind: 'recovery',
+      zone: 'easy',
+      name: 'Easy + Cadence 3×2m',
+      date: LIGHT_TODAY,
+      baseDate: LIGHT_TODAY,
+      distanceKm: 3.5,
+      durationMin: 25,
+      hr: hrZones.z1z2Range,
+      sessionPattern: 'cadence',
+      targetCadenceSpm: [176, 184],
+      steps: ['WU 5m', '3×(2m kadens / 1m jog)', 'CD 5m'],
+      structuredSteps: [
+        { id: 'cw', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 300, targetType: 'hr_zone', hrZone: 1 },
+        {
+          id: 'cr',
+          type: 'repeat',
+          count: 3,
+          steps: [
+            { id: 'cr1', type: 'step', kind: 'run', durationType: 'time', durationValue: 120, targetType: 'hr_zone', hrZone: 2, cadenceRange: [176, 184] },
+            { id: 'crec', type: 'step', kind: 'recover', durationType: 'time', durationValue: 60, targetType: 'hr_zone', hrZone: 1 },
+          ],
+        },
+        { id: 'cc', type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 300, targetType: 'hr_zone', hrZone: 1 },
+      ],
+    };
+
+    const light = buildSessionVariant({ original: cadenceSession, mode: 'light', hrZones });
+    assert.equal(light.sessionPattern, 'easy');
+    assert.equal(
+      light.structuredSteps?.some((b) => b.type === 'repeat'),
+      false,
+      'Blok repeat cadence 3×2m harus diubah menjadi blok easy kontinu',
+    );
+  });
+});
+

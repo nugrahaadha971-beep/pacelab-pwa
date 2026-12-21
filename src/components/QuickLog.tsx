@@ -10,11 +10,10 @@ import { distanceToKm } from '../analytics/predictor';
 import type { Workout } from '../analytics/types';
 import {
   applyCheckpointMatch,
-  matchWorkoutToCheckpoints,
-  matchWorkoutToFinalRace,
-  type CheckpointCandidateMatch,
+  matchBatchWorkoutsToCheckpoints,
+  type PendingCheckpointConfirm,
 } from '../plans/raceCheckpoints';
-import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
+import { getLastScheduleSaveError, loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
 import { getDefaultShoeId, loadShoes } from '../plans/shoeStore';
 import ActivityInsightsCard from './ActivityInsightsCard';
 import ImportConfirmationModal, {
@@ -178,37 +177,25 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
   const [rpe, setRpe] = useState<number | null>(null);
   const [errs, setErrs] = useState<Errs>({});
 
-  const [pendingCpConfirm, setPendingCpConfirm] = useState<{
-    workout: Workout & { id?: number | string };
-    candidates: CheckpointCandidateMatch[];
-    reason: 'non_continuous' | 'tie';
-  } | null>(null);
+  const [pendingCpQueue, setPendingCpQueue] = useState<PendingCheckpointConfirm[]>([]);
+  const pendingCpConfirm = pendingCpQueue[0] ?? null;
 
   const fail = (text: string) => setMsg({ text, ok: false });
 
   useEffect(() => {
-    if (!msg?.ok || impInsights != null || pendingImport != null || pendingCpConfirm != null) return;
+    if (!msg?.ok || impInsights != null || pendingImport != null || pendingCpQueue.length > 0) return;
     const id = setTimeout(() => doneRef.current?.(), CLOSE_DELAY_MS);
     return () => clearTimeout(id);
-  }, [msg, impInsights, pendingImport, pendingCpConfirm]);
+  }, [msg, impInsights, pendingImport, pendingCpQueue.length]);
 
-  const tryMatchSavedWorkout = (saved: Workout & { id?: number | string }) => {
-    const targetKm = distanceToKm(profile.targetDistance, profile.customDistanceKm);
-    let curState = loadScheduleState();
-    const cpRes = matchWorkoutToCheckpoints(curState, saved, targetKm);
-    if (cpRes.status === 'matched') {
-      curState = cpRes.state;
-      saveScheduleState(curState);
-    } else if (cpRes.status === 'confirm') {
-      setPendingCpConfirm({
-        workout: saved,
-        candidates: cpRes.candidates,
-        reason: cpRes.reason,
-      });
+  const tryMatchSavedWorkouts = (savedList: (Workout & { id?: number | string })[]) => {
+    if (savedList.length === 0) return;
+    const res = matchBatchWorkoutsToCheckpoints(loadScheduleState(), savedList, profile);
+    if (res.changed && !saveScheduleState(res.state)) {
+      fail(getLastScheduleSaveError() ?? 'Gagal menyimpan tautan checkpoint ke jadwal.');
     }
-    const raceRes = matchWorkoutToFinalRace(curState, saved, profile);
-    if (raceRes.matched) {
-      saveScheduleState(raceRes.state);
+    if (res.pendingConfirms.length > 0) {
+      setPendingCpQueue((prev) => [...prev, ...res.pendingConfirms]);
     }
   };
 
@@ -340,7 +327,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
 
       if (toSave.length === 1) {
         const newId = await db.workouts.add(toSave[0]);
-        tryMatchSavedWorkout({ ...toSave[0], id: newId });
+        tryMatchSavedWorkouts([{ ...toSave[0], id: newId }]);
         const only = pendingImport.items[0];
         setImpInsights(only.analyzed.insights);
         setImpFileName(only.fileName);
@@ -350,10 +337,13 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
         });
       } else {
         const keys = await db.workouts.bulkAdd(toSave, { allKeys: true });
-        toSave.forEach((w, i) => {
-          const id = Array.isArray(keys) ? keys[i] : undefined;
-          if (id != null) tryMatchSavedWorkout({ ...w, id });
-        });
+        const savedList = toSave
+          .map((w, i) => {
+            const id = Array.isArray(keys) ? keys[i] : undefined;
+            return id != null ? { ...w, id } : null;
+          })
+          .filter((item): item is Workout & { id: number | string } => item != null);
+        tryMatchSavedWorkouts(savedList);
         const walkCount = pendingImport.items.filter((it) => it.selectedType === 'walk').length;
         const runCount = pendingImport.items.length - walkCount;
         const parts: string[] = [];
@@ -412,7 +402,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
         ...(shoeId ? { shoeId } : {}),
       }, profile);
       const newId = await db.workouts.add(payload);
-      tryMatchSavedWorkout({ ...payload, id: newId });
+      tryMatchSavedWorkouts([{ ...payload, id: newId }]);
     } catch (err) {
       return fail(err instanceof Error ? err.message : 'Gagal menyimpan sesi.');
     }
@@ -530,8 +520,11 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
                     pendingCpConfirm.workout,
                     targetKm,
                   );
-                  saveScheduleState(next);
-                  setPendingCpConfirm(null);
+                  if (!saveScheduleState(next)) {
+                    fail(getLastScheduleSaveError() ?? 'Gagal menyimpan tautan checkpoint.');
+                    return;
+                  }
+                  setPendingCpQueue((prev) => prev.slice(1));
                   setMsg({ text: 'Aktivitas ditautkan ke checkpoint.', ok: true });
                 }}
                 className="min-h-[36px] rounded-xl bg-[#BEF264] px-3 text-xs font-extrabold text-[#09090B]"
@@ -543,7 +536,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
             ))}
             <button
               type="button"
-              onClick={() => setPendingCpConfirm(null)}
+              onClick={() => setPendingCpQueue((prev) => prev.slice(1))}
               className="min-h-[36px] rounded-xl border border-white/15 bg-[#18181D] px-3 text-xs font-semibold text-zinc-200"
             >
               Lewati

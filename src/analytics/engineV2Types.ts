@@ -1,5 +1,6 @@
 // Konstanta, tipe data, dan helper zona HR dasar untuk Mesin Analitik Fisiologis V2.
 import type { RaceDistance, UserProfile, Workout } from './types.ts';
+import type { PREDICTION_RIEGEL_EXPONENT } from './thresholds.ts';
 import { tanakaMaxHr } from './workload.ts';
 import { DEFAULT_MAX_HR, DEFAULT_RESTING_HR, resolveMaxHr, type HrMethod } from '../plans/hrZones.ts';
 import type { IsoDate } from '../plans/schedule.ts';
@@ -135,7 +136,7 @@ export interface RacePredictionV2 {
   distanceLabel: string;
   validSessionCount: number;
   hasEnoughHistory: boolean;
-  riegelExponent: 1.05 | 1.06 | 1.07 | 1.09;
+  riegelExponent: typeof PREDICTION_RIEGEL_EXPONENT;
   riegelReason: string;
   weatherCondition: WeatherConditionV2;
   optimisticSeconds: number | null;

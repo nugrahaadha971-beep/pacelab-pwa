@@ -35,12 +35,17 @@ import { getDisplayZoneBpm, summarizeWorkout } from '../plans/workoutTypes';
 import { distanceToKm } from '../analytics/predictor';
 import {
   applyCheckpointMatch,
-  matchWorkoutToCheckpoints,
-  matchWorkoutToFinalRace,
-  type CheckpointCandidateMatch,
+  matchBatchWorkoutsToCheckpoints,
+  resolveBatchLinkedIndex,
   type CheckpointWorkoutInput,
+  type PendingCheckpointConfirm,
 } from '../plans/raceCheckpoints';
-import { completeScheduleSessionState, loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
+import {
+  completeScheduleSessionState,
+  getLastScheduleSaveError,
+  loadScheduleState,
+  saveScheduleState,
+} from '../plans/scheduleStore';
 import { getDefaultShoeId, loadShoes } from '../plans/shoeStore';
 import { fmtHms, todayStr } from './format';
 import ImportConfirmationModal, {
@@ -146,11 +151,8 @@ export default function ScheduleSessionModal({
     items: PendingImportItem[];
     skipped: ImportSkippedItem[];
   } | null>(null);
-  const [pendingCpConfirm, setPendingCpConfirm] = useState<{
-    workout: CheckpointWorkoutInput;
-    candidates: CheckpointCandidateMatch[];
-    reason: 'non_continuous' | 'tie';
-  } | null>(null);
+  const [pendingCpQueue, setPendingCpQueue] = useState<PendingCheckpointConfirm[]>([]);
+  const pendingCpConfirm = pendingCpQueue[0] ?? null;
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
@@ -176,16 +178,16 @@ export default function ScheduleSessionModal({
     setSuccessMsg(null);
     setDuplicateCandidate(null);
     setPendingImport(null);
-    setPendingCpConfirm(null);
+    setPendingCpQueue([]);
   }, [open, session.id, session.durationMin, session.distanceKm, session.kind, session.hr?.[0], session.hr?.[1]]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (!successMsg || pendingCpConfirm != null) return;
+    if (!successMsg || pendingCpQueue.length > 0) return;
     const timer = window.setTimeout(() => {
       onCloseRef.current();
     }, 1150);
     return () => window.clearTimeout(timer);
-  }, [successMsg, pendingCpConfirm]);
+  }, [successMsg, pendingCpQueue.length]);
 
   const tipsAndRules = useMemo(
     () => getSessionTipsAndRules(session, profile, workouts),
@@ -364,28 +366,19 @@ export default function ScheduleSessionModal({
     savedWorkout?: CheckpointWorkoutInput,
   ) => {
     const current = loadScheduleState();
-    let next = completeScheduleSessionState(current, session, workoutId, completedAt);
+    const nextState = completeScheduleSessionState(current, session, workoutId, completedAt);
     if (savedWorkout) {
       const withLink: CheckpointWorkoutInput = {
         ...savedWorkout,
         id: workoutId,
         linkedScheduleId: session.id,
       };
-      const targetKm = distanceToKm(profile.targetDistance, profile.customDistanceKm);
-      const cpRes = matchWorkoutToCheckpoints(next, withLink, targetKm);
-      if (cpRes.status === 'matched') {
-        next = cpRes.state;
-        saveScheduleState(next);
-      } else if (cpRes.status === 'confirm') {
-        setPendingCpConfirm({
-          workout: withLink,
-          candidates: cpRes.candidates,
-          reason: cpRes.reason,
-        });
+      const res = matchBatchWorkoutsToCheckpoints(nextState, [withLink], profile);
+      if (res.changed && !saveScheduleState(res.state)) {
+        setErrorMsg(getLastScheduleSaveError() ?? 'Gagal menyimpan tautan checkpoint ke jadwal.');
       }
-      const raceRes = matchWorkoutToFinalRace(next, withLink, profile);
-      if (raceRes.matched) {
-        saveScheduleState(raceRes.state);
+      if (res.pendingConfirms.length > 0) {
+        setPendingCpQueue((prev) => [...prev, ...res.pendingConfirms]);
       }
     }
     onScheduleChanged?.();
@@ -598,31 +591,67 @@ export default function ScheduleSessionModal({
     setSavingImport(true);
     setErrorMsg(null);
     try {
+      const linkedIdx = resolveBatchLinkedIndex(
+        pendingImport.items.map((item) => ({ date: item.analyzed.draft.date })),
+        session.date,
+      );
       const toSave = pendingImport.items.map((item, idx) =>
         finalizeWorkout(
           {
             ...item.analyzed.draft,
             workoutType: item.selectedType,
             rpe: item.rpe,
-            ...(idx === 0 ? { linkedScheduleId: session.id } : {}),
+            ...(idx === linkedIdx ? { linkedScheduleId: session.id } : {}),
             ...(shoeId ? { shoeId } : {}),
           },
           profile,
         ),
       );
 
-      let linkedId = '';
+      let savedWorkouts: CheckpointWorkoutInput[] = [];
       if (toSave.length === 1) {
         const id = await db.workouts.add(toSave[0]);
-        linkedId = String(id);
+        savedWorkouts = [{ ...toSave[0], id }];
       } else {
-        const firstId = await db.workouts.bulkAdd(toSave, { allKeys: true });
-        linkedId = String(Array.isArray(firstId) ? firstId[0] : firstId);
+        const keys = await db.workouts.bulkAdd(toSave, { allKeys: true });
+        savedWorkouts = toSave.map((w, i) => ({
+          ...w,
+          id: Array.isArray(keys) ? keys[i] : undefined,
+        }));
       }
 
-      markSessionCompleted(linkedId, toSave[0].date, toSave[0]);
+      if (linkedIdx >= 0 && savedWorkouts[linkedIdx]?.id != null) {
+        const linked = savedWorkouts[linkedIdx];
+        const remaining = savedWorkouts.filter((w, i) => i !== linkedIdx && w.id != null);
+        markSessionCompleted(String(linked.id), linked.date, linked);
+        if (remaining.length > 0) {
+          const res = matchBatchWorkoutsToCheckpoints(loadScheduleState(), remaining, profile);
+          if (res.changed && !saveScheduleState(res.state)) {
+            setErrorMsg(getLastScheduleSaveError() ?? 'Gagal menyimpan tautan checkpoint ke jadwal.');
+          }
+          if (res.pendingConfirms.length > 0) {
+            setPendingCpQueue((prev) => [...prev, ...res.pendingConfirms]);
+          }
+          onScheduleChanged?.();
+        }
+        setSuccessMsg('Berkas diimpor & jadwal otomatis ditandai selesai.');
+      } else {
+        const validSaved = savedWorkouts.filter((w) => w.id != null);
+        if (validSaved.length > 0) {
+          const res = matchBatchWorkoutsToCheckpoints(loadScheduleState(), validSaved, profile);
+          if (res.changed && !saveScheduleState(res.state)) {
+            setErrorMsg(getLastScheduleSaveError() ?? 'Gagal menyimpan tautan checkpoint ke jadwal.');
+          }
+          if (res.pendingConfirms.length > 0) {
+            setPendingCpQueue((prev) => [...prev, ...res.pendingConfirms]);
+          }
+          onScheduleChanged?.();
+        }
+        setSuccessMsg(
+          `${validSaved.length} berkas diimpor (tidak ada yang sesuai tanggal sesi ini).`,
+        );
+      }
       setPendingImport(null);
-      setSuccessMsg('Berkas diimpor & jadwal otomatis ditandai selesai.');
       onSaved();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan berkas impor.');
@@ -1239,9 +1268,12 @@ export default function ScheduleSessionModal({
                       pendingCpConfirm.workout,
                       targetKm,
                     );
-                    saveScheduleState(nextState);
+                    if (!saveScheduleState(nextState)) {
+                      setErrorMsg(getLastScheduleSaveError() ?? 'Gagal menyimpan tautan checkpoint.');
+                      return;
+                    }
                     onScheduleChanged?.();
-                    setPendingCpConfirm(null);
+                    setPendingCpQueue((prev) => prev.slice(1));
                     setSuccessMsg('Aktivitas ditautkan ke checkpoint.');
                   }}
                   className="min-h-[36px] rounded-xl bg-[#BEF264] px-3 text-xs font-extrabold text-[#09090B]"
@@ -1253,7 +1285,7 @@ export default function ScheduleSessionModal({
               ))}
               <button
                 type="button"
-                onClick={() => setPendingCpConfirm(null)}
+                onClick={() => setPendingCpQueue((prev) => prev.slice(1))}
                 className="min-h-[36px] rounded-xl border border-white/15 bg-[#18181D] px-3 text-xs font-semibold text-zinc-200"
               >
                 Lewati

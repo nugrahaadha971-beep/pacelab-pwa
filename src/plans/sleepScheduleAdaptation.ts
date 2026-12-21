@@ -50,7 +50,7 @@ import type {
 import {
   formatDuration,
   formatTarget,
-  getZoneBpm,
+  getDisplayZoneBpm,
   summarizeWorkout,
   type RepeatBlock,
   type SingleStep,
@@ -110,7 +110,7 @@ function adjustStepHrLower5(
     return { ...step, hrRange: lowerHrUpperBy5(step.hrRange) };
   }
   if (step.targetType === 'hr_zone' && step.hrZone) {
-    const zRange = getZoneBpm(step.hrZone, maxHr, restHr);
+    const zRange = getDisplayZoneBpm(step.hrZone, maxHr, restHr);
     return {
       ...step,
       targetType: 'custom_hr',
@@ -202,8 +202,6 @@ export function adjustSessionForSleep(input: {
       original.durationMin != null
         ? Math.min(20, Math.max(15, Math.round(original.durationMin)))
         : 20;
-    const z1DistanceKm =
-      original.distanceKm != null && original.distanceKm < 1.8 ? 1.8 : 1.9;
     const z1Hr: [number, number] =
       maxHr >= 155
         ? [125, 138]
@@ -218,6 +216,11 @@ export function adjustSessionForSleep(input: {
       z1Hr,
       'Jalan cepat / jog sangat ringan Zona 1 (tanpa interval berat)',
     );
+    const z1Summary = summarizeWorkout(z1Blocks, maxHr, restHr, 705);
+    const z1DistanceKm =
+      z1Summary.distanceKm > 0
+        ? z1Summary.distanceKm
+        : Number(((z1DurationMin * 60) / 705).toFixed(1));
 
     const z1Guidance = buildPatternGuidance({
       pattern: 'recovery',
@@ -266,6 +269,34 @@ export function adjustSessionForSleep(input: {
     original.distanceKm != null
       ? Math.max(0.5, Number((original.distanceKm * 0.8).toFixed(1)))
       : null;
+
+  const LIGHT_CONVERT_PATTERNS = new Set<PlanSessionPattern>([
+    'vo2max',
+    'tempo',
+    'race_pace',
+    'easy_strides',
+    'cadence',
+    'strides',
+  ]);
+  if (original.sessionPattern != null && LIGHT_CONVERT_PATTERNS.has(original.sessionPattern)) {
+    const hrZones = resolveAdaptationHrZones(profile, workouts);
+    const variant = buildSessionVariant({
+      original,
+      mode: 'light',
+      hrZones,
+    });
+    const nextSession: PlanSession = {
+      ...variant,
+      note: variant.note ? `${SLEEP_MODERATE_NOTE} ${variant.note}` : SLEEP_MODERATE_NOTE,
+    };
+    const hrBadgeMax = nextSession.hr?.[1] ?? baseHr[1];
+    return {
+      session: nextSession,
+      mode: 'moderate_cut',
+      badgeText: `Penyesuaian Moderat -20% · Target HR maks ${hrBadgeMax} bpm`,
+      noteText: SLEEP_MODERATE_NOTE,
+    };
+  }
 
   const isQuality = isSessionQualityOrHard(original);
   const hasRepeatBlock = Boolean(original.structuredSteps?.some((b) => b.type === 'repeat'));
@@ -375,11 +406,18 @@ export function adjustSessionForSleep(input: {
     );
   }
 
+  const fallbackPaceMid = getFallbackPaceSecPerKm(original, deriveEasyPaceRange(original));
   const blockSummary = adjustedBlocks
-    ? summarizeWorkout(adjustedBlocks, maxHr, restHr)
+    ? summarizeWorkout(adjustedBlocks, maxHr, restHr, fallbackPaceMid)
     : null;
-  const finalDurationMin = cutDurationMin ?? blockSummary?.durationMin ?? null;
-  const finalDistanceKm = cutDistanceKm ?? blockSummary?.distanceKm ?? null;
+  const finalDurationMin =
+    blockSummary && blockSummary.durationMin > 0
+      ? blockSummary.durationMin
+      : cutDurationMin ?? null;
+  const finalDistanceKm =
+    blockSummary && blockSummary.distanceKm > 0
+      ? blockSummary.distanceKm
+      : cutDistanceKm ?? null;
   const finalSteps =
     adjustedBlocks && adjustedBlocks.length > 0
       ? (blockSummary?.steps ?? original.steps)
@@ -918,6 +956,7 @@ function adaptBlocksForLightMode(input: {
   mainRatio: number;
   severeRecovery: boolean;
   stripStrides: boolean;
+  flattenCadenceRepeats?: boolean;
   prefix: string;
   easyPace?: [number, number] | null;
 }): {
@@ -946,12 +985,13 @@ function adaptBlocksForLightMode(input: {
       });
       if (keptSubSteps.length === 0) continue;
 
-      if (input.severeRecovery) {
+      if (input.severeRecovery || input.flattenCadenceRepeats) {
         const repeatSec = keptSubSteps.reduce(
           (sum, st) => sum + estimateSingleStepSeconds(st),
           0,
         ) * block.count;
-        const easyMainSec = Math.max(360, Math.round((repeatSec * 0.6) / 60) * 60);
+        const ratio = input.severeRecovery ? 0.6 : input.mainRatio;
+        const easyMainSec = Math.max(300, Math.round((repeatSec * ratio) / 60) * 60);
         const origWorkNote = keptSubSteps.find((st) => st.kind === 'run' && st.note)?.note;
         if (!repeatChange) {
           repeatChange = { from: block.count, to: null };
@@ -964,9 +1004,12 @@ function adaptBlocksForLightMode(input: {
           durationValue: easyMainSec,
           targetType: 'custom_hr',
           hrRange: input.targetHr,
-          note: origWorkNote
-            ? `Easy / Run-Walk terkontrol (${origWorkNote})`
-            : 'Easy / Run-Walk santai (pengganti repetisi keras untuk pemulihan)',
+          ...(input.easyPace ? { paceRange: input.easyPace } : {}),
+          note: input.flattenCadenceRepeats
+            ? 'Easy run kontinu (pengganti blok kadens untuk mode ringan)'
+            : origWorkNote
+              ? `Easy / Run-Walk terkontrol (${origWorkNote})`
+              : 'Easy / Run-Walk santai (pengganti repetisi keras untuk pemulihan)',
         });
         continue;
       }
@@ -1470,6 +1513,7 @@ export function buildSessionVariant(input: {
           mainRatio,
           severeRecovery,
           stripStrides: true,
+          flattenCadenceRepeats: cleanOrig.sessionPattern === 'cadence',
           prefix: `sleep-light-${cleanOrig.date}`,
           easyPace,
         })

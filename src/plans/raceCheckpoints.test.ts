@@ -7,10 +7,12 @@ import {
   applyCheckpointMatch,
   evaluateRaceResultDisplay,
   getCheckpointDisplayDate,
+  matchBatchWorkoutsToCheckpoints,
   matchWorkoutToCheckpoints,
   mergeProgramCheckpointsIntoState,
   planProgramAutoLink,
   recalculateCheckpointPredictions,
+  resolveBatchLinkedIndex,
 } from './raceCheckpoints.ts';
 import {
   DEFAULT_SCHEDULE_STATE,
@@ -405,3 +407,50 @@ test('F-01: konfirmasi kandidat checkpoint untuk non_continuous (±25%) dan tie 
     assert.equal(tieRes.candidates.length, 2);
   }
 });
+
+test('BH-03: impor batch 2 file mencocokkan file ke-2 ke checkpoint & hanya menautkan sesi tanggal cocok', () => {
+  const cp = makeCheckpoint({ id: 'cp-tt2', sessionId: 'tt-2', distanceKm: 3.0, continuous: true });
+  const easySession = makeSession({ id: 'easy-1', date: '2026-12-08', kind: 'easy', checkpointId: undefined });
+  const ttSession = makeSession({ id: 'tt-2', date: '2026-12-10', checkpointId: 'cp-tt2' });
+  const state: ScheduleState = {
+    ...DEFAULT_SCHEDULE_STATE,
+    customSessions: [easySession, ttSession],
+    raceCheckpoints: [cp],
+  };
+  const profile = { targetDistance: '5K' as const, customDistanceKm: undefined, targetRaceDate: 0 };
+  const w1 = makeWorkout({ id: 101, date: Date.parse('2026-12-08T06:00:00Z'), distanceKm: 4.0, durationSec: 1600 });
+  const w2 = makeWorkout({ id: 102, date: Date.parse('2026-12-10T06:00:00Z'), distanceKm: 3.0, durationSec: 960 });
+
+  assert.equal(resolveBatchLinkedIndex([w1, w2], '2026-12-08'), 0);
+  assert.equal(resolveBatchLinkedIndex([w1, w2], '2026-12-10'), 1);
+  assert.equal(resolveBatchLinkedIndex([w1, w2], '2026-12-12'), -1);
+  assert.equal(resolveBatchLinkedIndex([w1], '2026-12-12'), 0);
+
+  const batchRes = matchBatchWorkoutsToCheckpoints(state, [w1, w2], profile);
+  assert.equal(batchRes.changed, true);
+  assert.equal(batchRes.state.raceCheckpoints?.[0].workoutId, '102');
+  assert.equal(batchRes.pendingConfirms.length, 0);
+});
+
+test('BH-11: dua file ambigu dalam satu batch menghasilkan antrean 2 konfirmasi berurutan tanpa saling menimpa', () => {
+  const cpDr1 = makeCheckpoint({ id: 'cp-dr1', sessionId: 'dr-1', role: 'dress_rehearsal', continuous: false, distanceKm: 5.0 });
+  const cpDr2 = makeCheckpoint({ id: 'cp-dr2', sessionId: 'dr-2', role: 'dress_rehearsal', continuous: false, distanceKm: 5.0 });
+  const drS1 = makeSession({ id: 'dr-1', date: '2026-12-10', checkpointId: 'cp-dr1', checkpointRole: 'dress_rehearsal', checkpointContinuous: false });
+  const drS2 = makeSession({ id: 'dr-2', date: '2026-12-17', checkpointId: 'cp-dr2', checkpointRole: 'dress_rehearsal', checkpointContinuous: false });
+  const state: ScheduleState = {
+    ...DEFAULT_SCHEDULE_STATE,
+    customSessions: [drS1, drS2],
+    raceCheckpoints: [cpDr1, cpDr2],
+  };
+  const profile = { targetDistance: '5K' as const, customDistanceKm: undefined, targetRaceDate: 0 };
+  const w1 = makeWorkout({ id: 201, date: Date.parse('2026-12-10T06:00:00Z'), distanceKm: 4.5, durationSec: 1800, elapsedSec: 1820 });
+  const w2 = makeWorkout({ id: 202, date: Date.parse('2026-12-17T06:00:00Z'), distanceKm: 4.4, durationSec: 1750, elapsedSec: 1770 });
+
+  const batchRes = matchBatchWorkoutsToCheckpoints(state, [w1, w2], profile);
+  assert.equal(batchRes.pendingConfirms.length, 2);
+  assert.equal(batchRes.pendingConfirms[0].workout.id, 201);
+  assert.equal(batchRes.pendingConfirms[0].candidates[0].checkpoint.id, 'cp-dr1');
+  assert.equal(batchRes.pendingConfirms[1].workout.id, 202);
+  assert.equal(batchRes.pendingConfirms[1].candidates[0].checkpoint.id, 'cp-dr2');
+});
+

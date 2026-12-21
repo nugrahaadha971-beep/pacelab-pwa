@@ -54,7 +54,7 @@ import {
   recalculateCheckpointPredictions,
 } from '../plans/raceCheckpoints';
 import { formatDateId, isoFromRaceTs, remaining } from '../plans/schedule';
-import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
+import { getLastScheduleSaveError, loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
 import { fmtHms, todayStr } from './format';
 import { RacePacingPhasesAndSplits } from './RacePacingPhasesAndSplits';
 import TargetRaceModal from './TargetRaceModal';
@@ -464,7 +464,10 @@ export default function TargetLomba({
       await db.userProfile.put(updatedProfile);
       const curSchedule = loadScheduleState();
       const recalc = recalculateCheckpointPredictions(curSchedule, strategy.distanceKm, workouts);
-      if (recalc !== curSchedule) saveScheduleState(recalc);
+      if (recalc !== curSchedule && !saveScheduleState(recalc)) {
+        setSaveError(getLastScheduleSaveError() ?? 'Gagal menyimpan prediksi checkpoint ke jadwal.');
+        return;
+      }
       setSavedNotice(
         `Target aktif disimpan: ${nextTargetDistance} · ${strategy.targetClockLabel} (${fmtPace(roadmap.targetPaceSecPerKm)} /km).`,
       );

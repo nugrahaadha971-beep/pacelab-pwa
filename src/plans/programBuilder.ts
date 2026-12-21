@@ -8,8 +8,8 @@ import {
 } from '../analytics/racePrediction.ts';
 import { calcWeeklyVolumeKm28 } from '../analytics/workload.ts';
 import { DEFAULT_MAX_HR, resolveMaxHr, zoneRestingHr, type HrZoneNumber } from './hrZones.ts';
-import { addDays, dayNum, getMondayIso, isoFromRaceTs, isValidIso, remaining } from './scheduleDates.ts';
-import { getZoneBpm, summarizeWorkout } from './workoutTypes.ts';
+import { addDays, dayNum, getMondayIso, isoFromLocal, isoFromRaceTs, isValidIso, remaining } from './scheduleDates.ts';
+import { getDisplayZoneBpm, summarizeWorkout } from './workoutTypes.ts';
 import { customDayToWorkoutBlocks } from './customProgramBlocks.ts';
 import {
   buildPatternGuidance,
@@ -680,9 +680,9 @@ function buildQualityDay(opts: {
     baseCadenceSpm,
   } = opts;
   const heatSuffix = heatAdjusted ? ' · Koreksi panas +3%' : '';
-  const z3 = getZoneBpm(3, maxHr, restingHr);
-  const z4 = getZoneBpm(4, maxHr, restingHr);
-  const z5 = getZoneBpm(5, maxHr, restingHr);
+  const z3 = getDisplayZoneBpm(3, maxHr, restingHr);
+  const z4 = getDisplayZoneBpm(4, maxHr, restingHr);
+  const z5 = getDisplayZoneBpm(5, maxHr, restingHr);
 
   if (isTaper) {
     const dKm = round1(Math.max(3.0, distanceKm * 0.72));
@@ -856,7 +856,7 @@ function buildEasyOrLightDay(opts: {
     isOptional,
   } = opts;
   const hrZone: HrZoneNumber = isOptional ? 1 : 2;
-  const [hrMin, hrMax] = getZoneBpm(hrZone, maxHr, restingHr);
+  const [hrMin, hrMax] = getDisplayZoneBpm(hrZone, maxHr, restingHr);
   const km = round1(Math.max(2.0, distanceKm));
   const avgPace = Math.round((paces.easyMin + paces.easyMax) / 2);
   const durMin = Math.max(18, Math.round((km * avgPace) / 60));
@@ -1016,7 +1016,7 @@ function buildLongRunDay(opts: {
     heatAdjusted,
     baseCadenceSpm,
   } = opts;
-  const [hrMin, hrMax] = getZoneBpm(2, maxHr, restingHr);
+  const [hrMin, hrMax] = getDisplayZoneBpm(2, maxHr, restingHr);
   const km = round1(Math.max(3.5, distanceKm));
   const avgPace = Math.round((paces.longMin + paces.longMax) / 2);
   const durMin = Math.max(25, Math.round((km * avgPace) / 60));
@@ -1090,7 +1090,7 @@ export function buildAutoCheckpointSpecs(
         targetDaysOut: 14,
         title: 'Gladi Resik 5K (Simulasi Race)',
         targetPaceSecPerKm: drPace,
-        notes: 'Simulasi ritme & perlengkapan lomba (~45 menit / 5,1 km) termasuk pemanasan & pendinginan.',
+        notes: 'Simulasi ritme & perlengkapan lomba termasuk pemanasan & pendinginan.',
       },
       {
         role: 'checkpoint_tt',
@@ -1176,7 +1176,7 @@ function resolveGoalType(
 export function generateFlexibleProgram(input: GenerateProgramInput): CustomProgram {
   const now = input.now ?? Date.now();
   const normalizedCfg = normalizeProgramGeneratorConfig(input.config) ?? defaultConfigFromPreset('5k_target_3d');
-  const todayIso = isValidIso(input.todayIso) ? input.todayIso : getMondayIso('2026-11-16');
+  const todayIso = isValidIso(input.todayIso) ? input.todayIso : getMondayIso(isoFromLocal(now));
 
   const paces = resolveTargetPaces(
     input.profile,
@@ -1393,7 +1393,7 @@ export function generateFlexibleProgram(input: GenerateProgramInput): CustomProg
 
     if (effectiveConfig.autoCheckpoints) {
       const specs = buildAutoCheckpointSpecs(input.profile, effectiveConfig.heatAdjusted);
-      const [z4Min, z4Max] = getZoneBpm(4, maxHr, restingHr);
+      const [z4Min, z4Max] = getDisplayZoneBpm(4, maxHr, restingHr);
       for (const spec of specs) {
         const targetIso = addDays(raceIso, -spec.targetDaysOut);
         if (dayNum(targetIso) < dayNum(todayIso)) continue;
@@ -1430,13 +1430,24 @@ export function generateFlexibleProgram(input: GenerateProgramInput): CustomProg
           checkpointContinuous: spec.continuous,
           ...cpGuidance,
         };
-        weeks[slot.wIdx].days[slot.dIdx] = syncDayWithBlocks(cpDay, maxHr, restingHr);
+        const syncedCp = syncDayWithBlocks(cpDay, maxHr, restingHr);
+        if (spec.role === 'dress_rehearsal') {
+          const syncedDur = syncedCp.durationMin ?? spec.durationMin;
+          const syncedKm = syncedCp.distanceKm ?? spec.distanceKm;
+          const kmLabel = syncedKm != null ? `${syncedKm.toFixed(1).replace('.', ',')} km` : null;
+          const durLabel = syncedDur != null ? `~${syncedDur} menit` : null;
+          const detail = [durLabel, kmLabel].filter(Boolean).join(' / ');
+          syncedCp.notes = detail
+            ? `Simulasi ritme & perlengkapan lomba (${detail}) termasuk pemanasan & pendinginan.`
+            : 'Simulasi ritme & perlengkapan lomba termasuk pemanasan & pendinginan.';
+        }
+        weeks[slot.wIdx].days[slot.dIdx] = syncedCp;
       }
     }
 
     const raceSlot = getWeekAndSlot(raceIso);
     if (raceSlot) {
-      const [rMin, rMax] = getZoneBpm(4, maxHr, restingHr);
+      const [rMin, rMax] = getDisplayZoneBpm(4, maxHr, restingHr);
       const raceGuidance = buildPatternGuidance({
         pattern: 'race',
         baseCadenceSpm,

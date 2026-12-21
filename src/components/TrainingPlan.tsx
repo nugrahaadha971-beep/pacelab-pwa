@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Check,
   Plus,
@@ -30,6 +31,7 @@ import type { IsoDate, PlanSession, ScheduleState } from '../plans/schedule';
 import { formatDuration, kindToCategory } from '../plans/workoutTypes';
 import { loadK5 } from '../plans/k5Store';
 import {
+  getLastScheduleSaveError,
   revertSingleSessionSleepAdaptationState,
   saveScheduleState,
 } from '../plans/scheduleStore';
@@ -95,6 +97,7 @@ export default function TrainingPlan({
   onEditSession,
 }: Props) {
   const todayIso = todayStr();
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   const k5 = parseDuration(loadK5() ?? (defaultK5Sec != null ? fmtHms(defaultK5Sec) : ''));
   const row = k5 != null ? nearestRow(k5) : null;
@@ -200,18 +203,34 @@ export default function TrainingPlan({
     const baseIdsOnDate = baseSessionsOnDate(dateIso);
     const remainingCount = flat.filter((item) => item.date !== dateIso).length;
     const nextState = deleteSessionsOnDate(st, dateIso, baseIdsOnDate, remainingCount === 0);
-    saveScheduleState(nextState);
+    if (!saveScheduleState(nextState)) {
+      setSaveError(getLastScheduleSaveError() ?? 'Gagal menyimpan perubahan jadwal.');
+      return;
+    }
+    setSaveError(null);
     update(nextState);
   };
 
   const handleResetToDefault = () => {
     const nextState: ScheduleState = { ...resetSchedule(st), initialized: true };
-    saveScheduleState(nextState);
+    if (!saveScheduleState(nextState)) {
+      setSaveError(getLastScheduleSaveError() ?? 'Gagal menyimpan perubahan jadwal.');
+      return;
+    }
+    setSaveError(null);
     update(nextState);
   };
 
   return (
     <div className="space-y-3 pb-10">
+      {saveError && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-200"
+        >
+          {saveError}
+        </div>
+      )}
       {/* Kalender Mingguan Horizontal (Sen–Min) */}
       <WeekStrip
         weekStartIso={weekStartIso}

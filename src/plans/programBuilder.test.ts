@@ -24,6 +24,8 @@ import {
   customProgramToPlanSessions,
   normalizeCustomProgram,
 } from './customProgramModel.ts';
+import { resolveCustomDayHrZone } from './customProgramBlocks.ts';
+import { getDisplayZoneBpm } from './workoutTypes.ts';
 import { DEFAULT_SCHEDULE_STATE, normalizeScheduleState } from './scheduleMutations.ts';
 import { isValidIso, weekdayOf } from './scheduleDates.ts';
 
@@ -453,5 +455,77 @@ test('Regresi focus_block tanpa riwayat lari memadai beralih ke panduan HR + RPE
   const runDays = preview.program.weeks.flatMap((w) => w.days).filter((d) => d.sessionType !== 'rest');
   assert.ok(runDays.length > 0);
   assert.ok(runDays.every((d) => d.targetPaceMinSecPerKm == null && d.targetPaceMaxSecPerKm == null));
+});
+
+test('BH-02: resolveCustomDayHrZone menghormati day.hrZone pada long_run (Gladi Resik 5K Z4, long biasa Z2)', () => {
+  const prog = generateFlexibleProgram({
+    config: defaultConfigFromPreset('5k_target_3d'),
+    profile: BASE_PROFILE,
+    workouts: SAMPLE_WORKOUTS,
+    todayIso: TODAY_ISO,
+    now: NOW_MS,
+  });
+  const drDay = prog.weeks.flatMap((w) => w.days).find((d) => d.checkpointRole === 'dress_rehearsal');
+  assert.ok(drDay, 'Gladi Resik 5K harus ada pada target_race 5K');
+  assert.equal(drDay.hrZone, 4);
+  assert.equal(resolveCustomDayHrZone(drDay), 4);
+
+  const regularLong = resolveCustomDayHrZone({ sessionType: 'long_run', title: 'Long Run', hrZone: undefined });
+  assert.equal(regularLong, 2);
+  const longZ2 = resolveCustomDayHrZone({ sessionType: 'long_run', title: 'Long Run', hrZone: 2 });
+  assert.equal(longZ2, 2);
+});
+
+test('BH-06: notes Gladi Resik 5K sesuai distanceKm dan durationMin hasil syncDayWithBlocks', () => {
+  const prog = generateFlexibleProgram({
+    config: defaultConfigFromPreset('5k_target_3d'),
+    profile: BASE_PROFILE,
+    workouts: SAMPLE_WORKOUTS,
+    todayIso: TODAY_ISO,
+    now: NOW_MS,
+  });
+  const drDay = prog.weeks.flatMap((w) => w.days).find((d) => d.checkpointRole === 'dress_rehearsal');
+  assert.ok(drDay);
+  const kmComma = drDay.distanceKm!.toFixed(1).replace('.', ',');
+  const kmDot = drDay.distanceKm!.toFixed(1);
+  assert.ok(
+    drDay.notes?.includes(kmComma) || drDay.notes?.includes(kmDot),
+    `notes="${drDay.notes}" harus memuat jarak hasil sinkronisasi ${kmComma} km`,
+  );
+  assert.ok(
+    drDay.notes?.includes(`${drDay.durationMin}`),
+    `notes="${drDay.notes}" harus memuat durasi hasil sinkronisasi ${drDay.durationMin} menit`,
+  );
+});
+
+test('BH-10: batas HR sesi tersimpan (long/tempo/race_pace) memakai getDisplayZoneBpm tanpa tumpang tindih', () => {
+  const prog = generateFlexibleProgram({
+    config: {
+      ...defaultConfigFromPreset('5k_target_3d'),
+      mode: 'focus_block',
+      weeks: 6,
+      focusPrimary: 'tempo',
+      focusSecondary: 'race_pace',
+      hardPairMode: 'alternate_2_1',
+    },
+    profile: { ...BASE_PROFILE, maxHr: 191, restingHr: 59 },
+    workouts: SAMPLE_WORKOUTS,
+    todayIso: TODAY_ISO,
+    now: NOW_MS,
+  });
+  const allDays = prog.weeks.flatMap((w) => w.days);
+  const z2Display = getDisplayZoneBpm(2, 191, 59);
+  const z3Display = getDisplayZoneBpm(3, 191, 59);
+  const z4Display = getDisplayZoneBpm(4, 191, 59);
+  const longRun = allDays.find((d) => d.sessionType === 'long_run');
+  const tempo = allDays.find((d) => d.sessionType === 'tempo');
+  const racePace = allDays.find((d) => d.sessionPattern === 'race_pace');
+  assert.ok(longRun && tempo && racePace, 'Harus ada sesi long_run, tempo, dan race_pace');
+  assert.deepEqual([longRun.targetHrMin, longRun.targetHrMax], z2Display);
+  // Tempo intentionally spans Z3..Z4 using display zone endpoints
+  assert.deepEqual([tempo.targetHrMin, tempo.targetHrMax], [z3Display[0], z4Display[1]]);
+  assert.deepEqual([racePace.targetHrMin, racePace.targetHrMax], z4Display);
+  assert.ok(longRun.targetHrMax! < tempo.targetHrMin!, `Z2 max ${longRun.targetHrMax} harus < Z3 min ${tempo.targetHrMin}`);
+  assert.ok(z3Display[1] < racePace.targetHrMin!, `Z3 max ${z3Display[1]} harus < Z4 min ${racePace.targetHrMin}`);
 });
 

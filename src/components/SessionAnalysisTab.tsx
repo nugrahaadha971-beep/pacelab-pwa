@@ -259,7 +259,8 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
   const minCadY = cadValues.length ? Math.max(100, Math.min(...cadValues) - 10) : 140;
   const maxCadY = cadValues.length ? Math.max(...cadValues) + 10 : 200;
 
-  const hasRunWalk = w.runSec != null && w.walkSec != null && w.runSec + w.walkSec > 0;
+  const isWalkWorkout = w.workoutType === 'walk';
+  const hasRunWalk = !isWalkWorkout && w.runSec != null && w.walkSec != null && w.runSec + w.walkSec > 0;
   const totalMoveSec = hasRunWalk ? (w.runSec ?? 0) + (w.walkSec ?? 0) : 0;
   const runPct = hasRunWalk ? Math.round(((w.runSec ?? 0) / totalMoveSec) * 100) : 0;
   const walkPct = hasRunWalk ? 100 - runPct : 0;
@@ -275,14 +276,14 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
     .join(' • ');
 
   const paceSubText = [
-    m.runPaceSecPerKm != null ? `Lari ${fmtPaceSafe(m.runPaceSecPerKm)}/km` : null,
+    !isWalkWorkout && m.runPaceSecPerKm != null ? `Lari ${fmtPaceSafe(m.runPaceSecPerKm)}/km` : null,
     m.splitDeltaSec != null ? `Split ${m.splitDeltaSec > 0 ? '+' : ''}${Math.round(m.splitDeltaSec)} dtk` : null,
   ]
     .filter(Boolean)
     .join(' • ');
 
   const efSubText = [
-    m.runEf != null ? `EF Lari ${dec2(m.runEf)}` : null,
+    !isWalkWorkout && m.runEf != null ? `EF Lari ${dec2(m.runEf)}` : null,
     m.efDiffPct != null
       ? `${m.efDiffPct > 0 ? '▲ +' : m.efDiffPct < 0 ? '▼ ' : ''}${dec1(m.efDiffPct)}% vs ${item.comparison.hasPrevious ? item.patternChipLabel : '28 hr'}`
       : null,
@@ -294,7 +295,6 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
   const hasLapStepCol = w.laps.some((l) => l.avgStepLengthM != null && l.avgStepLengthM > 0);
   const showSplitCard = Boolean(splitMeta) && item.pattern !== 'interval' && item.pattern !== 'recovery';
 
-  const isWalkWorkout = w.workoutType === 'walk';
   const isRunWalk = ((w.walkCount ?? 0) > 0 || (w.walkSec ?? 0) >= 15) && !isWalkWorkout;
   const cadenceScopeBadge = isWalkWorkout ? 'JALAN' : isRunWalk ? 'TOTAL' : 'LARI';
   const totalCadence =

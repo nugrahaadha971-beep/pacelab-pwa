@@ -1,4 +1,5 @@
 import React, { useEffect, useId, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Copy, ShieldCheck, Sparkles, X } from 'lucide-react';
 import {
   DAY_LABEL_ID,
@@ -477,9 +478,9 @@ export default function CustomProgramModal({
     }
   };
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -489,7 +490,7 @@ export default function CustomProgramModal({
         aria-labelledby={titleId}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl"
+        className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl"
       >
         {/* Header Modal */}
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-4">
@@ -884,7 +885,7 @@ export default function CustomProgramModal({
           </div>
 
           {/* Footer Modal */}
-          <div className="flex items-center justify-end gap-2.5 border-t border-white/[0.08] px-5 py-3.5">
+          <div className="flex shrink-0 items-center justify-end gap-2.5 border-t border-white/[0.08] px-5 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))]">
             <button
               type="button"
               onClick={onClose}
@@ -905,4 +906,6 @@ export default function CustomProgramModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

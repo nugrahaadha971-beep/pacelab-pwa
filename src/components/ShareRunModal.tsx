@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share as NativeShare } from '@capacitor/share';
@@ -7,6 +8,7 @@ import { calcZoneWeightedTrimpV2, resolveHrBoundsV2 } from '../analytics/engineV
 import type { UserProfile, Workout } from '../analytics/types';
 import { fmtPace } from '../plans/pace';
 import { useDialog } from './useDialog';
+import { ToggleSwitch } from './ui';
 import {
   buildWorkoutSplitAnalysis,
   fmtCompactDuration,
@@ -366,9 +368,9 @@ export default function ShareRunModal({
     }
   };
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex flex-col justify-end bg-black/85 sm:items-center sm:justify-center sm:p-4"
+      className="fixed inset-0 z-[60] flex flex-col justify-end bg-black/85 sm:items-center sm:justify-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -377,7 +379,7 @@ export default function ShareRunModal({
         aria-modal="true"
         aria-labelledby="share-poster-judul"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[94dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-white/10 bg-[#121216] shadow-2xl sm:rounded-[28px] sm:border"
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-white/10 bg-[#121216] shadow-2xl sm:rounded-[28px] sm:border"
       >
         {/* Header Modal */}
         <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 pb-3 pt-3.5">
@@ -471,24 +473,22 @@ export default function ShareRunModal({
 
           {/* Element Toggles */}
           <div className="grid grid-cols-2 gap-2">
-            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#09090B] px-3 py-2">
+            <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#09090B] px-3 py-2">
               <span className="text-[11px] font-bold text-zinc-200">Blok Split /km</span>
-              <input
-                type="checkbox"
+              <ToggleSwitch
                 checked={showSplits}
-                onChange={(e) => setShowSplits(e.target.checked)}
-                className="h-4 w-4 rounded border border-white/20 bg-[#18181D] accent-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                onChange={setShowSplits}
+                label="Tampilkan Blok Split per km"
               />
-            </label>
-            <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#09090B] px-3 py-2">
+            </div>
+            <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#09090B] px-3 py-2">
               <span className="text-[11px] font-bold text-zinc-200">HR &amp; Kadens</span>
-              <input
-                type="checkbox"
+              <ToggleSwitch
                 checked={showHr}
-                onChange={(e) => setShowHr(e.target.checked)}
-                className="h-4 w-4 rounded border border-white/20 bg-[#18181D] accent-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                onChange={setShowHr}
+                label="Tampilkan HR & Kadens"
               />
-            </label>
+            </div>
           </div>
 
           {/* Live Poster Preview (4:5 or 9:16) */}
@@ -654,4 +654,6 @@ export default function ShareRunModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

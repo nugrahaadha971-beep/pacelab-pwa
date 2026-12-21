@@ -233,9 +233,9 @@ export function fitToActivity(buf: ArrayBuffer): Activity {
   const sessDistRaw = num(sess, 9);
   const distanceM = sessDistRaw != null ? sessDistRaw / 100 : maxRecDistM;
 
-  // Prioritaskan field 7 (total_timer_time / waktu bergerak) lalu fallback ke field 8 (total_elapsed_time)
-  const rawTimer = num(sess, 7);
-  const rawElapsed = num(sess, 8);
+  // Profil FIT `session`: field 7 = total_elapsed_time, field 8 = total_timer_time (waktu bergerak/timer)
+  const rawElapsed = num(sess, 7);
+  const rawTimer = num(sess, 8);
   const timerSec = rawTimer != null && rawTimer > 0 ? rawTimer / 1000 : null;
   const elapsedSecRaw = rawElapsed != null ? rawElapsed / 1000 : null;
   const spanSec = tsList.length > 1 ? tsList[tsList.length - 1] - tsList[0] : 0;

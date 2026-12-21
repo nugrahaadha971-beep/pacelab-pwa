@@ -22,7 +22,7 @@ import {
 import { fmtPace } from '../plans/pace';
 import { recalculateCheckpointPredictions } from '../plans/raceCheckpoints';
 import { isValidIso } from '../plans/schedule';
-import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
+import { getLastScheduleSaveError, loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
 import { useDialog } from './useDialog';
 import { Button, Field, PrimaryButton } from './ui';
 
@@ -148,7 +148,10 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
       const allWorkouts = await db.workouts.toArray();
       const curSchedule = loadScheduleState();
       const recalc = recalculateCheckpointPredictions(curSchedule, nextKm, allWorkouts);
-      if (recalc !== curSchedule) saveScheduleState(recalc);
+      if (recalc !== curSchedule && !saveScheduleState(recalc)) {
+        setSaveError(getLastScheduleSaveError() ?? 'Gagal menyimpan prediksi checkpoint ke jadwal.');
+        return;
+      }
       await onSaved?.();
       onClose();
     } catch (err) {

@@ -755,3 +755,66 @@ export function removeProgramSessionsAndCheckpoints(
     ...(nextCheckpoints.length > 0 ? { raceCheckpoints: nextCheckpoints } : {}),
   };
 }
+
+/** Antrean konfirmasi checkpoint ambigu agar tidak saling menimpa dalam satu batch (BH-11). */
+export interface PendingCheckpointConfirm {
+  workout: CheckpointWorkoutInput;
+  candidates: CheckpointCandidateMatch[];
+  reason: 'non_continuous' | 'tie';
+}
+
+/**
+ * Tentukan indeks workout dalam batch yang harus ditautkan ke `sessionDate` terbuka:
+ * - Untuk batch 1 file: tetap tautkan indeks 0 (perilaku catch-up manual lama).
+ * - Untuk batch >1 file: hanya tautkan file yang tanggal lokalnya sama dengan `sessionDate` (`-1` bila tidak ada).
+ */
+export function resolveBatchLinkedIndex(
+  workouts: readonly Pick<CheckpointWorkoutInput, 'date'>[],
+  sessionDate: IsoDate,
+): number {
+  if (workouts.length === 0) return -1;
+  if (workouts.length === 1) return 0;
+  return workouts.findIndex((w) => isoFromLocal(w.date) === sessionDate);
+}
+
+/**
+ * Cocokkan seluruh workout hasil impor batch ke checkpoint dan target lomba utama secara berurutan.
+ * Mengembalikan state terbaru beserta seluruh antrean konfirmasi ambigu tanpa ada yang tertimpa.
+ */
+export function matchBatchWorkoutsToCheckpoints(
+  initialState: ScheduleState,
+  workouts: readonly CheckpointWorkoutInput[],
+  profile: Pick<UserProfile, 'targetDistance' | 'customDistanceKm' | 'targetRaceDate'>,
+  sessions?: readonly PlanSession[],
+): {
+  state: ScheduleState;
+  changed: boolean;
+  pendingConfirms: PendingCheckpointConfirm[];
+} {
+  const targetKm = distanceToKm(profile.targetDistance, profile.customDistanceKm);
+  let state = initialState;
+  let changed = false;
+  const pendingConfirms: PendingCheckpointConfirm[] = [];
+
+  for (const w of workouts) {
+    const cpRes = matchWorkoutToCheckpoints(state, w, targetKm, sessions);
+    if (cpRes.status === 'matched') {
+      state = cpRes.state;
+      changed = true;
+    } else if (cpRes.status === 'confirm') {
+      pendingConfirms.push({
+        workout: w,
+        candidates: cpRes.candidates,
+        reason: cpRes.reason,
+      });
+    }
+    const raceRes = matchWorkoutToFinalRace(state, w, profile, sessions);
+    if (raceRes.matched) {
+      state = raceRes.state;
+      changed = true;
+    }
+  }
+
+  return { state, changed, pendingConfirms };
+}
+

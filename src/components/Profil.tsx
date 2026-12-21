@@ -26,7 +26,7 @@ import {
 import { mergeProfilePhysiology } from '../db/profileUpdates';
 import { todayStr } from './format';
 import ConfirmDialog from './ConfirmDialog';
-import { Button, Field, PrimaryButton, ScreenHeader, SelectField, StatusPill } from './ui';
+import { Button, Field, PrimaryButton, ScreenHeader, SelectField, StatusPill, ToggleSwitch } from './ui';
 
 interface Msg { text: string; ok: boolean }
 
@@ -289,15 +289,14 @@ export default function Profil({
           <Field label="Resting HR" term="bpm" type="number" inputMode="numeric" value={restingText} onChange={(e) => setRestingText(e.target.value)} error={errs.restingHr} />
         </div>
 
-        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#121216] px-3.5 text-sm font-semibold text-zinc-200">
+        <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#121216] px-3.5 text-sm font-semibold text-zinc-200">
           <span>Hitung Max HR otomatis (Tanaka)</span>
-          <input
-            type="checkbox"
+          <ToggleSwitch
             checked={auto}
-            onChange={(e) => setAuto(e.target.checked)}
-            className="h-5 w-5 rounded border border-white/20 bg-[#18181D] accent-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            onChange={setAuto}
+            label="Hitung Max HR otomatis (Tanaka)"
           />
-        </label>
+        </div>
 
         <Field
           label="Max HR"

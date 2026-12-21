@@ -13,7 +13,10 @@ html, body {
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
-html { -webkit-tap-highlight-color: transparent; }
+html {
+  -webkit-tap-highlight-color: transparent;
+  color-scheme: dark;
+}
 body {
   margin: 0;
   -webkit-font-smoothing: antialiased;

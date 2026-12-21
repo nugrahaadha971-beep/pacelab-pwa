@@ -50,6 +50,9 @@ export const RUN_MIN_SPEED_MS = 1.8;
 /** Ambang kadens minimum (spm) untuk mengklasifikasikan segmen sebagai lari aktif. */
 export const RUN_MIN_CADENCE_SPM = 135;
 
+/** Durasi minimum (detik) agar segmen lari diakui sebagai fase lari nyata; di bawah ini digabung ke fase jalan. */
+export const MIN_RUN_PHASE_SEC = 60;
+
 /** Versi skema/parser aktivitas terkini untuk menandai rekaman pasca-audit Tahap 2. */
 export const CURRENT_PARSER_VERSION = 2;
 

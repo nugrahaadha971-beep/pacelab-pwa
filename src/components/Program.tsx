@@ -27,6 +27,7 @@ import {
 import { predictRaceDistance } from '../analytics/racePrediction';
 import { db } from '../db/database';
 import { mergeProfileTarget } from '../db/profileUpdates';
+import { ToggleSwitch } from './ui';
 import { DEFAULT_MAX_HR, resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
 import {
   mergeProgramCheckpointsIntoState,
@@ -940,15 +941,14 @@ export default function Program({
                 <p className="font-semibold">
                   Kelola checkpoint untuk "{deleteDialogProg.name}":
                 </p>
-                <label className="flex cursor-pointer items-center gap-2.5 text-[11px] text-zinc-200">
-                  <input
-                    type="checkbox"
+                <div className="flex items-center gap-2.5 text-[11px] text-zinc-200">
+                  <ToggleSwitch
                     checked={alsoClearTarget}
-                    onChange={(e) => setAlsoClearTarget(e.target.checked)}
-                    className="h-4 w-4 rounded border border-white/20 bg-[#18181D] accent-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    onChange={setAlsoClearTarget}
+                    label="Ikut hapus tanggal target di profil saat menghapus program"
                   />
                   <span>Ikut hapus tanggal target di profil saat menghapus program</span>
-                </label>
+                </div>
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"

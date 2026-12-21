@@ -62,8 +62,8 @@ function markSchemaVersion(): void {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(DB_SCHEMA_VERSION_KEY, String(APP_SCHEMA_VERSION));
     }
-  } catch {
-    /* abaikan bila penyimpanan lokal tidak tersedia */
+  } catch (err) {
+    console.warn('[database] gagal menyimpan versi skema lokal:', err);
   }
 }
 
@@ -211,16 +211,16 @@ async function writeStoredAchievements(records: ReadonlyArray<AchievementRecord>
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(ACHIEVEMENTS_STORAGE_KEY, JSON.stringify(toSave));
     }
-  } catch {
-    /* abaikan */
+  } catch (err) {
+    console.warn('[database] gagal menyimpan achievements ke localStorage:', err);
   }
   try {
     if (typeof indexedDB !== 'undefined' && db.achievements && typeof db.achievements.bulkPut === 'function') {
       if (mode === 'replace') await db.achievements.clear();
       if (toSave.length > 0) await db.achievements.bulkPut(toSave);
     }
-  } catch {
-    /* abaikan */
+  } catch (err) {
+    console.warn('[database] gagal menyimpan achievements ke IndexedDB:', err);
   }
 }
 
@@ -289,8 +289,8 @@ function restoreLocalKeys(snapshot: Record<string, string | null>): void {
     try {
       if (value === null) localStorage.removeItem(key);
       else localStorage.setItem(key, value);
-    } catch {
-      /* abaikan error saat rollback localStorage */
+    } catch (err) {
+      console.warn(`[database] gagal rollback localStorage kunci "${key}":`, err);
     }
   }
 }
@@ -485,8 +485,9 @@ export async function importBackup(
     // Jika transaksi tidak didukung penuh oleh mock/lingkungan non-IDB, pulihkan snapshot semampunya.
     try {
       await restoreDexieSnapshot(dexieSnapshot, achievementsDexieReady, customProgramsDexieReady);
-    } catch {
-      /* abaikan error kompensasi agar error asli tetap dilempar */
+    } catch (compErr) {
+      // Tetap lempar error asli, tetapi catat kegagalan kompensasi agar terlihat di diagnosa.
+      console.warn('[database] kompensasi IndexedDB gagal saat rollback impor:', compErr);
     }
     throw dbErr;
   }
@@ -523,8 +524,8 @@ export async function importBackup(
     restoreLocalKeys(prevLocalStorage);
     try {
       await restoreDexieSnapshot(dexieSnapshot, achievementsDexieReady, customProgramsDexieReady);
-    } catch {
-      /* abaikan error kompensasi agar error asli tetap dilempar */
+    } catch (compErr) {
+      console.warn('[database] kompensasi IndexedDB gagal setelah error localStorage:', compErr);
     }
     throw localErr;
   }
@@ -547,26 +548,28 @@ export async function clearAll(): Promise<void> {
     if (db.customPrograms && typeof db.customPrograms.clear === 'function') {
       await db.customPrograms.clear();
     }
-  } catch {
-    /* abaikan bila tabel belum diinisialisasi */
+  } catch (err) {
+    console.warn('[database] gagal membersihkan tabel customPrograms:', err);
   }
   try {
     if (typeof indexedDB !== 'undefined' && db.achievements && typeof db.achievements.clear === 'function') {
       await db.achievements.clear();
     }
-  } catch {
-    /* abaikan */
+  } catch (err) {
+    console.warn('[database] gagal membersihkan tabel achievements:', err);
   }
   try {
     if (typeof indexedDB !== 'undefined') {
-      await Dexie.delete(LEGACY_DB_NAME).catch(() => undefined);
+      await Dexie.delete(LEGACY_DB_NAME).catch((err) => {
+        console.warn('[database] gagal menghapus DB lama:', err);
+      });
     }
-  } catch {
-    /* abaikan */
+  } catch (err) {
+    console.warn('[database] gagal menghapus DB lama:', err);
   }
   try {
     wipeLocalKeys(localStorage);
-  } catch {
-    /* localStorage tidak tersedia */
+  } catch (err) {
+    console.warn('[database] gagal membersihkan kunci localStorage:', err);
   }
 }

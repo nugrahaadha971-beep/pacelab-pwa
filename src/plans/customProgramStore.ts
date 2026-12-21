@@ -170,8 +170,13 @@ export async function saveCustomProgram(program: CustomProgram): Promise<CustomP
       dexieExisting = rows
         .map((item) => normalizeCustomProgram(item))
         .filter((p): p is CustomProgram => p !== null);
-    } catch {
-      dexieExisting = [];
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? `Gagal membaca IndexedDB sebelum menyimpan program: ${err.message}`
+          : 'Gagal membaca IndexedDB sebelum menyimpan program.';
+      lastProgramStorageError = msg;
+      throw new Error(msg);
     }
   }
 
@@ -214,36 +219,39 @@ export async function saveCustomProgram(program: CustomProgram): Promise<CustomP
 
 export async function deleteCustomProgram(id: string): Promise<void> {
   lastProgramStorageError = null;
+  const dexieReady = canUseDexieTable();
+  let dexieOk = false;
+
+  // BH-07: Hapus dari Dexie lebih dulu agar kegagalan IndexedDB tidak membuat program
+  // hilang dari localStorage lalu "hidup kembali" saat loadCustomPrograms() berikutnya.
+  if (dexieReady) {
+    try {
+      await db.customPrograms.delete(id);
+      dexieOk = true;
+    } catch (err) {
+      const dexieError =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal menghapus dari IndexedDB.';
+      const msg = `Gagal menghapus program dari IndexedDB: ${dexieError}`;
+      lastProgramStorageError = msg;
+      throw new Error(msg);
+    }
+  }
+
   const existing = loadCustomProgramsLocal();
   const localRes = saveCustomProgramsLocal(existing.filter((p) => p.id !== id));
   if (getActiveCustomProgramId() === id) {
     setActiveCustomProgramId(null);
   }
 
-  let dexieOk = false;
-  let dexieError: string | undefined;
-  const dexieReady = canUseDexieTable();
-  if (dexieReady) {
-    try {
-      await db.customPrograms.delete(id);
-      dexieOk = true;
-    } catch (err) {
-      dexieError =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Gagal menghapus dari IndexedDB.';
-    }
-  }
-
-  if (!localRes.ok && !dexieOk && dexieReady) {
-    const msg = `Gagal menghapus program: penyimpanan lokal tidak tersedia (${localRes.error ?? dexieError ?? 'unknown'}).`;
+  if (!localRes.ok && !dexieOk) {
+    const msg = `Gagal menghapus program: penyimpanan lokal tidak tersedia (${localRes.error ?? 'unknown'}).`;
     lastProgramStorageError = msg;
     throw new Error(msg);
   }
   if (!localRes.ok) {
     lastProgramStorageError = `Gagal memperbarui cache lokal saat menghapus program (${localRes.error}).`;
-  } else if (dexieReady && !dexieOk) {
-    lastProgramStorageError = `Program dihapus dari cache lokal, namun gagal di IndexedDB (${dexieError}).`;
   }
 }
 

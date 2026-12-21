@@ -75,6 +75,7 @@ export function loadScheduleState(): ScheduleState {
     }
     return { ...parsed, initialized: true };
   } catch {
+    // Fallback baca aman: JSON korup atau localStorage tidak tersedia.
     return {
       ...DEFAULT_SCHEDULE_STATE,
       days: [...DEFAULT_SCHEDULE_STATE.days],
@@ -448,16 +449,38 @@ export function revertSingleSessionSleepAdaptationState(
 
 export const PLAN_MODE_KEY = 'laju_plan_mode_v1';
 export function loadPlanMode(): PlanMode {
-  try { return normalizePlanMode(localStorage.getItem(PLAN_MODE_KEY)); } catch { return 'auto'; }
+  try {
+    return normalizePlanMode(localStorage.getItem(PLAN_MODE_KEY));
+  } catch {
+    // Fallback baca aman bila localStorage tidak tersedia.
+    return 'auto';
+  }
 }
 export function savePlanMode(m: PlanMode): void {
-  try { localStorage.setItem(PLAN_MODE_KEY, m); } catch { /* penyimpanan tidak tersedia: abaikan */ }
+  try {
+    localStorage.setItem(PLAN_MODE_KEY, m);
+  } catch (err) {
+    const msg = err instanceof Error && err.message ? err.message : 'penyimpanan tidak tersedia';
+    lastScheduleSaveError = `Gagal menyimpan mode rencana: ${msg}`;
+    console.warn('[scheduleStore]', lastScheduleSaveError);
+  }
 }
 
 export const MAF_ADJ_KEY = 'laju_maf_adj_v1';
 export function loadMafAdj(): MafAdjustment {
-  try { return normalizeMafAdj(Number(localStorage.getItem(MAF_ADJ_KEY))); } catch { return 0; }
+  try {
+    return normalizeMafAdj(Number(localStorage.getItem(MAF_ADJ_KEY)));
+  } catch {
+    // Fallback baca aman bila localStorage tidak tersedia.
+    return 0;
+  }
 }
 export function saveMafAdj(a: MafAdjustment): void {
-  try { localStorage.setItem(MAF_ADJ_KEY, String(a)); } catch { /* penyimpanan tidak tersedia: abaikan */ }
+  try {
+    localStorage.setItem(MAF_ADJ_KEY, String(a));
+  } catch (err) {
+    const msg = err instanceof Error && err.message ? err.message : 'penyimpanan tidak tersedia';
+    lastScheduleSaveError = `Gagal menyimpan penyesuaian MAF: ${msg}`;
+    console.warn('[scheduleStore]', lastScheduleSaveError);
+  }
 }

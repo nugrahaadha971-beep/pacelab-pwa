@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { Flame, X } from 'lucide-react';
 import type { UserProfile, Workout } from '../analytics/types';
 import { calcWorkloadMetricsV2 } from '../analytics/engineV2Workload';
@@ -73,9 +74,9 @@ export default function RaceDayIgnitionModal({
 
   const phase1 = state.plan.phases[0];
 
-  return (
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       {/* Ambient Warm Fire Glow di Belakang Kartu */}
@@ -90,7 +91,7 @@ export default function RaceDayIgnitionModal({
         aria-modal="true"
         aria-labelledby="ignition-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="ignition-modal-card relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-[28px] border-2 border-orange-400/65 bg-[#121215]/95 shadow-[0_0_60px_rgba(249,115,22,0.48)]"
+        className="ignition-modal-card relative max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-[28px] border-2 border-orange-400/65 bg-[#121215]/95 shadow-[0_0_60px_rgba(249,115,22,0.48)]"
       >
         {/* Header Kobaran Api SVG 3 Lapis + Partikel Bara */}
         <div className="relative flex h-28 w-full items-end justify-center overflow-hidden bg-gradient-to-b from-red-950/85 via-orange-950/45 to-[#121215]">
@@ -216,4 +217,6 @@ export default function RaceDayIgnitionModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

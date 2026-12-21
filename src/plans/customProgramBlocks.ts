@@ -23,9 +23,9 @@ export function extractZoneFromTitle(title: string): HrZoneNumber | null {
 /**
  * Tentukan zona HR Karvonen utama untuk satu hari program:
  * 1) Kata kunci zona eksplisit di `title` (mis. Z2 / Zone 2 / Z3 / Z4 / Z5 / Z1)
- * 2) `sessionType` 'easy_z2' atau 'long_run' -> default Zona 2
- * 3) `sessionType` 'recovery' (tanpa label Z2 di judul) -> Zona 1
- * 4) Nilai `hrZone` tersimpan bila ada, atau fallback berdasarkan `sessionType`
+ * 2) Nilai `hrZone` tersimpan yang valid (1–5)
+ * 3) Default `sessionType`: 'easy_z2' atau 'long_run' -> Zona 2, 'recovery' -> Zona 1
+ * 4) Fallback berdasarkan `sessionType` lainnya
  */
 export function resolveCustomDayHrZone(
   day: Pick<CustomDaySession, 'sessionType' | 'title' | 'hrZone'>,
@@ -33,14 +33,14 @@ export function resolveCustomDayHrZone(
   const fromTitle = extractZoneFromTitle(day.title);
   if (fromTitle != null) return fromTitle;
 
+  if (day.hrZone != null && day.hrZone >= 1 && day.hrZone <= 5) {
+    return day.hrZone;
+  }
   if (day.sessionType === 'easy_z2' || day.sessionType === 'long_run') {
     return 2;
   }
   if (day.sessionType === 'recovery') {
     return 1;
-  }
-  if (day.hrZone != null && day.hrZone >= 1 && day.hrZone <= 5) {
-    return day.hrZone;
   }
   if (day.sessionType === 'run_walk') return 2;
   if (day.sessionType === 'tempo') return 3;

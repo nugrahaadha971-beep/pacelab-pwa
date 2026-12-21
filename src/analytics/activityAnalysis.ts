@@ -5,6 +5,7 @@ import { classifyHrZoneIndex } from './engineV2Types.ts';
 import {
   MAX_VALID_CADENCE_SPM,
   MAX_VALID_HR_BPM,
+  MIN_RUN_PHASE_SEC,
   MIN_VALID_HR_BPM,
   RUN_MIN_CADENCE_SPM,
   RUN_MIN_SPEED_MS,
@@ -230,6 +231,27 @@ export function analyzeActivity(
 
   if (inWalkStreak && hasRun && walkStreakSec >= 10) {
     walkCount++;
+  }
+
+  if (runSec > 0 && runSec < MIN_RUN_PHASE_SEC) {
+    walkSec += runSec;
+    walkDistM += runDistM;
+    walkCadWeightSum += runCadWeightSum;
+    walkCadWeightSec += runCadWeightSec;
+    walkStepWeightSum += runStepWeightSum;
+    walkStepWeightSec += runStepWeightSec;
+    walkHrWeightSum += runHrWeightSum;
+    walkHrWeightSec += runHrWeightSec;
+
+    runSec = 0;
+    runDistM = 0;
+    runCadWeightSum = 0;
+    runCadWeightSec = 0;
+    runStepWeightSum = 0;
+    runStepWeightSec = 0;
+    runHrWeightSum = 0;
+    runHrWeightSec = 0;
+    walkCount = 0;
   }
 
   // Split ratio berbasis jarak: pace paruh kedua dibagi pace paruh pertama
