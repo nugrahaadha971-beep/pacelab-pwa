@@ -141,3 +141,21 @@ test('getActiveShoeSummary memilih sepatu utama aktif dan menghitung sisa umur k
   assert.equal(summary.totalKm, 142);
   assert.equal(summary.maxKm, 700);
 });
+
+test('buildWorkoutSplitAnalysis memformat km parsial, memboboti avgPaceSec, dan memfilter HR luar rentang', () => {
+  const partialWorkout = mkWorkout({
+    distanceKm: 2.3,
+    durationSec: 1300,
+    avgPaceSecPerKm: 565,
+    laps: [
+      { km: 1, paceSec: 500, avgHr: 145, distM: 1000 },
+      { km: 2, paceSec: 520, avgHr: 245, distM: 1000 },
+      { km: 3, paceSec: 700, avgHr: 158, distM: 300, isPartial: true },
+    ],
+  });
+  const res = buildWorkoutSplitAnalysis(partialWorkout);
+  assert.equal(res.blocks[2].kmLabel, 'KM 3 (0,30 km)');
+  assert.equal(res.blocks[1].hr, null);
+  // 2 lap substansial (>= 500 m): rata-rata berbobot = (500 + 520) / 2 = 510 (mengabaikan ekor 300 m)
+  assert.equal(res.avgPaceSec, 510);
+});

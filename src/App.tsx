@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { BarChart3, CalendarDays, Flame, Home, Plus, User } from 'lucide-react';
+import { BarChart3, CalendarDays, Flame, Home, Plus, Target, User } from 'lucide-react';
 import { db, migrateLegacyDatabase } from './db/database';
 import { evaluateAchievements, markAchievementsNotified } from './db/achievementStore';
 import type { AchievementStatus } from './analytics/achievements';
@@ -15,6 +15,7 @@ import { syncMissedScheduleInStore } from './plans/scheduleStore';
 import AchievementToastModal from './components/AchievementToastModal';
 import Beranda from './components/Beranda';
 import Program from './components/Program';
+import TargetLomba from './components/TargetLomba';
 import Statistik, { type StatistikSubTab } from './components/Statistik';
 import Profil from './components/Profil';
 import CatatSheet from './components/CatatSheet';
@@ -25,12 +26,13 @@ import RaceDayInfernoLayer from './components/RaceDayInfernoLayer';
 import { fmtHms, todayStr } from './components/format';
 import { clearSwUpdate, subscribeSwUpdate } from './swUpdate';
 
-export type AppTab = 'beranda' | 'program' | 'statistik' | 'profil';
+export type AppTab = 'beranda' | 'program' | 'target' | 'statistik' | 'profil';
 
 const MAIN_TABS = [
-  { id: 'beranda', label: 'Hari Ini', Icon: Home },
-  { id: 'program', label: 'Jadwal', Icon: CalendarDays },
-  { id: 'statistik', label: 'Statistik', Icon: BarChart3 },
+  { id: 'beranda', label: 'Hari Ini', mobileLabel: 'Hari Ini', Icon: Home },
+  { id: 'program', label: 'Jadwal', mobileLabel: 'Jadwal', Icon: CalendarDays },
+  { id: 'target', label: 'Target Lomba', mobileLabel: 'Target', Icon: Target },
+  { id: 'statistik', label: 'Statistik', mobileLabel: 'Statistik', Icon: BarChart3 },
 ] as const;
 
 export default function App() {
@@ -232,7 +234,7 @@ export default function App() {
     >
       {isInfernoActive && <RaceDayInfernoLayer enabled={fireEnabled} />}
 
-      {/* Desktop Left Sidebar (>= 768px): 3 Tab Utama + CTA Catat Lari */}
+      {/* Desktop Left Sidebar (>= 768px): 4 Tab Utama + CTA Catat Lari */}
       <aside
         aria-label="Navigasi desktop"
         className={`hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-60 md:flex-col md:border-r lg:w-64 ${
@@ -286,13 +288,17 @@ export default function App() {
         </nav>
 
         <div className="border-t border-white/10 p-4">
-          <div className="rounded-2xl border border-white/10 bg-[#09090B] px-3.5 py-3 text-xs">
+          <button
+            type="button"
+            onClick={() => setTab('target')}
+            className="w-full rounded-2xl border border-white/10 bg-[#09090B] px-3.5 py-3 text-left text-xs transition hover:border-[#C6FF00]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
+          >
             <div className="text-[11px] font-medium text-zinc-400">Target Lomba</div>
             <div className="mt-1 flex items-baseline justify-between gap-2 tabular-nums">
               <span className="font-mono text-sm font-bold text-[#C6FF00]">{profile.targetDistance}</span>
               <span className="font-mono text-zinc-200">{fmtHms(profile.targetTimeSec)}</span>
             </div>
-          </div>
+          </button>
         </div>
       </aside>
 
@@ -423,6 +429,16 @@ export default function App() {
               />
             </div>
           )}
+          {tab === 'target' && (
+            <div className="mx-auto max-w-4xl">
+              <TargetLomba
+                profile={profile}
+                workouts={workouts}
+                onSaved={reload}
+                onNavigate={setTab}
+              />
+            </div>
+          )}
           {tab === 'statistik' && (
             <Statistik
               profile={profile}
@@ -431,6 +447,7 @@ export default function App() {
               reload={reload}
               subTab={statistikTab}
               onSubTabChange={setStatistikTab}
+              onNavigateToTarget={() => setTab('target')}
             />
           )}
           {tab === 'profil' && (
@@ -470,7 +487,7 @@ export default function App() {
         />
       )}
 
-      {/* Mobile Fixed Bottom Navigation Bar (< 768px): 3 Tab Utama */}
+      {/* Mobile Fixed Bottom Navigation Bar (< 768px): 4 Tab Utama */}
       <div
         className={`pointer-events-none fixed inset-x-0 bottom-0 z-40 border-t md:hidden ${
           isInfernoActive
@@ -481,9 +498,9 @@ export default function App() {
       >
         <nav
           aria-label="Navigasi utama"
-          className="pointer-events-auto mx-auto grid max-w-lg grid-cols-3 items-center px-2 py-1.5"
+          className="pointer-events-auto mx-auto grid max-w-lg grid-cols-4 items-center px-1.5 py-1.5"
         >
-          {MAIN_TABS.map(({ id, label, Icon }) => {
+          {MAIN_TABS.map(({ id, label, mobileLabel, Icon }) => {
             const active = tab === id;
             return (
               <button
@@ -500,7 +517,7 @@ export default function App() {
                   <span aria-hidden className="absolute top-0.5 h-0.5 w-6 rounded-full bg-[#C6FF00]" />
                 )}
                 <Icon size={20} strokeWidth={active ? 2.4 : 1.9} aria-hidden />
-                <span className="whitespace-nowrap">{label}</span>
+                <span className="whitespace-nowrap">{mobileLabel}</span>
               </button>
             );
           })}

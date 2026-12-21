@@ -1,6 +1,7 @@
 import type { RaceDistance, UserProfile, Workout } from './types.ts';
 import { calcWorkloadMetricsV2 } from './engineV2Workload.ts';
 import {
+  calcWeeklyVolumeKm28,
   DAY_MS,
   efTrend,
   safeDivide,
@@ -10,9 +11,9 @@ import {
 import {
   currentVdot,
   distanceToKm,
-  predictForDistance,
   riegelProject,
 } from './predictor.ts';
+import { predictRaceDistance } from './racePrediction.ts';
 import { hrRange, resolveMaxHr } from '../plans/hrZones.ts';
 import { mafHr, mafTests, type MafAdjustment } from '../plans/maf.ts';
 import { fmtPace } from '../plans/pace.ts';
@@ -137,7 +138,11 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
   const ef = efTrend(input.workouts, now);
   const targetKm = distanceToKm(distance, input.profile.customDistanceKm);
   const profileKm = distanceToKm(input.profile.targetDistance, input.profile.customDistanceKm);
-  const pred = predictForDistance(input.workouts, now, distance, input.profile.customDistanceKm);
+  const pred = predictRaceDistance(input.workouts, distance, {
+    customDistanceKm: input.profile.customDistanceKm,
+    weatherCondition: 'cool',
+    now,
+  });
   const vd = currentVdot(input.workouts, now);
 
   const last28 = input.workouts.filter(
@@ -149,7 +154,7 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
       Number.isFinite(w.distanceKm) &&
       w.distanceKm > 0,
   );
-  const weeklyKm28 = safeDivide(last28.reduce((s, w) => s + w.distanceKm, 0), 4, 0);
+  const weeklyKm28 = calcWeeklyVolumeKm28(input.workouts, now);
   const longestRunKm28 = last28.reduce((m, w) => Math.max(m, w.distanceKm), 0);
 
   const driftVals = last28
@@ -182,7 +187,10 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
       : targetKm * 360;
 
   const safeTargetTime = Number.isFinite(profileTargetTime) && profileTargetTime > 0 ? profileTargetTime : targetKm * 360;
-  const rawEstimated = pred && Number.isFinite(pred.finalSec) && pred.finalSec > 0 ? pred.finalSec : safeTargetTime;
+  const rawEstimated =
+    pred.estimatedSec != null && Number.isFinite(pred.estimatedSec) && pred.estimatedSec > 0
+      ? pred.estimatedSec
+      : safeTargetTime;
   const estimatedFinishSec = Math.max(1, Math.round(rawEstimated));
   const targetPaceSecPerKm = safeDivide(estimatedFinishSec, targetKm, 360);
 
@@ -216,7 +224,8 @@ export function buildRaceDaySnapshot(input: RaceDayAnalyzerInput): RaceDaySnapsh
     primaryShoe,
     primaryShoeSummary,
     sessionsCount: input.workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now).length,
-    hasPredictionBasis: Boolean(pred),
+    hasPredictionBasis:
+      pred.estimatedSec != null && Number.isFinite(pred.estimatedSec) && pred.estimatedSec > 0,
   };
 }
 

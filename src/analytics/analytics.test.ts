@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tanakaMaxHr, banisterTrimp, sessionTrimp, acwr, acwrHistoryDays, ACWR_MIN_HISTORY_DAYS, efficiencyFactor, efTrend, steadyDrift, DAY_MS } from './workload.ts';
-import { riegelProject, predictAll, penaltyPct } from './predictor.ts';
+import { tanakaMaxHr, banisterTrimp, sessionTrimp, acwrHistoryDays, ACWR_MIN_HISTORY_DAYS, efficiencyFactor, efTrend, steadyDrift, DAY_MS } from './workload.ts';
+import { riegelProject, penaltyPct } from './predictor.ts';
 import { parseDuration } from '../parsers/manual.ts';
 import type { Workout } from './types';
 
@@ -22,22 +22,6 @@ test('Session-RPE tanpa HR: 50 menit × RPE 6 × 0,25 = 75', () => {
   assert.equal(sessionTrimp({ durationSec: 3000, avgHr: null, rpe: 6 }, HR), 75);
 });
 
-test('ACWR beban konstan = 1,0 (kronis = total 28 hari ÷ 4)', () => {
-  const now = 1000 * DAY_MS;
-  const ws = Array.from({ length: 28 }, (_, i) => mk({ date: now - i * DAY_MS, rpe: null, avgHr: null, durationSec: 6000 }));
-  // 6000 dtk = 100 menit; pakai RPE 1 agar TRIMP ternormalisasi = 100 × 1 × 0,25 = 25/hari
-  const ws2 = ws.map((w) => ({ ...w, rpe: 1 }));
-  const r = acwr(ws2, HR, now);
-  assert.equal(r.acute, 175);
-  assert.equal(r.chronicWeekly, 175);
-  assert.equal(r.ratio, 1);
-  assert.equal(r.status, 'sweet_spot');
-});
-
-test('ACWR tanpa data kronis → unknown', () => {
-  assert.equal(acwr([], HR, 1000 * DAY_MS).status, 'unknown');
-});
-
 test('EF = (m/menit) ÷ HR', () => {
   assert.equal(efficiencyFactor({ distanceKm: 10, durationSec: 3000, avgHr: 150 })?.toFixed(4), '1.3333');
 });
@@ -54,16 +38,6 @@ test('Riegel (eksponen 1,09): 5K 21:40 → 10K ≈ 46:07', () => {
   assert.ok(Math.abs(riegelProject(1300, 5, 10) - 2767) < 2);
 });
 
-test('Prediksi: penalti hanya untuk 21,1K & 42,2K', () => {
-  const now = 100 * DAY_MS;
-  const ws = [mk({ date: now - 2 * DAY_MS, distanceKm: 10, durationSec: 2700, workoutType: 'easy' })];
-  const p = predictAll(ws, now);
-  assert.equal(p['5K']!.penaltyPct, 0);
-  assert.equal(p['5K']!.finalSec, p['5K']!.baseSec);
-  assert.ok(p['42.2K']!.penaltyPct > 0.15);
-  assert.ok(p['42.2K']!.finalSec > p['42.2K']!.baseSec);
-});
-
 test('Parser durasi HH:MM:SS dan MM:SS', () => {
   assert.equal(parseDuration('1:05:30'), 3930);
   assert.equal(parseDuration('45:15'), 2715);
@@ -71,20 +45,10 @@ test('Parser durasi HH:MM:SS dan MM:SS', () => {
   assert.equal(parseDuration(''), null);
 });
 
-test('ACWR: pengguna baru (< 14 hari riwayat) tidak dinilai Kelelahan tinggi', () => {
+test('acwrHistoryDays menghitung hari inklusif dan ACWR_MIN_HISTORY_DAYS = 14', () => {
   const now = Date.UTC(2026, 10, 26);
-  const p = { restingHr: 55, maxHr: 185 };
-  const baru = acwr([mk({ date: now - 1 * DAY_MS }), mk({ date: now - 3 * DAY_MS }), mk({ date: now - 5 * DAY_MS })], p, now);
-  assert.equal(baru.ratio, null);
-  assert.equal(baru.status, 'unknown');
   assert.equal(acwrHistoryDays([mk({ date: now - 5 * DAY_MS })], now), 6);
   assert.equal(ACWR_MIN_HISTORY_DAYS, 14);
-  const stabil = acwr(
-    Array.from({ length: 14 }, (_, i) => mk({ date: now - (i * 2 + 0.5) * DAY_MS, durationSec: 1800, avgHr: 140, rpe: 5 })),
-    p,
-    now,
-  );
-  assert.equal(stabil.status, 'sweet_spot');
 });
 
 test('Banister TRIMP wanita memakai koefisien 0,86 / 1,67 dan default tetap pria', () => {
@@ -109,12 +73,11 @@ test('steadyDrift hanya menghitung cardiac drift untuk sesi easy & long_run', ()
   assert.equal(steadyDrift({ workoutType: 'tempo', laps }), null);
 });
 
-test('jarak kustom (7.7K): distanceToKm, normalizeRaceDistance, defaultWeeklyKmFor, dan predictForDistance', async () => {
+test('jarak kustom (7.7K): distanceToKm, normalizeRaceDistance, dan defaultWeeklyKmFor', async () => {
   const {
     distanceToKm,
     normalizeRaceDistance,
     defaultWeeklyKmFor,
-    predictForDistance,
   } = await import('./predictor.ts');
 
   assert.equal(distanceToKm('5K'), 5);
@@ -132,15 +95,6 @@ test('jarak kustom (7.7K): distanceToKm, normalizeRaceDistance, defaultWeeklyKmF
 
   assert.equal(defaultWeeklyKmFor('7.7K'), 23);
   assert.equal(defaultWeeklyKmFor('21.1K'), 45);
-
-  const now = 100 * DAY_MS;
-  const ws = [mk({ date: now - 2 * DAY_MS, distanceKm: 5, durationSec: 1500, workoutType: 'easy' })];
-  const pred = predictForDistance(ws, now, '7.7K', 7.7);
-  assert.ok(pred);
-  assert.equal(pred.distance, '7.7K');
-  assert.equal(pred.penaltyPct, 0);
-  const expectedSec = riegelProject(1500, 5, 7.7);
-  assert.ok(Math.abs(pred.finalSec - expectedSec) < 0.01);
 });
 
 test('penaltyPct menskalakan basis mingguan untuk riwayat pendek (14 hari = 7,56% untuk 3×10 km/minggu pada 21,1K)', () => {

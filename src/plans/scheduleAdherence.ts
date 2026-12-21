@@ -2,7 +2,7 @@
 import type { UserProfile, Workout } from '../analytics/types.ts';
 import { currentVdot, defaultWeeklyKmFor, velocityFor, ZONE_FRACTION } from '../analytics/predictor.ts';
 import { calcWorkloadMetricsV2 } from '../analytics/engineV2Workload.ts';
-import { DAY_MS, safeDivide } from '../analytics/workload.ts';
+import { calcWeeklyVolumeKm28, safeDivide } from '../analytics/workload.ts';
 import { hrRange, resolveMaxHr } from './hrZones.ts';
 import { fmtKm, fmtPace } from './pace.ts';
 import {
@@ -132,16 +132,83 @@ export function isHeavySession(s: Pick<PlanSession, 'kind' | 'zone' | 'name'>): 
   return isQualitySession(s) || s.kind === 'long' || s.kind === 'race';
 }
 
+function workoutMatchesSessionCategory(
+  w: Pick<Workout, 'workoutType'>,
+  session: Pick<PlanSession, 'kind' | 'zone' | 'name'>,
+): boolean {
+  if (w.workoutType === 'walk') return false;
+  if (session.kind === 'race') return w.workoutType === 'race';
+  if (isQualitySession(session)) {
+    return w.workoutType === 'tempo' || w.workoutType === 'interval' || w.workoutType === 'race';
+  }
+  if (session.kind === 'long') {
+    return w.workoutType === 'long_run' || w.workoutType === 'easy';
+  }
+  if (session.kind === 'recovery') {
+    return w.workoutType === 'easy' || w.workoutType === 'long_run';
+  }
+  return true;
+}
+
+/**
+ * Status selesai terpadu untuk sesi terjadwal (dipakai Beranda, nextSession, & sinkronisasi jadwal).
+ * Prioritas: status completed / completedWorkoutId / done[id] / linkedScheduleId.
+ * Fallback ke lari tanpa tautan di hari yang sama hanya bila:
+ * - bukan jalan kaki & sesi bukan rest, dan
+ * - hanya ada 1 sesi lari terjadwal pada tanggal tsb ATAU kategori workout cocok dengan sesi.
+ */
+export function isTodaySessionDone(
+  session: Pick<PlanSession, 'id' | 'date' | 'kind' | 'zone' | 'name' | 'status' | 'completedWorkoutId'>,
+  state: Pick<ScheduleState, 'done' | 'sessionMeta'>,
+  workouts: readonly Workout[],
+  sessionsOnSameDay: readonly Pick<PlanSession, 'id' | 'date' | 'kind'>[] = [session],
+): boolean {
+  if (session.kind === 'rest') return false;
+  const meta = state.sessionMeta?.[session.id];
+  if (
+    session.status === 'completed' ||
+    Boolean(session.completedWorkoutId) ||
+    meta?.status === 'completed' ||
+    Boolean(meta?.completedWorkoutId) ||
+    Boolean(state.done?.[session.id])
+  ) {
+    return true;
+  }
+  if (workouts.some((w) => w.linkedScheduleId === session.id)) {
+    return true;
+  }
+  const runSessionsOnDay = sessionsOnSameDay.filter(
+    (s) => s.date === session.date && s.kind !== 'rest',
+  );
+  const singleRunSession = runSessionsOnDay.length <= 1;
+  return workouts.some(
+    (w) =>
+      w.workoutType !== 'walk' &&
+      !w.linkedScheduleId &&
+      isoFromLocal(w.date) === session.date &&
+      (singleRunSession || workoutMatchesSessionCategory(w, session)),
+  );
+}
+
 function findMatchingWorkout(
-  session: Pick<PlanSession, 'id' | 'date'>,
+  session: Pick<PlanSession, 'id' | 'date' | 'kind' | 'zone' | 'name'>,
   workouts: readonly Workout[],
   todayIso: IsoDate,
+  sessionsOnSameDay: readonly Pick<PlanSession, 'id' | 'date' | 'kind'>[] = [session],
 ): Workout | undefined {
   const direct = workouts.find((w) => w.linkedScheduleId === session.id);
   if (direct) return direct;
   if (dayNum(session.date) <= dayNum(todayIso)) {
+    const runSessionsOnDay = sessionsOnSameDay.filter(
+      (s) => s.date === session.date && s.kind !== 'rest',
+    );
+    const singleRunSession = runSessionsOnDay.length <= 1;
     return workouts.find(
-      (w) => w.workoutType !== 'walk' && isoFromLocal(w.date) === session.date,
+      (w) =>
+        w.workoutType !== 'walk' &&
+        !w.linkedScheduleId &&
+        isoFromLocal(w.date) === session.date &&
+        (singleRunSession || workoutMatchesSessionCategory(w, session)),
     );
   }
   return undefined;
@@ -169,10 +236,7 @@ export function resolveScheduleItems(
       .map((item) => ({ ...item, date: state.overrides[item.id] ?? item.date }))
       .sort((a, b) => dayNum(a.date) - dayNum(b.date));
   } else {
-    const last28 = workouts.filter(
-      (w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= 28 * DAY_MS,
-    );
-    const startWeeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
+    const startWeeklyKm = calcWeeklyVolumeKm28(workouts, now);
     const vd = currentVdot(workouts as Workout[], now);
     const easyVel = vd != null ? velocityFor(vd, ZONE_FRACTION.easy) : 0;
     const easyPace = easyVel > 0 ? safeDivide(60000, easyVel, 360) : 360;
@@ -195,10 +259,28 @@ export function resolveScheduleItems(
     rawSessions = flattenPlan(applied);
   }
 
+  const sessionsByDate = new Map<IsoDate, PlanSession[]>();
+  for (const item of rawSessions) {
+    const list = sessionsByDate.get(item.date);
+    if (list) list.push(item);
+    else sessionsByDate.set(item.date, [item]);
+  }
+
   return rawSessions.map((item) => {
     const meta = state.sessionMeta?.[item.id];
     const merged: PlanSession = meta ? { ...item, ...meta } : { ...item };
-    const matched = findMatchingWorkout(merged, workouts, todayIso);
+    if (merged.kind === 'rest') {
+      return {
+        ...merged,
+        status: 'upcoming',
+      };
+    }
+    const matched = findMatchingWorkout(
+      merged,
+      workouts,
+      todayIso,
+      sessionsByDate.get(merged.date) ?? [merged],
+    );
     const hasDoneFlag = Boolean(state.done[merged.id]);
 
     if (matched || hasDoneFlag) {
@@ -233,6 +315,9 @@ export function syncMissedSchedules(
 ): PlanSession[] {
   const todayDn = dayNum(todayIso);
   return items.map((item) => {
+    if (item.kind === 'rest') {
+      return { ...item, status: 'upcoming' };
+    }
     const itemDn = dayNum(item.date);
     const directWorkout = workouts.find((w) => w.linkedScheduleId === item.id);
     const dayWorkout =
@@ -352,7 +437,9 @@ export function calcScheduleAdherence(
   },
 ): ScheduleAdherenceSummary {
   const todayDn = dayNum(opts.todayIso);
-  const sorted = [...items].sort((a, b) => dayNum(a.date) - dayNum(b.date));
+  const sorted = [...items]
+    .filter((s) => s.kind !== 'rest')
+    .sort((a, b) => dayNum(a.date) - dayNum(b.date));
 
   let completedCount = 0;
   let missedCount = 0;
@@ -900,6 +987,16 @@ export function getSessionTipsAndRules(
     ];
     breathingAndCadence =
       'Mulai dengan pola napas 3:3 di kilometer awal lalu turun ke 2:2 saat memasuki fase dorongan akhir. Jaga kadens stabil di 172–180 spm.';
+  } else if (session.kind === 'rest') {
+    pacingStrategy =
+      'Tanpa beban lari (TRIMP = 0). Prioritaskan tidur ≥7 jam, hidrasi cukup (air/elektrolit), dan hanya sisipkan jalan santai 10–15 menit di Zona 1 bila tubuh terasa nyaman.';
+    standingWarmup = [
+      'Wall Tibialis Raises perlahan 2 × 12 repetisi (berdiri bersandar di dinding, ramah shin-splints)',
+      'Peregangan betis (Standing Calf Stretch) 2 × 25 detik per kaki tanpa memantul',
+      'Standing Hip Circles & Leg Swings ringan 8× per kaki untuk melonggarkan pinggul & pergelangan',
+    ];
+    breathingAndCadence =
+      'Jika melakukan jalan santai opsional, jaga napas hidung rileks dan langkah pendek ringan tanpa menaikkan detak jantung ke Zona 2.';
   } else {
     const recentWalkOnly = workouts.filter((w) => w.workoutType === 'walk').length === workouts.length;
     pacingStrategy = recentWalkOnly

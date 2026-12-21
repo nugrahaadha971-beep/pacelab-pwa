@@ -15,6 +15,7 @@ interface StatistikProps {
   reload: () => void;
   subTab: StatistikSubTab;
   onSubTabChange: (tab: StatistikSubTab) => void;
+  onNavigateToTarget?: () => void;
 }
 
 export default function Statistik({
@@ -23,6 +24,7 @@ export default function Statistik({
   reload,
   subTab,
   onSubTabChange,
+  onNavigateToTarget,
 }: StatistikProps) {
   const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [glossaryTermId, setGlossaryTermId] = useState<string | null>(null);
@@ -34,8 +36,8 @@ export default function Statistik({
 
   return (
     <div className="space-y-3.5 pb-28">
-      {/* Header 1 Baris Segaris: Judul di kiri, Analitik | Riwayat + Tombol ? Kamus di kanan */}
-      <header className="flex items-center justify-between gap-2">
+      {/* Header: Judul di kiri, Analitik | Riwayat + Tombol ? Kamus di kanan */}
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
           Statistik
         </h1>
@@ -51,7 +53,7 @@ export default function Statistik({
               role="tab"
               aria-selected={subTab === 'analitik'}
               onClick={() => onSubTabChange('analitik')}
-              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:px-3.5 ${
                 subTab === 'analitik'
                   ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
                   : 'font-bold text-zinc-400 hover:text-zinc-100'
@@ -66,7 +68,7 @@ export default function Statistik({
               role="tab"
               aria-selected={subTab === 'riwayat'}
               onClick={() => onSubTabChange('riwayat')}
-              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:px-3.5 ${
                 subTab === 'riwayat'
                   ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
                   : 'font-bold text-zinc-400 hover:text-zinc-100'
@@ -95,6 +97,7 @@ export default function Statistik({
           workouts={workouts}
           embedded
           onOpenGlossary={openGlossary}
+          onNavigateToTarget={onNavigateToTarget}
         />
       ) : (
         <div className="mx-auto max-w-4xl">

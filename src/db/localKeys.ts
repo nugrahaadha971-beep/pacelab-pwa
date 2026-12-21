@@ -1,6 +1,8 @@
 import { SCHEDULE_KEY, PLAN_MODE_KEY, MAF_ADJ_KEY } from '../plans/scheduleStore.ts';
 import { SHOES_KEY, SHOE_KEY } from '../plans/shoeStore.ts';
 import { K5_KEY } from '../plans/k5Store.ts';
+import { RACE_DAY_CHECKLIST_PREFIX, RACE_DAY_WELCOMED_PREFIX } from '../plans/raceDay.ts';
+import { DAILY_SLEEP_STORAGE_KEY } from '../analytics/engineV2Types.ts';
 import { BACKUP_KEY } from './backupReminder.ts';
 
 /** Semua kunci localStorage milik LAJU. Dihapus oleh "Hapus semua data lokal". */
@@ -12,6 +14,7 @@ export const ALL_LOCAL_KEYS: readonly string[] = [
   MAF_ADJ_KEY,
   K5_KEY,
   BACKUP_KEY,
+  DAILY_SLEEP_STORAGE_KEY,
   'laju_custom_programs_v1',
   'laju_active_custom_program_v1',
   'laju_achievements_v1',
@@ -52,7 +55,9 @@ export function migrateLegacyLocalStorage(
 }
 
 /** Menghapus seluruh kunci LAJU (termasuk kunci lama PACELAB) dari Storage, mengembalikan jumlah yang gagal dihapus. */
-export function wipeLocalKeys(storage: Pick<Storage, 'removeItem'>): number {
+export function wipeLocalKeys(
+  storage: Pick<Storage, 'removeItem'> & Partial<Pick<Storage, 'length' | 'key'>>,
+): number {
   let failed = 0;
   const keysToRemove = new Set<string>([
     ...ALL_LOCAL_KEYS,
@@ -61,6 +66,25 @@ export function wipeLocalKeys(storage: Pick<Storage, 'removeItem'>): number {
     'laju_db_migrated_v1',
     'laju_schema_version',
   ]);
+  if (typeof storage.length === 'number' && typeof storage.key === 'function') {
+    const dynamicKeys: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      try {
+        const keyName = storage.key(i);
+        if (typeof keyName === 'string') dynamicKeys.push(keyName);
+      } catch {
+        /* abaikan bila akses key gagal */
+      }
+    }
+    for (const keyName of dynamicKeys) {
+      if (
+        keyName.startsWith(RACE_DAY_CHECKLIST_PREFIX) ||
+        keyName.startsWith(RACE_DAY_WELCOMED_PREFIX)
+      ) {
+        keysToRemove.add(keyName);
+      }
+    }
+  }
   for (const k of keysToRemove) {
     try {
       storage.removeItem(k);

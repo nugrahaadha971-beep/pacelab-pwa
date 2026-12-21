@@ -6,10 +6,7 @@ import {
   type SpeedProofResult,
   type WorkloadMetricsV2,
 } from '../analytics/engineV2.ts';
-import {
-  calculate5KPrediction,
-  scaleDistanceFrom5KPrediction,
-} from '../analytics/racePrediction.ts';
+import { predictRaceDistance } from '../analytics/racePrediction.ts';
 import { safeDivide } from '../analytics/workload.ts';
 import { fmtPace } from './pace.ts';
 
@@ -123,13 +120,6 @@ export interface KmSplitTarget {
   isFinish: boolean;
 }
 
-export interface GarminWatchChecklistItem {
-  id: string;
-  title: string;
-  valueLabel: string;
-  detail: string;
-}
-
 export interface RacePacingStrategy {
   distanceKm: number;
   targetSeconds: number;
@@ -151,7 +141,6 @@ export interface RacePacingStrategy {
     TacticalPacingPhase,
   ];
   splits: KmSplitTarget[];
-  garminSetupChecklist: GarminWatchChecklistItem[];
 }
 
 export const fmtKmMark = (n: number): string => {
@@ -208,15 +197,15 @@ export function evaluateTargetReadiness(
         }
       : baseWorkload;
 
-  const pred5k = calculate5KPrediction(input.workouts, {
-    targetSeconds: Math.abs(distanceKm - 5) < 0.05 ? targetSeconds : undefined,
-    weatherCondition,
-    now,
-  });
-
   const distLabel =
     distanceKm === 5 ? '5K' : distanceKm === 10 ? '10K' : `${Number(distanceKm.toFixed(1))}K`;
-  const scaled = scaleDistanceFrom5KPrediction(pred5k, distanceKm, distLabel, targetSeconds);
+  const scaled = predictRaceDistance(input.workouts, distanceKm, {
+    targetSeconds,
+    weatherCondition,
+    now,
+    distanceLabel: distLabel,
+  });
+  const pred5k = scaled.base5K;
 
   const acwrRatio =
     input.acwr !== undefined
@@ -257,6 +246,8 @@ export function evaluateTargetReadiness(
     if (!speedProof.passed) {
       reasons.push(speedProof.evidenceSummary);
     }
+  } else if (pred5k.hasData && scaled.detailMessage) {
+    reasons.push(scaled.detailMessage);
   } else {
     reasons.push(
       `Belum ada segmen lari aktif ≥ 1,5 km dalam ${pred5k.windowDays} hari terakhir untuk kalibrasi.`,
@@ -657,36 +648,6 @@ export function buildRacePacingStrategy(
       ? 'Cuaca panas & lembap (≥28°C): batas atas toleransi HR digeser +5 bpm untuk mengkompensasi cardiac drift tropis. Prioritaskan siram tengkuk di water station dan jaga napas bila HR mendekati batas atas.'
       : null;
 
-  const minWatchPace = fmtPace(Math.max(120, p4Pace - 5));
-  const maxWatchPace = fmtPace(p1Pace + 5);
-
-  const garminSetupChecklist: GarminWatchChecklistItem[] = [
-    {
-      id: 'garmin_autolap',
-      title: 'Auto Lap 1.00 km',
-      valueLabel: '1.00 km',
-      detail: 'Aktifkan agar split per kilometer muncul otomatis dan bisa dicocokkan dengan tabel kumulatif.',
-    },
-    {
-      id: 'garmin_pace_alert',
-      title: 'Pace Alert Terkontrol',
-      valueLabel: `${minWatchPace}–${maxWatchPace} /km`,
-      detail: 'Setel batas atas-bawah pace di jam agar KM 1 tidak terlalu ngebut saat adrenalin tinggi.',
-    },
-    {
-      id: 'garmin_cadence_alert',
-      title: 'Cadence Alert ≥ 156 spm',
-      valueLabel: '≥ 156 spm',
-      detail: 'Mencegah overstriding dan menjaga efisiensi langkah terutama memasuki KM 4 saat lelah.',
-    },
-    {
-      id: 'garmin_corral_warmup',
-      title: 'Pemanasan Berdiri 5 Menit Pra-Corral',
-      valueLabel: '5 mnt sebelum start',
-      detail: 'Lakukan calf raise, leg swing, dan ankle bounce ringan 5 menit sebelum masuk starting corral.',
-    },
-  ];
-
   return {
     distanceKm,
     targetSeconds,
@@ -703,6 +664,5 @@ export function buildRacePacingStrategy(
     goldenRule: RACE_DAY_GOLDEN_RULE,
     phases,
     splits,
-    garminSetupChecklist,
   };
 }

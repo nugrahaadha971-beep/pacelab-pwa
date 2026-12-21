@@ -6,6 +6,10 @@ export type { HrMethod };
 export type Zone = 'easy' | 'interval' | 'race' | 'test' | 'maf';
 export type HrZoneNumber = 1 | 2 | 3 | 4 | 5;
 
+/** Nilai fallback default HR maks & resting HR bila profil dan riwayat belum terisi. */
+export const DEFAULT_MAX_HR = 195;
+export const DEFAULT_RESTING_HR = 58;
+
 /** Lebar zona latihan MAF: dari HR MAF turun 10 bpm. */
 export const MAF_BAND_BPM = 10;
 
@@ -195,7 +199,7 @@ export function speedHrSegments({
     },
     {
       id: 'recovery',
-      label: 'Istirahat',
+      label: 'Istirahat (jalan aktif/turun HR)',
       zoneCode: 'Z1–Z2',
       bpmText: restCap != null ? `< ${restCap} bpm` : null,
     },
@@ -238,8 +242,10 @@ export function buildHrZoneTable(
   return HR_ZONE_PRESETS.flatMap((p) => {
     const r = calcHrZonePresetRange(p.zone, maxHr, rest);
     if (!r) return [];
+    const next = p.zone < 5 ? calcHrZonePresetRange((p.zone + 1) as HrZoneNumber, maxHr, rest) : null;
+    const max = next && r.max >= next.min ? Math.max(r.min, next.min - 1) : r.max;
     const suffix = r.method === 'hrr' ? 'HRR' : 'HRmaks';
-    return [{ zone: p.zone, code: p.code, name: p.name, pctLabel: `${p.pctLabel} ${suffix}`, min: r.min, max: r.max, method: r.method }];
+    return [{ zone: p.zone, code: p.code, name: p.name, pctLabel: `${p.pctLabel} ${suffix}`, min: r.min, max, method: r.method }];
   });
 }
 

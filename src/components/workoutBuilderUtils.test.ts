@@ -9,6 +9,11 @@ import {
   normalizeDistanceMeters,
   normalizePaceRangeDraft,
   normalizeTimeDurationSec,
+  reorderArray,
+  moveWorkoutBlock,
+  reorderWorkoutBlocks,
+  moveStepInRepeat,
+  reorderStepsInRepeat,
 } from './workoutBuilderUtils.ts';
 import { parseStructuredSessionNotes } from './sessionNotesParser.ts';
 
@@ -142,3 +147,170 @@ describe('parseStructuredSessionNotes', () => {
     assert.equal(short.isLong, false);
   });
 });
+
+describe('workoutBuilderUtils reorder helpers', () => {
+  const makeStep = (id: string, kind: 'warmup' | 'run' | 'recover' | 'cooldown' = 'run'): WorkoutBlock => ({
+    id,
+    type: 'step',
+    kind,
+    durationType: 'time',
+    durationValue: 300,
+    targetType: 'none',
+  });
+
+  it('reorderArray memindahkan elemen secara immutable dan menjadi no-op saat indeks sama atau invalid', () => {
+    const source = ['a', 'b', 'c', 'd'];
+    const movedForward = reorderArray(source, 0, 2);
+    assert.deepEqual(movedForward, ['b', 'c', 'a', 'd']);
+    assert.deepEqual(source, ['a', 'b', 'c', 'd']);
+
+    const movedBackward = reorderArray(source, 3, 1);
+    assert.deepEqual(movedBackward, ['a', 'd', 'b', 'c']);
+
+    assert.equal(reorderArray(source, 1, 1), source);
+    assert.equal(reorderArray(source, -1, 2), source);
+    assert.equal(reorderArray(source, 1, 99), source);
+    assert.equal(reorderArray(source, 1.5, 2), source);
+  });
+
+  it('moveWorkoutBlock dan reorderWorkoutBlocks mengurutkan blok top-level dengan aman di batas dan ID tidak dikenal', () => {
+    const blocks: WorkoutBlock[] = [
+      makeStep('b1', 'warmup'),
+      {
+        id: 'r1',
+        type: 'repeat',
+        count: 3,
+        steps: [
+          {
+            id: 's1',
+            type: 'step',
+            kind: 'run',
+            durationType: 'time',
+            durationValue: 180,
+            targetType: 'none',
+          },
+          {
+            id: 's2',
+            type: 'step',
+            kind: 'recover',
+            durationType: 'time',
+            durationValue: 60,
+            targetType: 'none',
+          },
+        ],
+      },
+      makeStep('b2', 'cooldown'),
+    ];
+
+    const movedUp = moveWorkoutBlock(blocks, 'r1', -1);
+    assert.deepEqual(
+      movedUp.map((b) => b.id),
+      ['r1', 'b1', 'b2'],
+    );
+    assert.deepEqual(
+      blocks.map((b) => b.id),
+      ['b1', 'r1', 'b2'],
+    );
+
+    const movedDown = moveWorkoutBlock(blocks, 'r1', 1);
+    assert.deepEqual(
+      movedDown.map((b) => b.id),
+      ['b1', 'b2', 'r1'],
+    );
+
+    assert.equal(moveWorkoutBlock(blocks, 'b1', -1), blocks);
+    assert.equal(moveWorkoutBlock(blocks, 'b2', 1), blocks);
+    assert.equal(moveWorkoutBlock(blocks, 'missing', 1), blocks);
+
+    const reordered = reorderWorkoutBlocks(blocks, 'b2', 'b1');
+    assert.deepEqual(
+      reordered.map((b) => b.id),
+      ['b2', 'b1', 'r1'],
+    );
+    assert.equal(reorderWorkoutBlocks(blocks, 'b1', 'b1'), blocks);
+    assert.equal(reorderWorkoutBlocks(blocks, 'missing', 'b1'), blocks);
+    assert.equal(reorderWorkoutBlocks(blocks, 'b1', 'missing'), blocks);
+  });
+
+  it('moveStepInRepeat dan reorderStepsInRepeat mengurutkan sub-langkah hanya di repeat block target', () => {
+    const blocks: WorkoutBlock[] = [
+      makeStep('b1', 'warmup'),
+      {
+        id: 'r1',
+        type: 'repeat',
+        count: 4,
+        steps: [
+          {
+            id: 's1',
+            type: 'step',
+            kind: 'run',
+            durationType: 'time',
+            durationValue: 240,
+            targetType: 'none',
+          },
+          {
+            id: 's2',
+            type: 'step',
+            kind: 'recover',
+            durationType: 'time',
+            durationValue: 90,
+            targetType: 'none',
+          },
+          {
+            id: 's3',
+            type: 'step',
+            kind: 'run',
+            durationType: 'time',
+            durationValue: 120,
+            targetType: 'none',
+          },
+        ],
+      },
+      {
+        id: 'r2',
+        type: 'repeat',
+        count: 2,
+        steps: [
+          {
+            id: 's4',
+            type: 'step',
+            kind: 'run',
+            durationType: 'time',
+            durationValue: 60,
+            targetType: 'none',
+          },
+        ],
+      },
+    ];
+
+    const movedStep = moveStepInRepeat(blocks, 'r1', 's2', -1);
+    assert.equal(movedStep[1].type, 'repeat');
+    if (movedStep[1].type === 'repeat') {
+      assert.deepEqual(
+        movedStep[1].steps.map((s) => s.id),
+        ['s2', 's1', 's3'],
+      );
+    }
+    assert.equal(movedStep[2], blocks[2]);
+
+    assert.equal(moveStepInRepeat(blocks, 'r1', 's1', -1), blocks);
+    assert.equal(moveStepInRepeat(blocks, 'r1', 's3', 1), blocks);
+    assert.equal(moveStepInRepeat(blocks, 'r1', 'missing', 1), blocks);
+    assert.equal(moveStepInRepeat(blocks, 'b1', 's1', 1), blocks);
+    assert.equal(moveStepInRepeat(blocks, 'missing', 's1', 1), blocks);
+
+    const reorderedSteps = reorderStepsInRepeat(blocks, 'r1', 's1', 's3');
+    assert.equal(reorderedSteps[1].type, 'repeat');
+    if (reorderedSteps[1].type === 'repeat') {
+      assert.deepEqual(
+        reorderedSteps[1].steps.map((s) => s.id),
+        ['s2', 's3', 's1'],
+      );
+    }
+
+    assert.equal(reorderStepsInRepeat(blocks, 'r1', 's1', 's1'), blocks);
+    assert.equal(reorderStepsInRepeat(blocks, 'r1', 's1', 'missing'), blocks);
+    assert.equal(reorderStepsInRepeat(blocks, 'missing', 's1', 's2'), blocks);
+  });
+});
+

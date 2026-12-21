@@ -10,7 +10,13 @@ import {
   setActiveCustomProgramId,
   type CustomProgram,
 } from '../plans/customProgramStore.ts';
-import { mergeWorkouts, normalizeAchievements, parseBackup, PREF_KEYS } from './validate.ts';
+import {
+  isDynamicRaceDayPrefKey,
+  mergeWorkoutsDetailed,
+  normalizeAchievements,
+  parseBackup,
+  PREF_KEYS,
+} from './validate.ts';
 import { migrateLegacyLocalStorage, wipeLocalKeys } from './localKeys.ts';
 import { normalizeScheduleState } from '../plans/schedule.ts';
 import { loadScheduleState, SCHEDULE_KEY } from '../plans/scheduleStore.ts';
@@ -125,8 +131,9 @@ export async function migrateLegacyDatabase(): Promise<void> {
 
       localStorage.setItem(DB_MIGRATED_KEY, '1');
       markSchemaVersion();
-    } catch {
-      /* migrasi gagal atau IndexedDB diblokir: biarkan aplikasi tetap berjalan */
+    } catch (err) {
+      migrationPromise = null;
+      throw err;
     }
   })();
 
@@ -135,9 +142,31 @@ export async function migrateLegacyDatabase(): Promise<void> {
 
 export type ImportMode = 'replace' | 'merge';
 
+function collectDynamicPrefKeysFromStorage(): string[] {
+  if (
+    typeof localStorage === 'undefined' ||
+    typeof localStorage.length !== 'number' ||
+    typeof localStorage.key !== 'function'
+  ) {
+    return [];
+  }
+  const allKeys: string[] = [];
+  for (let i = 0; i < localStorage.length; i += 1) {
+    try {
+      const k = localStorage.key(i);
+      if (typeof k === 'string') allKeys.push(k);
+    } catch {
+      /* abaikan */
+    }
+  }
+  return allKeys.filter((k) => isDynamicRaceDayPrefKey(k));
+}
+
 function readPrefs(): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const k of PREF_KEYS) {
+  if (typeof localStorage === 'undefined') return out;
+  const keys = new Set<string>([...PREF_KEYS, ...collectDynamicPrefKeysFromStorage()]);
+  for (const k of keys) {
     try {
       const v = localStorage.getItem(k);
       if (v != null) out[k] = v;
@@ -400,12 +429,20 @@ export async function importBackup(
     customPrograms: prevCustomProgramsDexie,
   };
 
+  const dynamicPrefKeys = new Set<string>(collectDynamicPrefKeysFromStorage());
+  if (prefs) {
+    for (const k of Object.keys(prefs)) {
+      if (isDynamicRaceDayPrefKey(k)) dynamicPrefKeys.add(k);
+    }
+  }
+
   const keysToSnapshot: string[] = [
     SCHEDULE_KEY,
     ACHIEVEMENTS_STORAGE_KEY,
     CUSTOM_PROGRAMS_KEY,
     ACTIVE_CUSTOM_PROGRAM_ID_KEY,
     ...PREF_KEYS,
+    ...dynamicPrefKeys,
   ];
   const prevLocalStorage = snapshotLocalKeys(keysToSnapshot);
 
@@ -424,8 +461,9 @@ export async function importBackup(
         }
       } else {
         const existing = await db.workouts.toArray();
-        const fresh = mergeWorkouts(existing, workouts);
+        const { fresh, upgraded } = mergeWorkoutsDetailed(existing, workouts);
         if (fresh.length) await db.workouts.bulkAdd(fresh);
+        if (upgraded.length) await db.workouts.bulkPut(upgraded);
         added = fresh.length;
         if (profile && !(await db.userProfile.get('default'))) {
           await db.userProfile.put(profile);

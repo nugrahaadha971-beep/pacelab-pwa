@@ -1,6 +1,7 @@
 import { db } from './database.ts';
+import { fallbackPatternFromWorkoutType } from '../analytics/sessionPatterns.ts';
 import { finalizeWorkout } from '../analytics/workload.ts';
-import type { UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
+import type { SessionPattern, UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
 
 export interface WorkoutEdit {
   date: number;
@@ -10,6 +11,8 @@ export interface WorkoutEdit {
   workoutType: WorkoutType;
   note: string;
   shoeId?: string;
+  linkedScheduleId?: string | null;
+  sessionPatternOverride?: SessionPattern | null;
 }
 
 export async function editWorkout(
@@ -40,7 +43,48 @@ export async function editWorkout(
   if (e.rpe != null && (!Number.isInteger(e.rpe) || e.rpe < 1 || e.rpe > 10)) {
     throw new Error('Skala RPE harus antara 1 sampai 10.');
   }
-  const { id: _id, trimp: _t, efficiencyFactor: _ef, ...draft } = w;
+  const {
+    id: _id,
+    trimp: _t,
+    efficiencyFactor: _ef,
+    linkedScheduleId: _ls,
+    sessionPatternOverride: _sp,
+    ...draft
+  } = w;
+
+  const typeChanged = e.workoutType !== w.workoutType;
+  const syncedPatternForType = fallbackPatternFromWorkoutType(e.workoutType);
+
+  let nextLinkedScheduleId =
+    e.linkedScheduleId !== undefined
+      ? typeof e.linkedScheduleId === 'string' && e.linkedScheduleId.trim()
+        ? e.linkedScheduleId.trim()
+        : undefined
+      : typeof w.linkedScheduleId === 'string' && w.linkedScheduleId.trim()
+        ? w.linkedScheduleId.trim()
+        : undefined;
+
+  let nextPatternOverride =
+    e.sessionPatternOverride !== undefined
+      ? (e.sessionPatternOverride ?? undefined)
+      : (w.sessionPatternOverride ?? undefined);
+
+  if (typeChanged) {
+    const linkExplicitlyUpdated =
+      e.linkedScheduleId !== undefined &&
+      (e.linkedScheduleId ?? undefined) !== (w.linkedScheduleId ?? undefined);
+    const overrideExplicitlyUpdated =
+      e.sessionPatternOverride !== undefined &&
+      e.sessionPatternOverride !== (w.sessionPatternOverride ?? null);
+
+    if (!overrideExplicitlyUpdated) {
+      nextPatternOverride = syncedPatternForType;
+    }
+    if (!linkExplicitlyUpdated && e.linkedScheduleId === undefined) {
+      nextLinkedScheduleId = undefined;
+    }
+  }
+
   const next = finalizeWorkout(
     {
       ...draft,
@@ -52,6 +96,8 @@ export async function editWorkout(
       note: e.note.trim() || undefined,
       shoeId: e.shoeId || undefined,
       avgPaceSecPerKm: pace,
+      ...(nextLinkedScheduleId ? { linkedScheduleId: nextLinkedScheduleId } : {}),
+      ...(nextPatternOverride ? { sessionPatternOverride: nextPatternOverride } : {}),
     },
     profile,
   );

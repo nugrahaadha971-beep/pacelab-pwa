@@ -43,3 +43,23 @@ test('filterWorkouts: jenis sesi dan excludeTypes (walk)', () => {
   );
   assert.equal(filterWorkouts(ws, { q: '', dist: 'all', source: 'all', type: 'walk' }, T).length, 1);
 });
+
+test('filterWorkouts: filter pola latihan (pattern) dengan resolvePattern', () => {
+  const ws = [
+    w({ id: 1, workoutType: 'easy' }),
+    w({ id: 2, workoutType: 'easy', sessionPatternOverride: 'easy_strides' }),
+    w({ id: 3, workoutType: 'interval' }),
+  ];
+  const resolvePattern = (item: Workout) =>
+    item.sessionPatternOverride ?? (item.workoutType === 'interval' ? 'interval' : 'easy');
+
+  assert.equal(
+    filterWorkouts(ws, { q: '', dist: 'all', source: 'all', pattern: 'easy_strides', resolvePattern }, T).length,
+    1,
+  );
+  assert.equal(
+    filterWorkouts(ws, { q: '', dist: 'all', source: 'all', pattern: 'all', resolvePattern }, T).length,
+    3,
+  );
+});
+

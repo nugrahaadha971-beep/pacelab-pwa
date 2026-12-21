@@ -482,7 +482,7 @@ test('HR Zone presets, formatHrWithZone, dan speedHrSegments menghitung HRR & HR
     [
       ['Pemanasan', 'Z1–Z2', '< 144 bpm'],
       ['Interval Kerja', 'Z4–Z5', '164–175 bpm'],
-      ['Istirahat', 'Z1–Z2', '< 138 bpm'],
+      ['Istirahat (jalan aktif/turun HR)', 'Z1–Z2', '< 138 bpm'],
       ['Pendinginan', 'Z1', '< 131 bpm'],
     ],
   );
@@ -545,7 +545,7 @@ test('workoutTypes: Karvonen getZoneBpm, summarizeWorkout, WORKOUT_PRESETS, norm
       195,
       58,
     ),
-    'Zona 2 · 140–154 bpm',
+    'Zona 2 · 140–153 bpm',
   );
 
   // Tolerant normalization when legacy step omits `type`
@@ -732,3 +732,29 @@ test('konvensi tanggal: isoFromRaceTs (UTC) tidak bergeser dari input form di UT
   }
 });
 
+test('F-05: applyScheduleState tetap menampilkan customSessions bila targetRaceDate lampau tanpa customOnly', () => {
+  const pastPlan = buildPlan(opts({ raceIso: '2026-11-01', todayIso: '2026-11-20' }));
+  assert.equal(pastPlan.weeks.length, 0);
+  const customSession = {
+    id: 'cust-legacy-1',
+    weekNo: 1,
+    phase: 'build' as const,
+    kind: 'recovery' as const,
+    name: 'Easy Run Legacy',
+    steps: ['30 mnt santai'],
+    date: '2026-11-21',
+    baseDate: '2026-11-21',
+    distanceKm: 4.5,
+    durationMin: 30,
+    zone: 'easy' as const,
+    hr: [130, 145] as [number, number],
+  };
+  const applied = applyScheduleState(
+    pastPlan,
+    { ...DEFAULT_SCHEDULE_STATE, customSessions: [customSession] },
+    '2026-11-01',
+  );
+  assert.equal(applied.weeks.length, 1);
+  assert.equal(applied.weeks[0].sessions.length, 1);
+  assert.equal(applied.weeks[0].sessions[0].id, 'cust-legacy-1');
+});

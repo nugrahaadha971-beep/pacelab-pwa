@@ -15,6 +15,23 @@ export const ACWR_SWEET_SPOT_MAX = 1.3;
 /** Durasi kerja minimum (detik) dengan data HR valid untuk menilai cardiac drift (20 menit). */
 export const DRIFT_MIN_WORK_SEC = 1200;
 
+/** Batas atas porsi jalan kaki (15%) agar sesi masih layak dinilai cardiac drift. */
+export const DRIFT_MAX_WALK_SHARE = 0.15;
+
+/** Batas bawah HR manusia yang valid saat aktivitas (bpm) untuk menolak dropout 0 / artefak sensor. */
+export const MIN_VALID_HR_BPM = 35;
+
+/** Batas atas HR manusia yang valid saat aktivitas (bpm) untuk menolak lonjakan sensor korup. */
+export const MAX_VALID_HR_BPM = 220;
+
+/**
+ * Ambang jeda lap internal FIT (detik & kecepatan m/s) untuk menghitung movingLapSec per km.
+ * Sengaja berbeda dari PAUSE_GAP_SEC (30 dtk) di activityInsightsTypes.ts karena parser lap FIT
+ * mengabaikan berhenti singkat > 10 dtk saat nyaris diam (< 0,5 m/s) agar pace lap tidak melambat.
+ */
+export const FIT_LAP_PAUSE_MIN_DT_SEC = 10;
+export const FIT_LAP_PAUSE_MAX_SPEED_MS = 0.5;
+
 /** Batas atas cardiac drift kategori baik (< 5%). */
 export const DRIFT_GOOD_MAX_PCT = 5;
 
@@ -26,6 +43,42 @@ export const BIMODAL_SPEED_RATIO = 1.25;
 
 /** Segmen dengan kecepatan < 0.6x median kecepatan dianggap jeda jalan. */
 export const WALK_PAUSE_SPEED_RATIO = 0.6;
+
+/** Ambang kecepatan minimum (m/s) untuk mengklasifikasikan segmen sebagai lari aktif. */
+export const RUN_MIN_SPEED_MS = 1.8;
+
+/** Ambang kadens minimum (spm) untuk mengklasifikasikan segmen sebagai lari aktif. */
+export const RUN_MIN_CADENCE_SPM = 135;
+
+/** Versi skema/parser aktivitas terkini untuk menandai rekaman pasca-audit Tahap 2. */
+export const CURRENT_PARSER_VERSION = 2;
+
+/** Batas atas kecepatan lari GPS yang valid (m/s, ≈ 1:51/km) untuk menolak lonjakan GPS. */
+export const MAX_VALID_SPEED_MS = 9;
+
+/** Batas atas kadens manusia yang masuk akal (spm) untuk filter artefak sensor. */
+export const MAX_VALID_CADENCE_SPM = 220;
+
+/** Batas atas toleransi saat konversi kadens per kaki ke spm (raw × 2). */
+export const MAX_DOUBLED_CADENCE_SPM = 225;
+
+/** Batas pace maksimum (detik/km) setara RUN_MIN_SPEED_MS (≈ 9:16/km) untuk segmentasi titik lari vs jalan. */
+export const RUN_MAX_PACE_SEC = Math.round(1000 / RUN_MIN_SPEED_MS);
+
+/**
+ * Batas pace fase lari aktif untuk analitik tren sesi (progressionStats.ts): < 10:30/km (630 dtk/km).
+ * Sengaja lebih longgar daripada RUN_MAX_PACE_SEC (556 dtk/km) agar lari easy santai ~9:47/km tetap terhitung lari.
+ */
+export const ACTIVE_RUN_PACE_MAX_SEC = 630;
+
+/**
+ * Batas pace fase lari aktif untuk prediksi lomba 5K (racePrediction.ts): < 10:00/km (600 dtk/km).
+ * Lebih ketat dari ACTIVE_RUN_PACE_MAX_SEC (630 dtk/km) agar proyeksi Riegel tidak tercemar jog/jalan lambat.
+ */
+export const PREDICTION_ACTIVE_PACE_MAX_SEC = 600;
+
+/** Eksponen tunggal formula Riegel (T2 = T1 × (D2 / D1)^1.09) untuk seluruh proyeksi lomba & checkpoint. */
+export const PREDICTION_RIEGEL_EXPONENT = 1.09;
 
 /** Skor kepatuhan minimum (%) untuk lulus / memenuhi syarat naik level. */
 export const COMPLIANCE_PASS_PCT = 75;

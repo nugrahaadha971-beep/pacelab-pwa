@@ -1,4 +1,5 @@
 import type { SessionKind } from './nike5k.ts';
+import { DEFAULT_MAX_HR, DEFAULT_RESTING_HR } from './hrZones.ts';
 
 export type StepKind = 'warmup' | 'run' | 'recover' | 'cooldown';
 export type DurationType = 'time' | 'distance' | 'open';
@@ -17,6 +18,14 @@ export interface SingleStep {
   hrRange?: [number, number];
   /** Detik per km [min, max] */
   paceRange?: [number, number];
+  /** Target kadens [min, max] spm */
+  cadenceRange?: [number, number];
+  /** Target rasa usaha RPE [min, max] (1–10) */
+  rpeRange?: [number, number];
+  /** Abaikan alarm/target HR untuk blok singkat seperti strides */
+  ignoreHr?: boolean;
+  /** Instruksi eksekusi singkat per blok */
+  instruction?: string;
   note?: string;
 }
 
@@ -40,10 +49,10 @@ const ZONE_PCT: Record<1 | 2 | 3 | 4 | 5, [number, number]> = {
 /** Hitung rentang bpm menggunakan Karvonen (% HRR) atau % HRmaks bila restingHr null/tidak valid */
 export function getZoneBpm(
   zone: 1 | 2 | 3 | 4 | 5,
-  maxHr = 195,
-  restingHr: number | null = 58,
+  maxHr = DEFAULT_MAX_HR,
+  restingHr: number | null = DEFAULT_RESTING_HR,
 ): [number, number] {
-  const safeMax = Number.isFinite(maxHr) && maxHr > 0 ? maxHr : 195;
+  const safeMax = Number.isFinite(maxHr) && maxHr > 0 ? maxHr : DEFAULT_MAX_HR;
   const [low, high] = ZONE_PCT[zone];
   if (restingHr != null && Number.isFinite(restingHr) && restingHr > 0 && restingHr < safeMax) {
     const hrr = safeMax - restingHr;
@@ -58,6 +67,22 @@ export function getZoneBpm(
   ];
 }
 
+/**
+ * Rentang bpm untuk tampilan label zona agar batas antar zona tidak tumpang tindih
+ * (contoh: Z1 berakhir 1 bpm di bawah Z2 mulai).
+ */
+export function getDisplayZoneBpm(
+  zone: 1 | 2 | 3 | 4 | 5,
+  maxHr = DEFAULT_MAX_HR,
+  restingHr: number | null = DEFAULT_RESTING_HR,
+): [number, number] {
+  const [min, rawMax] = getZoneBpm(zone, maxHr, restingHr);
+  if (zone >= 5) return [min, rawMax];
+  const [nextMin] = getZoneBpm((zone + 1) as 1 | 2 | 3 | 4 | 5, maxHr, restingHr);
+  const max = rawMax >= nextMin ? Math.max(min, nextMin - 1) : rawMax;
+  return [min, max];
+}
+
 export function formatDuration(type: DurationType, value = 0): string {
   if (type === 'open') return 'Tombol Lap';
   if (type === 'distance') {
@@ -70,12 +95,12 @@ export function formatDuration(type: DurationType, value = 0): string {
 
 export function formatTarget(
   step: SingleStep,
-  maxHr = 195,
-  restingHr: number | null = 58,
+  maxHr = DEFAULT_MAX_HR,
+  restingHr: number | null = DEFAULT_RESTING_HR,
 ): string {
   if (step.targetType === 'none') return 'Tanpa target';
   if (step.targetType === 'hr_zone' && step.hrZone) {
-    const [min, max] = getZoneBpm(step.hrZone, maxHr, restingHr);
+    const [min, max] = getDisplayZoneBpm(step.hrZone, maxHr, restingHr);
     return `Zona ${step.hrZone} · ${min}–${max} bpm`;
   }
   if (step.targetType === 'custom_hr' && step.hrRange) {
@@ -98,8 +123,8 @@ export const STEP_LABELS: Record<StepKind, string> = {
 /** Konversi blok Garmin ke ringkasan sesi (durasi, jarak estimasi, langkah teks, & HR utama) */
 export function summarizeWorkout(
   blocks: WorkoutBlock[],
-  maxHr = 195,
-  restingHr: number | null = 58,
+  maxHr = DEFAULT_MAX_HR,
+  restingHr: number | null = DEFAULT_RESTING_HR,
   defaultPaceSecPerKm = 390, // 6:30/km estimasi
 ) {
   let totalSec = 0;
@@ -109,19 +134,27 @@ export function summarizeWorkout(
   let primaryPace: [number, number] | null = null;
 
   const processSingle = (s: SingleStep, mult = 1) => {
+    const stepPace =
+      s.paceRange &&
+      Number.isFinite(s.paceRange[0]) &&
+      Number.isFinite(s.paceRange[1]) &&
+      s.paceRange[0] > 0 &&
+      s.paceRange[1] > 0
+        ? (s.paceRange[0] + s.paceRange[1]) / 2
+        : defaultPaceSecPerKm;
     if (s.durationType === 'time' && s.durationValue) {
       totalSec += s.durationValue * mult;
-      totalMeters += ((s.durationValue / defaultPaceSecPerKm) * 1000) * mult;
+      totalMeters += ((s.durationValue / stepPace) * 1000) * mult;
     } else if (s.durationType === 'distance' && s.durationValue) {
       totalMeters += s.durationValue * mult;
-      totalSec += ((s.durationValue / 1000) * defaultPaceSecPerKm) * mult;
+      totalSec += ((s.durationValue / 1000) * stepPace) * mult;
     } else {
       totalSec += 300 * mult; // estimasi 5 menit untuk Tombol Lap
     }
 
     if (s.kind === 'run') {
       if (s.targetType === 'hr_zone' && s.hrZone) {
-        const range = getZoneBpm(s.hrZone, maxHr, restingHr);
+        const range = getDisplayZoneBpm(s.hrZone, maxHr, restingHr);
         primaryHr = primaryHr
           ? [Math.min(primaryHr[0], range[0]), Math.max(primaryHr[1], range[1])]
           : range;
@@ -160,7 +193,7 @@ export function summarizeWorkout(
     durationMin: Math.max(1, Math.round(totalSec / 60)),
     distanceKm: Number((totalMeters / 1000).toFixed(1)),
     steps: stepsText,
-    hrRange: primaryHr ?? getZoneBpm(2, maxHr, restingHr),
+    hrRange: primaryHr ?? getDisplayZoneBpm(2, maxHr, restingHr),
     paceRange: primaryPace,
   };
 }
@@ -237,7 +270,7 @@ export function categoryToKind(category: SessionCategory): SessionKind {
 }
 
 export function kindToCategory(kind: SessionKind): SessionCategory {
-  if (kind === 'recovery') return 'easy';
+  if (kind === 'recovery' || kind === 'rest') return 'easy';
   return kind;
 }
 
@@ -291,7 +324,6 @@ function normalizeSingleStep(raw: unknown): SingleStep | null {
 
   let paceRange: [number, number] | undefined;
   if (
-    targetType === 'pace' &&
     Array.isArray(r.paceRange) &&
     r.paceRange.length === 2 &&
     typeof r.paceRange[0] === 'number' &&
@@ -306,6 +338,39 @@ function normalizeSingleStep(raw: unknown): SingleStep | null {
     paceRange = [Math.min(a, b), Math.max(a, b)];
   }
 
+  let cadenceRange: [number, number] | undefined;
+  if (
+    Array.isArray(r.cadenceRange) &&
+    r.cadenceRange.length === 2 &&
+    typeof r.cadenceRange[0] === 'number' &&
+    typeof r.cadenceRange[1] === 'number' &&
+    Number.isFinite(r.cadenceRange[0]) &&
+    Number.isFinite(r.cadenceRange[1]) &&
+    r.cadenceRange[0] > 0 &&
+    r.cadenceRange[1] > 0
+  ) {
+    const a = Math.max(100, Math.min(250, Math.round(r.cadenceRange[0])));
+    const b = Math.max(100, Math.min(250, Math.round(r.cadenceRange[1])));
+    cadenceRange = [Math.min(a, b), Math.max(a, b)];
+  }
+
+  let rpeRange: [number, number] | undefined;
+  if (
+    Array.isArray(r.rpeRange) &&
+    r.rpeRange.length === 2 &&
+    typeof r.rpeRange[0] === 'number' &&
+    typeof r.rpeRange[1] === 'number' &&
+    Number.isFinite(r.rpeRange[0]) &&
+    Number.isFinite(r.rpeRange[1])
+  ) {
+    const a = Math.max(1, Math.min(10, Math.round(r.rpeRange[0])));
+    const b = Math.max(1, Math.min(10, Math.round(r.rpeRange[1])));
+    rpeRange = [Math.min(a, b), Math.max(a, b)];
+  }
+
+  const ignoreHr = r.ignoreHr === true ? true : undefined;
+  const instruction =
+    typeof r.instruction === 'string' && r.instruction.trim() ? r.instruction.trim() : undefined;
   const note = typeof r.note === 'string' && r.note.trim() ? r.note.trim() : undefined;
 
   return {
@@ -318,6 +383,10 @@ function normalizeSingleStep(raw: unknown): SingleStep | null {
     ...(hrZone !== undefined ? { hrZone } : {}),
     ...(hrRange !== undefined ? { hrRange } : {}),
     ...(paceRange !== undefined ? { paceRange } : {}),
+    ...(cadenceRange !== undefined ? { cadenceRange } : {}),
+    ...(rpeRange !== undefined ? { rpeRange } : {}),
+    ...(ignoreHr !== undefined ? { ignoreHr } : {}),
+    ...(instruction !== undefined ? { instruction } : {}),
     ...(note !== undefined ? { note } : {}),
   };
 }

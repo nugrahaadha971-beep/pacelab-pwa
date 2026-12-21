@@ -4,6 +4,7 @@ import type { UserProfile, Workout } from './types.ts';
 import {
   ACTIVE_RUN_PACE_MAX_SEC,
   buildProgressionChartData,
+  computeActiveTargetProjection,
   computeDevelopmentStatus30d,
   computeHeadToHeadComparison,
   computeSub40Projection,
@@ -131,6 +132,28 @@ describe('extractActiveRunMetrics', () => {
     const slowMetrics = extractActiveRunMetrics(slowBeginner);
     assert.ok(slowMetrics.paceSecPerKm >= ACTIVE_RUN_PACE_MAX_SEC);
     assert.equal(slowMetrics.usedActivePhase, false);
+  });
+
+  it('mencegah bias penyintas: sesi dengan 2/7 lap < 630 tanpa kontras >= 1,28x tidak membuang 5 lap lambat', () => {
+    const w = makeWorkout({
+      workoutType: 'easy',
+      distanceKm: 2.02,
+      durationSec: 1310,
+      avgPaceSecPerKm: 1310 / 2.02, // ~10:49/km
+      intervalLaps: [
+        { lap: 1, distanceKm: 0.29, durationSec: 179, paceSec: 618, avgHr: 144 }, // < 630
+        { lap: 2, distanceKm: 0.29, durationSec: 181, paceSec: 624, avgHr: 146 }, // < 630
+        { lap: 3, distanceKm: 0.29, durationSec: 188, paceSec: 648, avgHr: 148 },
+        { lap: 4, distanceKm: 0.29, durationSec: 190, paceSec: 655, avgHr: 149 },
+        { lap: 5, distanceKm: 0.29, durationSec: 191, paceSec: 659, avgHr: 150 },
+        { lap: 6, distanceKm: 0.29, durationSec: 192, paceSec: 662, avgHr: 151 },
+        { lap: 7, distanceKm: 0.28, durationSec: 189, paceSec: 675, avgHr: 152 },
+      ],
+    });
+    const m = extractActiveRunMetrics(w);
+    // Kontras 675 / 618 = 1.09 (< 1.28) dan durasi < 630 hanya 360 / 1310 = 27% (< 50%)
+    assert.equal(m.usedActivePhase, false);
+    assert.ok(m.paceSecPerKm >= ACTIVE_RUN_PACE_MAX_SEC);
   });
 });
 
@@ -352,3 +375,81 @@ describe('computeSub40Projection', () => {
     assert.match(proj.statusMessage, /Target Sub-40 tercapai/);
   });
 });
+
+describe('computeActiveTargetProjection', () => {
+  it('mengikuti target aktif 5K 45:00 tanpa teks hardcoded Sub-40', () => {
+    const workouts: Workout[] = [
+      makeWorkout({
+        date: NOW - 4 * DAY,
+        workoutType: 'tempo',
+        distanceKm: 5,
+        durationSec: 3342, // 55:42
+        avgHr: 165,
+      }),
+    ];
+    const target45Profile: UserProfile = {
+      ...profile,
+      targetDistance: '5K',
+      targetTimeSec: 45 * 60, // 45:00
+    };
+
+    const proj = computeActiveTargetProjection(workouts, target45Profile, NOW);
+    assert.equal(proj.hasTarget, true);
+    assert.equal(proj.hasData, true);
+    assert.equal(proj.distanceLabel, '5K');
+    assert.equal(proj.targetSec, 2700);
+    assert.equal(proj.targetFormatted, '45:00');
+    assert.equal(proj.targetPaceFormatted, '9:00/km');
+    assert.equal(proj.baselineSec, 4050);
+    assert.equal(proj.baselineFormatted, '1:07:30');
+    assert.ok(!/Sub-40/i.test(proj.statusMessage));
+    assert.match(proj.statusMessage, /5K 45:00/);
+  });
+
+  it('mendukung target aktif jarak 10K lewat predictRaceDistance', () => {
+    const workouts: Workout[] = [
+      makeWorkout({
+        date: NOW - 3 * DAY,
+        workoutType: 'tempo',
+        distanceKm: 6,
+        durationSec: 2700, // 7:30/km
+        avgHr: 168,
+      }),
+      makeWorkout({
+        date: NOW - 9 * DAY,
+        workoutType: 'easy',
+        distanceKm: 8,
+        durationSec: 3840, // 8:00/km
+        avgHr: 152,
+      }),
+    ];
+    const target10kProfile: UserProfile = {
+      ...profile,
+      targetDistance: '10K',
+      targetTimeSec: 65 * 60, // 1:05:00
+    };
+
+    const proj = computeActiveTargetProjection(workouts, target10kProfile, NOW);
+    assert.equal(proj.hasTarget, true);
+    assert.equal(proj.hasData, true);
+    assert.equal(proj.distanceLabel, '10K');
+    assert.equal(proj.distanceKm, 10);
+    assert.equal(proj.targetFormatted, '1:05:00');
+    assert.ok(proj.estimatedSec != null && proj.vdotScore != null);
+    assert.ok(!/Sub-40/i.test(proj.statusMessage));
+  });
+
+  it('mengembalikan fallback netral saat belum ada target aktif di profil', () => {
+    const noTargetProfile: UserProfile = {
+      ...profile,
+      targetTimeSec: 0,
+    };
+
+    const proj = computeActiveTargetProjection([], noTargetProfile, NOW);
+    assert.equal(proj.hasTarget, false);
+    assert.equal(proj.hasData, false);
+    assert.equal(proj.estimatedSec, null);
+    assert.match(proj.statusMessage, /Belum ada target aktif/);
+  });
+});
+

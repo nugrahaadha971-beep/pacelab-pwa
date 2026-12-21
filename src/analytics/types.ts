@@ -5,12 +5,23 @@ export type Source = 'fit' | 'gpx' | 'manual';
 export type HrMethod = 'hrr' | 'hrmax';
 export type WorkoutType = 'easy' | 'tempo' | 'interval' | 'long_run' | 'race' | 'walk';
 
+export type SessionPattern =
+  | 'recovery'
+  | 'easy'
+  | 'easy_strides'
+  | 'long_run'
+  | 'tempo'
+  | 'interval'
+  | 'race_test';
+
 export interface LapSplit {
   km: number;
   paceSec: number;
   avgHr: number | null;
   avgCadence?: number | null;
   avgStepLengthM?: number | null;
+  distM?: number;
+  isPartial?: boolean;
 }
 
 export type LapStepType = 'warmup' | 'run' | 'recover' | 'cooldown' | 'lap';
@@ -62,8 +73,13 @@ export interface Workout {
   runEfficiencyFactor?: number | null;
   walkPaceSecPerKm?: number | null;
   walkAvgHr?: number | null;
+  walkAvgCadence?: number | null;
+  walkAvgStepLengthM?: number | null;
   intervalLaps?: IntervalLap[];
-  linkedScheduleId?: string;
+  linkedScheduleId?: string | null;
+  sessionPatternOverride?: SessionPattern | null;
+  /** Versi parser/normalisasi yang menghasilkan rekaman ini (kosong = v1 / legacy). */
+  parserVersion?: number;
 }
 
 export type WorkoutDraft = Omit<Workout, 'id' | 'trimp' | 'efficiencyFactor'>;

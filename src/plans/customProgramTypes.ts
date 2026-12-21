@@ -1,6 +1,8 @@
 // Tipe data, konstanta hari, dan pembuat hari default untuk CustomProgram.
 import type { HrZoneNumber } from './hrZones.ts';
 import type { IsoDate } from './scheduleDates.ts';
+import type { CheckpointRole } from './scheduleTemplates.ts';
+import type { ExecutionTip, PlanSessionPattern, PrimaryMetric } from './sessionGuidance.ts';
 
 export type CustomProgramLevel = 'beginner' | 'intermediate' | 'advanced' | 'custom';
 export type CustomProgramGoalType = 'fitness' | '5k' | '10k' | 'custom';
@@ -12,7 +14,34 @@ export type CustomDaySessionType =
   | 'quality_8020'
   | 'tempo'
   | 'long_run'
-  | 'recovery';
+  | 'recovery'
+  | 'race';
+
+export type FocusId =
+  | 'aerobic_base'      // kategori: sisipan / ringan
+  | 'cadence_strides'   // kategori: sisipan / ringan (+ drill berdiri)
+  | 'race_pace'         // kategori: berat (slot speed)
+  | 'tempo'             // kategori: berat (slot speed)
+  | 'vo2max';           // kategori: berat (slot speed)
+
+export type HardPairMode = 'alternate_2_1' | 'alternate_1_1' | 'two_quality';
+export type ProgramGeneratorMode = 'target_race' | 'focus_block';
+export type ProgramProgressionRate = 'conservative' | 'normal' | 'progressive';
+
+export interface ProgramGeneratorConfig {
+  mode: ProgramGeneratorMode;
+  weeks: number;                        // target_race: dari sisa hari (maks 12); focus_block: 4/6/8
+  daysPerWeek: 3 | 4 | 5;
+  includeOptionalDay: boolean;          // +1 hari recovery ringan (mis. Rabu)
+  trainingDays: number[];               // 0=Minggu..6=Sabtu, default [2, 5, 6]
+  focusPrimary: FocusId;
+  focusSecondary: FocusId | 'none';
+  hardPairMode: HardPairMode;           // default 'alternate_2_1'
+  progression: ProgramProgressionRate;
+  heatAdjusted: boolean;                // true = pace latihan × 1.03 (lebih lambat 3%)
+  standingDrillsOnly: boolean;          // opsional: fokus penguatan & mobilitas ringan berdiri
+  autoCheckpoints: boolean;             // default true pada mode target_race
+}
 
 export interface CustomDaySession {
   dayOfWeek: 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -34,6 +63,15 @@ export interface CustomDaySession {
   cooldownSec?: number | null;
   cooldownZone?: HrZoneNumber;
   notes?: string;
+  checkpointRole?: CheckpointRole;
+  checkpointContinuous?: boolean;
+  sessionPattern?: PlanSessionPattern;
+  targetCadenceSpm?: [number, number];
+  targetRpe?: [number, number];
+  primaryMetric?: PrimaryMetric;
+  ignoreHr?: boolean;
+  formCues?: string[];
+  executionTips?: ExecutionTip[];
 }
 
 export interface CustomProgramWeek {
@@ -55,6 +93,7 @@ export interface CustomProgram {
   status: CustomProgramStatus;
   generationLevel: number; // default 1
   sourceTemplateId?: string;
+  generatorConfig?: ProgramGeneratorConfig;
   createdAt?: number;
   updatedAt?: number;
 }
@@ -173,6 +212,20 @@ export function makeDefaultActiveDay(
       targetHrMax: 132,
       targetPaceMinSecPerKm: 520,
       targetPaceMaxSecPerKm: 630,
+    },
+    race: {
+      sessionType: 'race',
+      title: 'Hari Lomba',
+      durationMin: 45,
+      distanceKm: 5.0,
+      repeatCount: null,
+      workSec: null,
+      recoverSec: null,
+      targetHrMin: 162,
+      targetHrMax: 185,
+      hrZone: 4,
+      targetPaceMinSecPerKm: 540,
+      targetPaceMaxSecPerKm: 540,
     },
   };
   return {

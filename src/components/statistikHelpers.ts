@@ -3,10 +3,11 @@
 import {
   calcZoneWeightedTrimpV2,
   classifyHrZoneIndex,
+  resolveHrBoundsV2,
 } from '../analytics/engineV2.ts';
+import { MAX_VALID_HR_BPM, MIN_VALID_HR_BPM } from '../analytics/thresholds.ts';
 import type { UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
-import { DAY_MS, efficiencyFactor, safeDivide, tanakaMaxHr } from '../analytics/workload.ts';
-import { resolveMaxHr, zoneRestingHr } from '../plans/hrZones.ts';
+import { DAY_MS, efficiencyFactor, safeDivide } from '../analytics/workload.ts';
 import { fmtPace } from '../plans/pace.ts';
 import { isoFromLocal } from '../plans/scheduleDates.ts';
 import { calcAllShoesMileage, type ShoeItem, type ShoeStatus } from '../plans/shoeStore.ts';
@@ -187,8 +188,8 @@ export function calc8020IntensitySplit(
     };
   }
 
-  const maxHr = resolveMaxHr(profile, runs) ?? (profile.age > 0 ? tanakaMaxHr(profile.age) : 190);
-  const restHr = zoneRestingHr(profile) ?? 60;
+  const hrBounds = resolveHrBoundsV2(profile, runs);
+  const { maxHr, restingHr: restHr, hrMethod } = hrBounds;
 
   let easySec = 0;
   let hardSec = 0;
@@ -210,7 +211,7 @@ export function calc8020IntensitySplit(
       let lapTotalSec = 0;
       for (const lap of hrLaps) {
         const lapDur = lap.paceSec;
-        const zoneIdx = classifyHrZoneIndex(lap.avgHr as number, restHr, maxHr);
+        const zoneIdx = classifyHrZoneIndex(lap.avgHr as number, restHr, maxHr, hrMethod);
         lapTotalSec += lapDur;
         if (zoneIdx <= 1) lapEasySec += lapDur;
       }
@@ -223,7 +224,7 @@ export function calc8020IntensitySplit(
     }
 
     if (w.avgHr != null && w.avgHr > 0) {
-      const zoneIdx = classifyHrZoneIndex(w.avgHr, restHr, maxHr);
+      const zoneIdx = classifyHrZoneIndex(w.avgHr, restHr, maxHr, hrMethod);
       if (zoneIdx <= 1) {
         easySec += w.durationSec;
       } else {
@@ -304,15 +305,14 @@ export function buildTrendChartSeries(
 
   const rawPoints: RawPoint[] = [];
 
-  const maxHr = resolveMaxHr(profile, runs) ?? (profile.age > 0 ? tanakaMaxHr(profile.age) : 190);
-  const restingHr = zoneRestingHr(profile) ?? 60;
+  const hrBounds = resolveHrBoundsV2(profile, runs);
 
   for (const w of runs) {
     let val: number | null = null;
     if (metric === 'pace') {
       val = w.avgPaceSecPerKm > 0 && Number.isFinite(w.avgPaceSecPerKm) ? w.avgPaceSecPerKm : null;
     } else if (metric === 'trimp') {
-      const t = w.trimp ?? calcZoneWeightedTrimpV2(w, { restingHr, maxHr });
+      const t = calcZoneWeightedTrimpV2(w, hrBounds);
       val = Number.isFinite(t) && t > 0 ? t : null;
     } else {
       const ef = w.efficiencyFactor ?? efficiencyFactor(w);
@@ -469,20 +469,42 @@ export function buildWorkoutSplitAnalysis(
       ? Math.round(workout.avgPaceSecPerKm)
       : Math.round(safeDivide(workout.durationSec, Math.max(0.5, workout.distanceKm), 360));
 
-  let rawBlocks: Array<{ kmNum: number; kmLabel: string; paceSec: number; hr: number | null }> = [];
+  let rawBlocks: Array<{ kmNum: number; kmLabel: string; paceSec: number; hr: number | null; distM: number }> = [];
   let isEstimated = false;
 
   if (validLaps.length > 0) {
-    rawBlocks = validLaps.map((l, idx) => ({
-      kmNum: l.km || idx + 1,
-      kmLabel: `KM ${l.km || idx + 1}`,
-      paceSec: Math.round(l.paceSec),
-      hr: l.avgHr != null && l.avgHr > 0 ? Math.round(l.avgHr) : null,
-    }));
+    rawBlocks = validLaps.map((l, idx) => {
+      const kmNum = l.km || idx + 1;
+      const distM = l.distM != null && Number.isFinite(l.distM) && l.distM > 0 ? l.distM : 1000;
+      const isPartial = l.isPartial === true && l.distM != null && l.distM < 995;
+      const kmLabel = isPartial
+        ? `KM ${kmNum} (${(distM / 1000).toFixed(2).replace('.', ',')} km)`
+        : `KM ${kmNum}`;
+      const validHr =
+        l.avgHr != null &&
+        Number.isFinite(l.avgHr) &&
+        l.avgHr >= MIN_VALID_HR_BPM &&
+        l.avgHr <= MAX_VALID_HR_BPM
+          ? Math.round(l.avgHr)
+          : null;
+      return {
+        kmNum,
+        kmLabel,
+        paceSec: Math.round(l.paceSec),
+        hr: validHr,
+        distM,
+      };
+    });
   } else {
     isEstimated = true;
     const count = Math.max(1, Math.min(12, Math.round(workout.distanceKm)));
-    const baseHr = workout.avgHr != null && workout.avgHr > 0 ? Math.round(workout.avgHr) : null;
+    const baseHr =
+      workout.avgHr != null &&
+      Number.isFinite(workout.avgHr) &&
+      workout.avgHr >= MIN_VALID_HR_BPM &&
+      workout.avgHr <= MAX_VALID_HR_BPM
+        ? Math.round(workout.avgHr)
+        : null;
 
     if (count === 1) {
       rawBlocks = [
@@ -491,6 +513,7 @@ export function buildWorkoutSplitAnalysis(
           kmLabel: 'KM 1',
           paceSec: baseAvgPace,
           hr: baseHr,
+          distM: 1000,
         },
       ];
     } else {
@@ -511,6 +534,7 @@ export function buildWorkoutSplitAnalysis(
           kmLabel: `KM ${idx + 1}`,
           paceSec: p,
           hr: baseHr != null && hrDrift != null ? baseHr + hrDrift : null,
+          distM: 1000,
         };
       });
     }
@@ -520,10 +544,14 @@ export function buildWorkoutSplitAnalysis(
   const fastestPace = Math.min(...allPaces);
   const fastestIdx = rawBlocks.findIndex((b) => b.paceSec === fastestPace);
 
-  const avgPaceSec =
-    validLaps.length > 0
-      ? Math.round(safeDivide(allPaces.reduce((a, b) => a + b, 0), allPaces.length, baseAvgPace))
-      : baseAvgPace;
+  const avgPaceSec = (() => {
+    if (validLaps.length === 0) return baseAvgPace;
+    const substantial = rawBlocks.filter((b) => b.distM >= 500);
+    const pool = substantial.length >= 2 ? substantial : rawBlocks;
+    const totalDist = pool.reduce((s, b) => s + b.distM, 0);
+    const weightedSum = pool.reduce((s, b) => s + b.paceSec * b.distM, 0);
+    return Math.round(safeDivide(weightedSum, totalDist, baseAvgPace));
+  })();
 
   const blocks: WorkoutSplitBlock[] = rawBlocks.map((b, idx) => ({
     kmLabel: b.kmLabel,

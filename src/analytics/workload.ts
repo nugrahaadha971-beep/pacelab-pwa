@@ -1,9 +1,13 @@
 import type { Workout, UserProfile, WorkoutDraft, LapSplit, Sex } from './types.ts';
 import {
-  ACWR_SWEET_SPOT_MAX,
-  ACWR_SWEET_SPOT_MIN,
+  DRIFT_MAX_WALK_SHARE,
+  DRIFT_MIN_WORK_SEC,
   EF_IMPROVEMENT_PCT as THRESHOLD_EF_IMPROVEMENT_PCT,
+  MAX_VALID_HR_BPM,
+  MIN_VALID_HR_BPM,
 } from './thresholds.ts';
+
+export const MIN_CARDIAC_DRIFT_LAP_DIST_M = 500;
 
 export const DAY_MS = 86_400_000;
 export const EF_IMPROVEMENT_PCT = THRESHOLD_EF_IMPROVEMENT_PCT;
@@ -42,6 +46,7 @@ export function banisterTrimp(
     !Number.isFinite(avgHr) ||
     avgHr <= 0 ||
     !Number.isFinite(restingHr) ||
+    restingHr <= 0 ||
     !Number.isFinite(maxHr) ||
     maxHr <= restingHr
   ) {
@@ -61,7 +66,14 @@ export const SESSION_RPE_TRIMP_SCALE = 0.25;
 export function sessionTrimp(w: Pick<Workout, 'durationSec' | 'avgHr' | 'rpe'>, p: HrProfile): number {
   if (!Number.isFinite(w.durationSec) || w.durationSec <= 0) return 0;
   const min = w.durationSec / 60;
-  if (w.avgHr != null && Number.isFinite(w.avgHr) && w.avgHr > 0 && p.maxHr > p.restingHr) {
+  if (
+    w.avgHr != null &&
+    Number.isFinite(w.avgHr) &&
+    w.avgHr > 0 &&
+    Number.isFinite(p.restingHr) &&
+    p.restingHr > 0 &&
+    p.maxHr > p.restingHr
+  ) {
     return banisterTrimp(min, w.avgHr, p.restingHr, p.maxHr, p.sex);
   }
   if (w.rpe != null && Number.isFinite(w.rpe) && w.rpe > 0) {
@@ -111,29 +123,34 @@ export function acwrHistoryDays(workouts: Workout[], now: number): number {
 }
 
 /**
- * ACWR = beban 7 hari ÷ rata-rata mingguan dari riwayat yang tersedia (maks 28 hari / 4 minggu).
- * Pengguna dengan riwayat < 14 hari atau chronicWeekly = 0 berstatus 'unknown' (data belum cukup) tanpa pembagian nol.
+ * Rata-rata volume lari mingguan (km/minggu) selama 28 hari terakhir.
+ * Menghitung hari riwayat sejak sesi lari non-jalan pertama (`firstDate` dari seluruh riwayat valid),
+ * dengan batas bawah 14 hari (2 minggu) dan batas atas 28 hari (4 minggu) agar riwayat singkat
+ * tidak melebih-lebihkan volume mingguan.
  */
-export function acwr(workouts: Workout[], p: HrProfile, now: number): Acwr {
-  const past = workouts.filter((w) => Number.isFinite(w.date) && w.date <= now);
-  const sumDays = (days: number) =>
-    past.filter((w) => w.date > now - days * DAY_MS).reduce((s, w) => s + sessionTrimp(w, p), 0);
-  const acute = sumDays(7);
+export function calcWeeklyVolumeKm28(
+  workouts: ReadonlyArray<Workout>,
+  now = Date.now(),
+): number {
+  const past = workouts.filter(
+    (w) =>
+      w.workoutType !== 'walk' &&
+      Number.isFinite(w.date) &&
+      w.date <= now &&
+      Number.isFinite(w.distanceKm) &&
+      w.distanceKm > 0,
+  );
+  if (past.length === 0) return 0;
+
   const firstDate = past.reduce((m, w) => Math.min(m, w.date), Infinity);
-  // +1: hari pertama dihitung (28 sesi harian = tepat 4 minggu).
-  const historyDays = Number.isFinite(firstDate) ? (now - firstDate) / DAY_MS + 1 : 0;
-  const weeks = Math.min(4, historyDays / 7);
-  const chronicWeekly = weeks > 0 ? safeDivide(sumDays(28), weeks, 0) : 0;
-  if (!Number.isFinite(chronicWeekly) || chronicWeekly <= 0 || historyDays < ACWR_MIN_HISTORY_DAYS) {
-    return { acute: Number.isFinite(acute) ? acute : 0, chronicWeekly: 0, ratio: null, status: 'unknown' };
-  }
-  const ratio = safeDivide(acute, chronicWeekly, NaN);
-  if (!Number.isFinite(ratio)) {
-    return { acute, chronicWeekly, ratio: null, status: 'unknown' };
-  }
-  const status: AcwrStatus =
-    ratio < ACWR_SWEET_SPOT_MIN ? 'undertraining' : ratio <= ACWR_SWEET_SPOT_MAX ? 'sweet_spot' : 'high_fatigue';
-  return { acute, chronicWeekly, ratio, status };
+  if (!Number.isFinite(firstDate)) return 0;
+
+  const hariRiwayat = (now - firstDate) / DAY_MS + 1;
+  const weeks = Math.min(4, Math.max(ACWR_MIN_HISTORY_DAYS, hariRiwayat) / 7);
+  const sum28 = past
+    .filter((w) => w.date > now - 28 * DAY_MS)
+    .reduce((s, w) => s + w.distanceKm, 0);
+  return safeDivide(sum28, weeks, 0);
 }
 
 export interface EfTrend { recent: number | null; prior: number | null; changePct: number | null; improving: boolean }
@@ -165,24 +182,54 @@ export function efTrend(workouts: Workout[], now: number): EfTrend {
 
 const avg = (a: number[]) => (a.length > 0 ? safeDivide(a.reduce((s, x) => s + x, 0), a.length, 0) : 0);
 
+export interface CardiacDriftOptions {
+  /** Durasi sesi (detik); bila < ambang (`DRIFT_MIN_WORK_SEC`) drift dikembalikan null. */
+  durationSec?: number;
+  /** Porsi jalan kaki (0..1); bila >= `DRIFT_MAX_WALK_SHARE` (0,15) drift dikembalikan null. */
+  walkShare?: number;
+  /** Override ambang durasi minimum (default `DRIFT_MIN_WORK_SEC` = 1200 dtk). */
+  minDurationSec?: number;
+}
+
 /**
  * Cardiac drift = penurunan EF antara paruh pertama dan kedua lap (aerobic decoupling).
- * Positif = efisiensi turun. Butuh minimal 4 lap dengan HR.
+ * Positif = efisiensi turun. Butuh minimal 4 lap valid dengan HR, durasi >= ambang, dan walkShare < 15%.
  */
-export function cardiacDrift(laps: LapSplit[]): number | null {
-  const u = laps.filter(
+export function cardiacDrift(laps: LapSplit[], opts?: CardiacDriftOptions): number | null {
+  const minDurationSec = opts?.minDurationSec ?? DRIFT_MIN_WORK_SEC;
+  if (opts?.durationSec != null && (!Number.isFinite(opts.durationSec) || opts.durationSec < minDurationSec)) {
+    return null;
+  }
+  if (opts?.walkShare != null && Number.isFinite(opts.walkShare) && opts.walkShare >= DRIFT_MAX_WALK_SHARE) {
+    return null;
+  }
+
+  const allValid = laps.filter(
     (l): l is LapSplit & { avgHr: number } =>
       l.avgHr != null &&
       Number.isFinite(l.avgHr) &&
-      l.avgHr > 0 &&
+      l.avgHr >= MIN_VALID_HR_BPM &&
+      l.avgHr <= MAX_VALID_HR_BPM &&
       Number.isFinite(l.paceSec) &&
       l.paceSec > 0,
   );
+  const fullOnly = allValid.filter((l) => !l.isPartial && (l.distM ?? 1000) >= MIN_CARDIAC_DRIFT_LAP_DIST_M);
+  const u = fullOnly.length >= 4 ? fullOnly : allValid;
   if (u.length < 4) return null;
+
   const h = Math.floor(u.length / 2);
   const ef = (ls: typeof u) => {
-    const meanPace = avg(ls.map((l) => l.paceSec));
-    const meanHr = avg(ls.map((l) => l.avgHr));
+    let distSum = 0;
+    let timeSum = 0;
+    let hrWeighted = 0;
+    for (const l of ls) {
+      const distM = l.distM != null && Number.isFinite(l.distM) && l.distM > 0 ? l.distM : 1000;
+      distSum += distM;
+      timeSum += (l.paceSec * distM) / 1000;
+      hrWeighted += l.avgHr * distM;
+    }
+    const meanPace = safeDivide(timeSum * 1000, distSum, 0);
+    const meanHr = safeDivide(hrWeighted, distSum, 0);
     const speed = safeDivide(60000, meanPace, 0);
     return safeDivide(speed, meanHr, 0);
   };
@@ -196,6 +243,11 @@ export function cardiacDrift(laps: LapSplit[]): number | null {
 const STEADY: readonly string[] = ['easy', 'long_run'];
 
 /** Hitung cardiac drift hanya untuk sesi aerobik stabil (Easy & Long Run). */
-export function steadyDrift(w: Pick<Workout, 'workoutType' | 'laps'>): number | null {
-  return STEADY.includes(w.workoutType) ? cardiacDrift(w.laps) : null;
+export function steadyDrift(
+  w: Pick<Workout, 'workoutType' | 'laps' | 'durationSec' | 'runSec' | 'walkSec'>,
+): number | null {
+  if (!STEADY.includes(w.workoutType)) return null;
+  const moveSec = (w.runSec ?? 0) + (w.walkSec ?? 0);
+  const walkShare = moveSec > 0 ? (w.walkSec ?? 0) / moveSec : undefined;
+  return cardiacDrift(w.laps, { durationSec: w.durationSec, walkShare });
 }

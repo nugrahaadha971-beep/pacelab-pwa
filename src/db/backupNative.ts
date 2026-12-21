@@ -5,16 +5,33 @@
 import { Directory, Encoding, Filesystem } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 
+async function cleanupOldNativeBackups(keepFilename: string): Promise<void> {
+  try {
+    const res = await Filesystem.readdir({ path: '', directory: Directory.Cache });
+    const files = Array.isArray(res?.files) ? res.files : [];
+    for (const entry of files) {
+      const name = typeof entry === 'string' ? entry : entry?.name;
+      if (
+        typeof name === 'string' &&
+        name.startsWith('laju-backup-') &&
+        name.endsWith('.json') &&
+        name !== keepFilename
+      ) {
+        await Filesystem.deleteFile({ path: name, directory: Directory.Cache }).catch(() => undefined);
+      }
+    }
+  } catch {
+    /* abaikan kegagalan pembersihan cache cadangan lama */
+  }
+}
+
 export async function saveViaNativeShare(json: string, filename: string, title: string): Promise<void> {
+  await cleanupOldNativeBackups(filename);
   const { uri } = await Filesystem.writeFile({
     path: filename,
     data: json,
     directory: Directory.Cache,
     encoding: Encoding.UTF8,
   });
-  try {
-    await Share.share({ title, url: uri, dialogTitle: 'Simpan cadangan LAJU' });
-  } finally {
-    await Filesystem.deleteFile({ path: filename, directory: Directory.Cache }).catch(() => undefined);
-  }
+  await Share.share({ title, url: uri, dialogTitle: 'Simpan cadangan LAJU' });
 }

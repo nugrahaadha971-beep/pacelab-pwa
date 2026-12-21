@@ -1,15 +1,18 @@
-import type { Source, StandardRaceDistance, Workout, WorkoutType } from '../analytics/types';
+import type { SessionPattern, Source, StandardRaceDistance, Workout, WorkoutType } from '../analytics/types.ts';
 
 const DAY = 86_400_000;
 export type DistFilter = 'all' | StandardRaceDistance;
 export type SourceFilter = 'all' | Source;
 export type TypeFilter = 'all' | WorkoutType;
+export type PatternFilter = 'all' | SessionPattern;
 export interface HistoryFilter {
   q: string;
   dist: DistFilter;
   source: SourceFilter;
   type?: TypeFilter;
   excludeTypes?: ReadonlyArray<WorkoutType>;
+  pattern?: PatternFilter;
+  resolvePattern?: (w: Workout) => SessionPattern;
 }
 type RaceTable = Record<StandardRaceDistance, number>;
 
@@ -19,7 +22,7 @@ export function distanceBucket(km: number, table: RaceTable): StandardRaceDistan
   return hit ?? null;
 }
 
-/** Cari di catatan dan jenis sesi; filter jarak, sumber data, dan jenis sesi. */
+/** Cari di catatan dan jenis sesi; filter jarak, sumber data, pola sesi, dan jenis sesi. */
 export function filterWorkouts(ws: Workout[], f: HistoryFilter, table: RaceTable): Workout[] {
   const q = f.q.trim().toLowerCase();
   return ws.filter((w) =>
@@ -27,6 +30,7 @@ export function filterWorkouts(ws: Workout[], f: HistoryFilter, table: RaceTable
     (f.source === 'all' || w.source === f.source) &&
     (f.type === undefined || f.type === 'all' || w.workoutType === f.type) &&
     (!f.excludeTypes || f.excludeTypes.length === 0 || !f.excludeTypes.includes(w.workoutType)) &&
+    (f.pattern === undefined || f.pattern === 'all' || !f.resolvePattern || f.resolvePattern(w) === f.pattern) &&
     (q === '' || `${w.note ?? ''} ${w.workoutType}`.toLowerCase().includes(q)));
 }
 

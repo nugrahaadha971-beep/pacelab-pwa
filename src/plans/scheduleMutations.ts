@@ -5,6 +5,7 @@ import type { Zone } from './hrZones.ts';
 import { normalizeStructuredSteps } from './workoutTypes.ts';
 import { addDays, dayNum, fromDayNum, getMondayIso, isValidIso, weekdayOf } from './scheduleDates.ts';
 import type { IsoDate } from './scheduleDates.ts';
+import { extractSessionGuidanceFields } from './sessionGuidance.ts';
 import {
   BEGINNER_80_20_TEMPLATE,
   beginnerDayPrimaryTargets,
@@ -15,6 +16,7 @@ import {
   PRESET_BLUEPRINTS,
 } from './scheduleTemplates.ts';
 import type {
+  CheckpointRole,
   CustomSessionInput,
   Phase,
   PlanSession,
@@ -22,8 +24,28 @@ import type {
   PresetTemplateOptions,
   ScheduleSessionMeta,
   ScheduleStatus,
+  SleepAdaptationMeta,
+  SleepAdaptationMode,
   SleepBaselineSnapshot,
+  SleepStatus,
 } from './scheduleTemplates.ts';
+
+export interface RaceCheckpoint {
+  id: string;
+  sessionId: string;
+  role: CheckpointRole;
+  continuous: boolean;
+  distanceKm: number;
+  targetPaceSecPerKm: number | null;
+  workoutId: string | null;
+  actualTimeSec: number | null;
+  predictedTargetSec: number | null;
+}
+
+export interface RaceResult {
+  workoutId: string;
+  actualTimeSec: number;
+}
 
 export interface ScheduleState {
   /** Hari latihan rutin (0 = Minggu … 6 = Sabtu). */
@@ -54,6 +76,12 @@ export interface ScheduleState {
   sessionMeta?: Record<string, ScheduleSessionMeta>;
   /** Snapshot sesi asli per tanggal lokal sebelum penyesuaian durasi tidur diterapkan (mencegah reduksi bertumpuk). */
   sleepBaselines?: Record<IsoDate, SleepBaselineSnapshot>;
+  /** Riwayat kondisi tidur harian ('adequate' | 'low' | 'short') per tanggal YYYY-MM-DD. */
+  sleepHistory?: Record<IsoDate, SleepStatus>;
+  /** Daftar checkpoint Time Trial / Gladi Resik yang terhubung ke sesi program. */
+  raceCheckpoints?: RaceCheckpoint[];
+  /** Hasil lomba utama (tanpa status ganda completed/missed; dihitung saat tampil). */
+  raceResult?: RaceResult;
 }
 
 export type AdaptationDecisionStatus = 'pending' | 'accepted' | 'rejected';
@@ -63,7 +91,7 @@ export const SHIFT_LIMIT = 60;
 export const MIN_TRAINING_DAYS = 3;
 export const DEFAULT_SLEEP_SCORE: number | null = null;
 
-const CUSTOM_KINDS: readonly SessionKind[] = ['recovery', 'long', 'speed', 'race'];
+const CUSTOM_KINDS: readonly SessionKind[] = ['recovery', 'long', 'speed', 'race', 'rest'];
 const VALID_PHASES: readonly Phase[] = ['base', 'build', 'taper', 'race'];
 const VALID_ZONES: readonly Zone[] = ['easy', 'interval', 'race', 'test', 'maf'];
 const VALID_STATUSES: readonly ScheduleStatus[] = [
@@ -73,6 +101,64 @@ const VALID_STATUSES: readonly ScheduleStatus[] = [
   'skipped_safe',
   'rescheduled',
 ];
+
+const VALID_ADAPTATION_MODES: readonly SleepAdaptationMode[] = ['normal', 'light', 'rest'];
+
+export function normalizeSleepStatus(raw: unknown): SleepStatus | null {
+  if (raw === 'adequate' || raw === 'cukup') return 'adequate';
+  if (raw === 'low' || raw === 'kurang') return 'low';
+  if (raw === 'short' || raw === 'pendek') return 'short';
+  return null;
+}
+
+function normalizeSleepAdaptationMeta(
+  raw: unknown,
+  allowPrevious: false,
+): Omit<SleepAdaptationMeta, 'previousAdaptation'> | null;
+function normalizeSleepAdaptationMeta(
+  raw: unknown,
+  allowPrevious?: boolean,
+): SleepAdaptationMeta | null;
+function normalizeSleepAdaptationMeta(
+  raw: unknown,
+  allowPrevious = true,
+): SleepAdaptationMeta | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const mode =
+    typeof r.mode === 'string' && VALID_ADAPTATION_MODES.includes(r.mode as SleepAdaptationMode)
+      ? (r.mode as SleepAdaptationMode)
+      : null;
+  const source =
+    r.source === 'auto' || r.source === 'manual_override' ? r.source : null;
+  const appliedForDate = isValidIso(r.appliedForDate) ? r.appliedForDate : null;
+  const appliedOnDate = isValidIso(r.appliedOnDate) ? r.appliedOnDate : undefined;
+  const reason = typeof r.reason === 'string' ? r.reason.trim() : '';
+  const rawSnap = normalizeStoredSession(r.originalSnapshot);
+  if (!mode || !source || !appliedForDate || !rawSnap) return null;
+  const { sleepAdaptation: _nested, ...cleanSnap } = rawSnap;
+  const swappedWithDate = isValidIso(r.swappedWithDate) ? r.swappedWithDate : undefined;
+  const swappedSessionId =
+    typeof r.swappedSessionId === 'string' && r.swappedSessionId.trim()
+      ? r.swappedSessionId.trim()
+      : undefined;
+  const previousAdaptation =
+    allowPrevious && r.previousAdaptation != null
+      ? (normalizeSleepAdaptationMeta(r.previousAdaptation, false) ?? undefined)
+      : undefined;
+
+  return {
+    mode,
+    reason,
+    originalSnapshot: cleanSnap,
+    source,
+    appliedForDate,
+    ...(appliedOnDate ? { appliedOnDate } : {}),
+    ...(swappedWithDate ? { swappedWithDate } : {}),
+    ...(swappedSessionId ? { swappedSessionId } : {}),
+    ...(previousAdaptation ? { previousAdaptation } : {}),
+  };
+}
 
 function normalizeSessionMetaEntry(raw: unknown): ScheduleSessionMeta | null {
   if (typeof raw !== 'object' || raw === null) return null;
@@ -90,13 +176,26 @@ function normalizeSessionMetaEntry(raw: unknown): ScheduleSessionMeta | null {
       ? Math.round(r.completedAt)
       : undefined;
   const rescheduledFromDate = isValidIso(r.rescheduledFromDate) ? r.rescheduledFromDate : undefined;
+  const manualLocked = r.manualLocked === true ? true : undefined;
+  const sleepAdaptation = normalizeSleepAdaptationMeta(r.sleepAdaptation) ?? undefined;
 
-  if (!status && !completedWorkoutId && !completedAt && !rescheduledFromDate) return null;
+  if (
+    !status &&
+    !completedWorkoutId &&
+    !completedAt &&
+    !rescheduledFromDate &&
+    !manualLocked &&
+    !sleepAdaptation
+  ) {
+    return null;
+  }
   return {
     ...(status ? { status } : {}),
     ...(completedWorkoutId ? { completedWorkoutId } : {}),
     ...(completedAt ? { completedAt } : {}),
     ...(rescheduledFromDate ? { rescheduledFromDate } : {}),
+    ...(manualLocked ? { manualLocked } : {}),
+    ...(sleepAdaptation ? { sleepAdaptation } : {}),
   };
 }
 
@@ -120,12 +219,18 @@ function normalizeStoredSession(raw: unknown): PlanSession | null {
   const steps = Array.isArray(r.steps)
     ? r.steps.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim())
     : [];
-  const distanceKm = typeof r.distanceKm === 'number' && Number.isFinite(r.distanceKm) && r.distanceKm > 0
-    ? Math.round(r.distanceKm * 10) / 10
-    : null;
-  const durationMin = typeof r.durationMin === 'number' && Number.isFinite(r.durationMin) && r.durationMin > 0
-    ? Math.round(r.durationMin)
-    : null;
+  const distanceKm =
+    kind === 'rest' && r.distanceKm === 0
+      ? 0
+      : typeof r.distanceKm === 'number' && Number.isFinite(r.distanceKm) && r.distanceKm > 0
+        ? Math.round(r.distanceKm * 10) / 10
+        : null;
+  const durationMin =
+    kind === 'rest' && r.durationMin === 0
+      ? 0
+      : typeof r.durationMin === 'number' && Number.isFinite(r.durationMin) && r.durationMin > 0
+        ? Math.round(r.durationMin)
+        : null;
   let hr: [number, number] | null = null;
   if (
     Array.isArray(r.hr) &&
@@ -167,11 +272,27 @@ function normalizeStoredSession(raw: unknown): PlanSession | null {
       : typeof r.notes === 'string' && r.notes.trim()
         ? r.notes.trim()
         : undefined;
-  const structuredSteps = normalizeStructuredSteps(r.structuredSteps);
+  const structuredSteps =
+    kind === 'rest' && Array.isArray(r.structuredSteps) && r.structuredSteps.length === 0
+      ? []
+      : normalizeStructuredSteps(r.structuredSteps);
   const meta = normalizeSessionMetaEntry(r);
   const convertedFrom =
     typeof r.convertedFrom === 'string' && CUSTOM_KINDS.includes(r.convertedFrom as SessionKind)
       ? (r.convertedFrom as SessionKind)
+      : undefined;
+
+  const checkpointRole: CheckpointRole | undefined =
+    r.checkpointRole === 'checkpoint_tt' || r.checkpointRole === 'dress_rehearsal'
+      ? r.checkpointRole
+      : undefined;
+  const checkpointContinuous =
+    checkpointRole && typeof r.checkpointContinuous === 'boolean'
+      ? r.checkpointContinuous
+      : undefined;
+  const checkpointId =
+    typeof r.checkpointId === 'string' && r.checkpointId.trim()
+      ? r.checkpointId.trim()
       : undefined;
 
   return {
@@ -181,7 +302,7 @@ function normalizeStoredSession(raw: unknown): PlanSession | null {
     kind,
     name,
     steps,
-    ...(structuredSteps ? { structuredSteps } : {}),
+    ...(structuredSteps !== undefined ? { structuredSteps } : {}),
     date,
     baseDate,
     distanceKm,
@@ -191,8 +312,67 @@ function normalizeStoredSession(raw: unknown): PlanSession | null {
     ...(pace ? { pace } : {}),
     ...(note ? { note } : {}),
     ...(convertedFrom ? { convertedFrom } : {}),
+    ...(checkpointRole ? { checkpointRole } : {}),
+    ...(checkpointContinuous !== undefined ? { checkpointContinuous } : {}),
+    ...(checkpointId ? { checkpointId } : {}),
+    ...extractSessionGuidanceFields(r),
     ...(meta ?? {}),
   };
+}
+
+function normalizeRaceCheckpoint(raw: unknown): RaceCheckpoint | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  const id = typeof r.id === 'string' ? r.id.trim() : '';
+  const sessionId = typeof r.sessionId === 'string' ? r.sessionId.trim() : '';
+  const role: CheckpointRole | null =
+    r.role === 'checkpoint_tt' || r.role === 'dress_rehearsal' ? r.role : null;
+  const distanceKm =
+    typeof r.distanceKm === 'number' && Number.isFinite(r.distanceKm) && r.distanceKm > 0
+      ? Math.round(r.distanceKm * 100) / 100
+      : null;
+  if (!id || !role || distanceKm == null) return null;
+  const continuous = r.continuous === true;
+  const targetPaceSecPerKm =
+    typeof r.targetPaceSecPerKm === 'number' && Number.isFinite(r.targetPaceSecPerKm) && r.targetPaceSecPerKm > 0
+      ? Math.round(r.targetPaceSecPerKm)
+      : null;
+  const workoutId =
+    typeof r.workoutId === 'string' && r.workoutId.trim() ? r.workoutId.trim() : null;
+  const actualTimeSec =
+    typeof r.actualTimeSec === 'number' && Number.isFinite(r.actualTimeSec) && r.actualTimeSec > 0
+      ? Math.round(r.actualTimeSec)
+      : null;
+  const predictedTargetSec =
+    continuous &&
+    typeof r.predictedTargetSec === 'number' &&
+    Number.isFinite(r.predictedTargetSec) &&
+    r.predictedTargetSec > 0
+      ? Math.round(r.predictedTargetSec)
+      : null;
+  return {
+    id,
+    sessionId,
+    role,
+    continuous,
+    distanceKm,
+    targetPaceSecPerKm,
+    workoutId,
+    actualTimeSec,
+    predictedTargetSec,
+  };
+}
+
+function normalizeRaceResult(raw: unknown): RaceResult | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const r = raw as Record<string, unknown>;
+  const workoutId = typeof r.workoutId === 'string' ? r.workoutId.trim() : '';
+  const actualTimeSec =
+    typeof r.actualTimeSec === 'number' && Number.isFinite(r.actualTimeSec) && r.actualTimeSec > 0
+      ? Math.round(r.actualTimeSec)
+      : null;
+  if (!workoutId || actualTimeSec == null) return undefined;
+  return { workoutId, actualTimeSec };
 }
 
 export function normalizeScheduleState(raw: unknown): ScheduleState | null {
@@ -273,6 +453,27 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
     }
   }
 
+  const sleepHistory: Record<IsoDate, SleepStatus> = {};
+  if (typeof r.sleepHistory === 'object' && r.sleepHistory !== null) {
+    for (const [k, v] of Object.entries(r.sleepHistory)) {
+      if (!isValidIso(k)) continue;
+      const status = normalizeSleepStatus(v);
+      if (status) sleepHistory[k] = status;
+    }
+  }
+
+  const customSessionIds = new Set(customSessions.map((s) => s.id));
+  const rawCheckpoints = Array.isArray(r.raceCheckpoints) ? r.raceCheckpoints : [];
+  const raceCheckpoints = rawCheckpoints
+    .map((cp) => normalizeRaceCheckpoint(cp))
+    .filter((cp): cp is RaceCheckpoint => cp !== null)
+    .filter((cp) => {
+      // Simpan riwayat jika workoutId sudah terisi meski sessionId sudah tidak ada di customSessions
+      if (cp.workoutId != null) return true;
+      return Boolean(cp.sessionId) && customSessionIds.has(cp.sessionId);
+    });
+  const raceResult = normalizeRaceResult(r.raceResult);
+
   const out: ScheduleState = { days: days.length ? days : [...DEFAULT_SCHEDULE_STATE.days], shift, overrides, done };
   if (customSessions.length > 0) out.customSessions = customSessions;
   if (programTitle) out.programTitle = programTitle;
@@ -284,6 +485,9 @@ export function normalizeScheduleState(raw: unknown): ScheduleState | null {
   if (Object.keys(adaptationDecisions).length > 0) out.adaptationDecisions = adaptationDecisions;
   if (Object.keys(sessionMeta).length > 0) out.sessionMeta = sessionMeta;
   if (Object.keys(sleepBaselines).length > 0) out.sleepBaselines = sleepBaselines;
+  if (Object.keys(sleepHistory).length > 0) out.sleepHistory = sleepHistory;
+  if (raceCheckpoints.length > 0) out.raceCheckpoints = raceCheckpoints;
+  if (raceResult) out.raceResult = raceResult;
   return out;
 }
 
@@ -313,23 +517,34 @@ export function resetSchedule(state: ScheduleState): ScheduleState {
 export const setSessionDate = (state: ScheduleState, id: string, iso: IsoDate): ScheduleState =>
   ({ ...state, overrides: { ...state.overrides, [id]: iso } });
 
-export function toggleDone(state: ScheduleState, id: string): ScheduleState {
+export function toggleDone(
+  state: ScheduleState,
+  id: string,
+  opts?: { preserveStatus?: boolean },
+): ScheduleState {
   const done = { ...state.done };
+  const preserveStatus = opts?.preserveStatus === true;
   const sessionMeta = { ...(state.sessionMeta ?? {}) };
   if (done[id]) {
     delete done[id];
-    if (sessionMeta[id]?.status === 'completed' && !sessionMeta[id]?.completedWorkoutId) {
+    if (
+      !preserveStatus &&
+      sessionMeta[id]?.status === 'completed' &&
+      !sessionMeta[id]?.completedWorkoutId
+    ) {
       const { status: _s, completedAt: _ca, ...restMeta } = sessionMeta[id];
       if (Object.keys(restMeta).length > 0) sessionMeta[id] = restMeta;
       else delete sessionMeta[id];
     }
   } else {
     done[id] = true;
-    sessionMeta[id] = {
-      ...(sessionMeta[id] ?? {}),
-      status: 'completed',
-      completedAt: sessionMeta[id]?.completedAt ?? Date.now(),
-    };
+    if (!preserveStatus) {
+      sessionMeta[id] = {
+        ...(sessionMeta[id] ?? {}),
+        status: 'completed',
+        completedAt: sessionMeta[id]?.completedAt ?? Date.now(),
+      };
+    }
   }
   const { sessionMeta: _oldMeta, ...rest } = state;
   return {
@@ -364,6 +579,44 @@ export function setSleepScore(state: ScheduleState, dateIso: IsoDate, score: num
       ...(state.sleepScores ?? {}),
       [dateIso]: clampSleepScore(score),
     },
+  };
+}
+
+export function setSleepHistoryEntry(
+  state: ScheduleState,
+  dateIso: IsoDate,
+  rawStatus: SleepStatus | 'cukup' | 'kurang' | 'pendek',
+): ScheduleState {
+  if (!isValidIso(dateIso)) return state;
+  const status = normalizeSleepStatus(rawStatus);
+  if (!status) return state;
+  const merged: Record<IsoDate, SleepStatus> = {
+    ...(state.sleepHistory ?? {}),
+    [dateIso]: status,
+  };
+  const keys = Object.keys(merged).sort().slice(-60);
+  const trimmed: Record<IsoDate, SleepStatus> = {};
+  for (const k of keys) trimmed[k] = merged[k];
+  return {
+    ...state,
+    initialized: true,
+    sleepHistory: trimmed,
+  };
+}
+
+export function deleteSleepHistoryEntry(
+  state: ScheduleState,
+  dateIso: IsoDate,
+): ScheduleState {
+  if (!isValidIso(dateIso) || !state.sleepHistory || !(dateIso in state.sleepHistory)) {
+    return state;
+  }
+  const nextHistory = { ...state.sleepHistory };
+  delete nextHistory[dateIso];
+  const { sleepHistory: _old, ...rest } = state;
+  return {
+    ...rest,
+    ...(Object.keys(nextHistory).length > 0 ? { sleepHistory: nextHistory } : {}),
   };
 }
 
@@ -421,6 +674,14 @@ export function updateCustomSession(
   if (!target) return state;
 
   const nextDate = patch.date && isValidIso(patch.date) ? patch.date : target.date;
+  const nextManualLocked =
+    patch.manualLocked !== undefined ? patch.manualLocked : target.manualLocked;
+  const nextSleepAdaptation =
+    patch.sleepAdaptation !== undefined
+      ? patch.sleepAdaptation
+      : patch.manualLocked === true
+        ? undefined
+        : target.sleepAdaptation;
   const updated = buildCustomSessionRecord(
     {
       id: target.id,
@@ -435,6 +696,20 @@ export function updateCustomSession(
       structuredSteps:
         patch.structuredSteps !== undefined ? patch.structuredSteps : target.structuredSteps,
       note: patch.note !== undefined ? patch.note : target.note,
+      manualLocked: nextManualLocked,
+      sleepAdaptation: nextSleepAdaptation,
+      checkpointRole: patch.checkpointRole !== undefined ? patch.checkpointRole : target.checkpointRole,
+      checkpointContinuous:
+        patch.checkpointContinuous !== undefined ? patch.checkpointContinuous : target.checkpointContinuous,
+      checkpointId: patch.checkpointId !== undefined ? patch.checkpointId : target.checkpointId,
+      sessionPattern: patch.sessionPattern !== undefined ? patch.sessionPattern : target.sessionPattern,
+      targetCadenceSpm:
+        patch.targetCadenceSpm !== undefined ? patch.targetCadenceSpm : target.targetCadenceSpm,
+      targetRpe: patch.targetRpe !== undefined ? patch.targetRpe : target.targetRpe,
+      primaryMetric: patch.primaryMetric !== undefined ? patch.primaryMetric : target.primaryMetric,
+      ignoreHr: patch.ignoreHr !== undefined ? patch.ignoreHr : target.ignoreHr,
+      formCues: patch.formCues !== undefined ? patch.formCues : target.formCues,
+      executionTips: patch.executionTips !== undefined ? patch.executionTips : target.executionTips,
     },
     target.id,
   );
@@ -442,8 +717,58 @@ export function updateCustomSession(
   const overrides = { ...state.overrides };
   if (patch.date && isValidIso(patch.date)) delete overrides[id];
 
+  let sessionMeta = state.sessionMeta ? { ...state.sessionMeta } : undefined;
+  if (sessionMeta?.[id]) {
+    const prevMeta = { ...sessionMeta[id] };
+    if (patch.manualLocked === true) {
+      prevMeta.manualLocked = true;
+      delete prevMeta.sleepAdaptation;
+    }
+    if (Object.keys(prevMeta).length > 0) sessionMeta[id] = prevMeta;
+    else delete sessionMeta[id];
+  }
+
+  const partnerIdsToClean = new Set<string>();
+  if (patch.manualLocked === true && patch.sleepAdaptation === undefined) {
+    if (target.sleepAdaptation?.swappedSessionId) {
+      partnerIdsToClean.add(target.sleepAdaptation.swappedSessionId);
+    }
+    for (const s of existing) {
+      if (s.id !== id && s.sleepAdaptation?.swappedSessionId === id) {
+        partnerIdsToClean.add(s.id);
+      }
+    }
+  }
+
   const customSessions = existing
-    .map((s) => (s.id === id ? updated : s))
+    .map((s) => {
+      if (s.id === id) return updated;
+      if (
+        partnerIdsToClean.has(s.id) &&
+        !s.manualLocked &&
+        s.status !== 'completed' &&
+        !s.completedWorkoutId &&
+        !state.done[s.id] &&
+        s.sleepAdaptation
+      ) {
+        const {
+          swappedSessionId: _sid,
+          swappedWithDate: _swd,
+          ...cleanedAdapt
+        } = s.sleepAdaptation;
+        if (sessionMeta?.[s.id]?.sleepAdaptation) {
+          sessionMeta[s.id] = {
+            ...sessionMeta[s.id],
+            sleepAdaptation: cleanedAdapt,
+          };
+        }
+        return {
+          ...s,
+          sleepAdaptation: cleanedAdapt,
+        };
+      }
+      return s;
+    })
     .sort((a, b) => dayNum(a.date) - dayNum(b.date));
 
   let sleepBaselines = state.sleepBaselines;
@@ -459,11 +784,12 @@ export function updateCustomSession(
     sleepBaselines = touched ? (Object.keys(cleaned).length > 0 ? cleaned : undefined) : sleepBaselines;
   }
 
-  const { sleepBaselines: _oldSb, ...rest } = state;
+  const { sleepBaselines: _oldSb, sessionMeta: _oldSm, ...rest } = state;
   return {
     ...rest,
     overrides,
     customSessions,
+    ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(sleepBaselines ? { sleepBaselines } : {}),
   };
 }
@@ -491,7 +817,10 @@ export function deleteCustomSession(state: ScheduleState, id: string): ScheduleS
     sleepBaselines = touched ? (Object.keys(cleaned).length > 0 ? cleaned : undefined) : sleepBaselines;
   }
 
-  const { customSessions: _old, sessionMeta: _oldMeta, sleepBaselines: _oldSb, ...rest } = state;
+  const nextCheckpoints = (state.raceCheckpoints ?? []).filter(
+    (cp) => cp.sessionId !== id || cp.workoutId != null,
+  );
+  const { customSessions: _old, sessionMeta: _oldMeta, sleepBaselines: _oldSb, raceCheckpoints: _oldCp, ...rest } = state;
   return {
     ...rest,
     overrides,
@@ -499,6 +828,7 @@ export function deleteCustomSession(state: ScheduleState, id: string): ScheduleS
     ...(sleepBaselines ? { sleepBaselines } : {}),
     ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(nextList.length > 0 ? { customSessions: nextList } : {}),
+    ...(nextCheckpoints.length > 0 ? { raceCheckpoints: nextCheckpoints } : {}),
   };
 }
 
@@ -536,6 +866,11 @@ export function upsertEditedSession(
     (a, b) => dayNum(a.date) - dayNum(b.date),
   );
 
+  let sessionMeta = state.sessionMeta ? { ...state.sessionMeta } : undefined;
+  if (sessionMeta?.[original.id]) {
+    delete sessionMeta[original.id];
+  }
+
   let sleepBaselines = state.sleepBaselines;
   if (sleepBaselines) {
     const cleaned = { ...sleepBaselines };
@@ -549,7 +884,7 @@ export function upsertEditedSession(
     sleepBaselines = touched ? (Object.keys(cleaned).length > 0 ? cleaned : undefined) : sleepBaselines;
   }
 
-  const { deletedIds: _oldDel, sleepBaselines: _oldSb, ...rest } = state;
+  const { deletedIds: _oldDel, sleepBaselines: _oldSb, sessionMeta: _oldSm, ...rest } = state;
 
   return {
     ...rest,
@@ -557,6 +892,7 @@ export function upsertEditedSession(
     overrides,
     done,
     customSessions,
+    ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(sleepBaselines ? { sleepBaselines } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
     ...(state.programTitle ? {} : { programTitle: 'Program Latihan Saya' }),
@@ -600,7 +936,10 @@ export function deleteSession(
     sleepBaselines = touched ? (Object.keys(cleaned).length > 0 ? cleaned : undefined) : sleepBaselines;
   }
 
-  const { customSessions: _oldC, deletedIds: _oldD, sessionMeta: _oldMeta, sleepBaselines: _oldSb, ...rest } = state;
+  const nextCheckpoints = (state.raceCheckpoints ?? []).filter(
+    (cp) => cp.sessionId !== targetId || cp.workoutId != null,
+  );
+  const { customSessions: _oldC, deletedIds: _oldD, sessionMeta: _oldMeta, sleepBaselines: _oldSb, raceCheckpoints: _oldCp, ...rest } = state;
 
   return {
     ...rest,
@@ -612,6 +951,7 @@ export function deleteSession(
     ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(nextCustom.length > 0 ? { customSessions: nextCustom } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
+    ...(nextCheckpoints.length > 0 ? { raceCheckpoints: nextCheckpoints } : {}),
   };
 }
 
@@ -645,7 +985,10 @@ export function deleteSessionsOnDate(
   }
   const deletedIds = [...deletedSet];
 
-  const { customSessions: _oldC, deletedIds: _oldD, sessionMeta: _oldMeta, sleepBaselines: _oldSb, ...rest } = state;
+  const nextCheckpoints = (state.raceCheckpoints ?? []).filter(
+    (cp) => !removedIds.has(cp.sessionId) || cp.workoutId != null,
+  );
+  const { customSessions: _oldC, deletedIds: _oldD, sessionMeta: _oldMeta, sleepBaselines: _oldSb, raceCheckpoints: _oldCp, ...rest } = state;
   const nextSleepBaselines = state.sleepBaselines ? { ...state.sleepBaselines } : undefined;
   if (nextSleepBaselines) delete nextSleepBaselines[dateIso];
 
@@ -661,6 +1004,7 @@ export function deleteSessionsOnDate(
     ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(nextCustom.length > 0 ? { customSessions: nextCustom } : {}),
     ...(deletedIds.length > 0 ? { deletedIds } : {}),
+    ...(nextCheckpoints.length > 0 ? { raceCheckpoints: nextCheckpoints } : {}),
   };
 }
 
@@ -675,8 +1019,10 @@ export function clearAllSessions(state: ScheduleState): ScheduleState {
     deletedIds: _oldD,
     sessionMeta: _oldMeta,
     sleepBaselines: _oldSb,
+    raceCheckpoints: _oldCp,
     ...rest
   } = state;
+  const preservedCheckpoints = (state.raceCheckpoints ?? []).filter((cp) => cp.workoutId != null);
   return {
     ...rest,
     initialized: true,
@@ -684,6 +1030,7 @@ export function clearAllSessions(state: ScheduleState): ScheduleState {
     customOnly: true,
     overrides: {},
     done: {},
+    ...(preservedCheckpoints.length > 0 ? { raceCheckpoints: preservedCheckpoints } : {}),
   };
 }
 

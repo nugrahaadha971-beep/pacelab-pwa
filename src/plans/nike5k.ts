@@ -1,5 +1,5 @@
 // Sumber: Nike Run Club 5K Training Program (PDF). Urutan sesi = urutan teks PDF.
-export type SessionKind = 'recovery' | 'speed' | 'long' | 'race';
+export type SessionKind = 'recovery' | 'speed' | 'long' | 'race' | 'rest';
 export interface Session { kind: SessionKind; name: string; steps: string[] }
 export interface Week { label: string; sessions: Session[] }
 

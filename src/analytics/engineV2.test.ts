@@ -5,9 +5,15 @@ import {
   calcDailyReadinessV2,
   calcWorkloadMetricsV2,
   calcZoneWeightedTrimpV2,
-  predictRacePerformanceV2,
-  predictStandardDistancesV2,
+  classifyAcwrWithFloor,
+  classifyEwmaAcwrZone,
+  classifyHrZoneIndex,
+  estimatePlannedSessionTrimpV2,
+  projectEwmaAcwr7Days,
+  resolveHrBoundsV2,
+  simulateEwma,
 } from './engineV2.ts';
+import { calcHrZonePresetRange, zoneRestingHr } from '../plans/hrZones.ts';
 
 const DAY = 86_400_000;
 const NOW = new Date(2026, 11, 13, 8, 0, 0).getTime();
@@ -180,146 +186,6 @@ describe('calcWorkloadMetricsV2 (EWMA ACWR, EF & Pa:Hr)', () => {
   });
 });
 
-describe('predictRacePerformanceV2', () => {
-  const runs40Min: Workout[] = [
-    makeWorkout({
-      date: NOW - 3 * DAY,
-      workoutType: 'tempo',
-      distanceKm: 5,
-      durationSec: 2380, // 39:40 -> ~7:56/km
-      avgHr: 172,
-      rpe: 7,
-    }),
-    makeWorkout({
-      date: NOW - 8 * DAY,
-      workoutType: 'easy',
-      distanceKm: 6,
-      durationSec: 3000, // 8:20/km
-      avgHr: 146,
-      rpe: 4,
-      laps: [
-        { km: 1, paceSec: 500, avgHr: 144 },
-        { km: 2, paceSec: 500, avgHr: 145 },
-        { km: 3, paceSec: 500, avgHr: 146 },
-        { km: 4, paceSec: 500, avgHr: 147 },
-        { km: 5, paceSec: 500, avgHr: 147 },
-        { km: 6, paceSec: 500, avgHr: 148 },
-      ],
-    }),
-    makeWorkout({
-      date: NOW - 14 * DAY,
-      workoutType: 'easy',
-      distanceKm: 5,
-      durationSec: 2460, // 8:12/km
-      avgHr: 150,
-      rpe: 5,
-    }),
-    makeWorkout({
-      date: NOW - 20 * DAY,
-      workoutType: 'easy',
-      distanceKm: 5,
-      durationSec: 2520,
-      avgHr: 148,
-      rpe: 4,
-    }),
-  ];
-
-  it('memblokir target tidak realistis (5K < 30:00 pada riwayat ~40:00) dengan peluang < 15% dan unrealistic_danger', () => {
-    const res = predictRacePerformanceV2({
-      distanceKm: 5,
-      distanceLabel: '5K',
-      targetSeconds: 29 * 60 + 30, // 29:30 (< 30:00)
-      workouts: runs40Min,
-      profile,
-      now: NOW,
-    });
-
-    assert.equal(res.readinessLevel, 'unrealistic_danger');
-    assert.ok(
-      res.targetSuccessProbabilityPct != null && res.targetSuccessProbabilityPct < 15,
-      `Expected probability < 15%, got ${res.targetSuccessProbabilityPct}`,
-    );
-    assert.equal(res.speedProof?.passed, false);
-    assert.ok(res.realisticSeconds != null && res.realisticSeconds >= 2300);
-    assert.ok(res.optimisticSeconds != null && res.conservativeSeconds != null);
-    assert.ok(res.optimisticSeconds! < res.realisticSeconds! && res.realisticSeconds! < res.conservativeSeconds!);
-  });
-
-  it('memilih eksponen Riegel 1.05 untuk lari >= 6 km dengan decoupling < 6%, dan 1.07 jika terjauh < 5 km', () => {
-    const resEndurance = predictRacePerformanceV2({
-      distanceKm: 10,
-      workouts: runs40Min,
-      profile,
-      now: NOW,
-    });
-    assert.equal(resEndurance.riegelExponent, 1.05);
-
-    const shortOnly = [
-      makeWorkout({ date: NOW - 3 * DAY, distanceKm: 3.2, durationSec: 1500, avgHr: 165 }),
-      makeWorkout({ date: NOW - 9 * DAY, distanceKm: 4.0, durationSec: 1920, avgHr: 150 }),
-    ];
-    const resShort = predictRacePerformanceV2({
-      distanceKm: 10,
-      workouts: shortOnly,
-      profile,
-      now: NOW,
-    });
-    assert.equal(resShort.riegelExponent, 1.07);
-  });
-
-  it('memberi bobot lebih tinggi pada sesi 14 hari terakhir (recency weighting) dibanding 45 hari lalu', () => {
-    const oldFast = makeWorkout({
-      date: NOW - 48 * DAY,
-      workoutType: 'tempo',
-      distanceKm: 5,
-      durationSec: 1650, // 5:30/km 48 hari lalu
-      avgHr: 175,
-    });
-    const recent1 = makeWorkout({
-      date: NOW - 3 * DAY,
-      workoutType: 'tempo',
-      distanceKm: 5,
-      durationSec: 2100, // 7:00/km baru-baru ini
-      avgHr: 172,
-    });
-    const recent2 = makeWorkout({
-      date: NOW - 7 * DAY,
-      workoutType: 'tempo',
-      distanceKm: 5,
-      durationSec: 2120,
-      avgHr: 170,
-    });
-
-    const withOldAndRecent = predictRacePerformanceV2({
-      distanceKm: 5,
-      workouts: [oldFast, recent1, recent2],
-      profile,
-      now: NOW,
-    });
-    // Karena recency weight 0.975^48 (~0.297) jauh lebih kecil dari 0.975^3 (~0.927),
-    // proyeksi harus mendekati sesi terkini (> 1850s) bukan ditarik mentah ke 1650s.
-    assert.ok(withOldAndRecent.realisticSeconds != null && withOldAndRecent.realisticSeconds > 1850);
-  });
-
-  it('memberikan status realistic dan probabilitas tinggi untuk target ~40:00 dengan Speed Proof & cuaca sejuk', () => {
-    const res = predictRacePerformanceV2({
-      distanceKm: 5,
-      targetSeconds: 40 * 60 + 30,
-      workouts: runs40Min,
-      profile,
-      now: NOW,
-    });
-
-    assert.equal(res.readinessLevel, 'realistic');
-    assert.equal(res.speedProof?.passed, true);
-    assert.ok(res.targetSuccessProbabilityPct != null && res.targetSuccessProbabilityPct >= 70);
-
-    const suite = predictStandardDistancesV2(runs40Min, profile, null, NOW, 'humid_hot');
-    assert.ok(suite['5K'].realisticSeconds! > res.realisticSeconds!);
-    assert.ok(suite['10K'].realisticSeconds! > suite['5K'].realisticSeconds!);
-  });
-});
-
 describe('calcDailyReadinessV2', () => {
   it('merekomendasikan downgrade ke Recovery / Easy Run Z1–Z2 saat tidur pendek (< 5 jam) pada jadwal Speed/Interval', () => {
     const readiness = calcDailyReadinessV2({
@@ -414,4 +280,284 @@ describe('calcDailyReadinessV2', () => {
     assert.equal(overloadedReadiness.shouldDowngrade, true);
     assert.ok(overloadedReadiness.ewmaAcwr != null && overloadedReadiness.ewmaAcwr > 1.35);
   });
+
+  it('mengembalikan label Hari Istirahat saat todaySession berjenis rest dan kondisi tidak kritis', () => {
+    const restReadiness = calcDailyReadinessV2({
+      dateIso: '2026-12-13',
+      sleepCondition: 'cukup',
+      workouts: [makeWorkout({ date: NOW - 3 * DAY })],
+      todaySession: {
+        date: '2026-12-13',
+        kind: 'rest',
+        name: 'Hari Istirahat',
+        zone: 'easy',
+        status: 'upcoming',
+      },
+      profile,
+      now: NOW,
+    });
+    assert.equal(restReadiness.readinessLabel, 'Hari Istirahat');
+    assert.equal(restReadiness.readinessTone, 'good');
+    assert.equal(restReadiness.shouldDowngrade, false);
+
+    const criticalRest = calcDailyReadinessV2({
+      dateIso: '2026-12-13',
+      sleepCondition: 'pendek',
+      workouts: [makeWorkout({ date: NOW - 3 * DAY })],
+      todaySession: {
+        date: '2026-12-13',
+        kind: 'rest',
+        name: 'Hari Istirahat',
+        zone: 'easy',
+        status: 'upcoming',
+      },
+      profile,
+      now: NOW,
+    });
+    assert.equal(criticalRest.readinessLabel, 'Perlu Ringankan');
+    assert.equal(criticalRest.readinessTone, 'bad');
+    assert.equal(criticalRest.shouldDowngrade, false);
+  });
 });
+
+describe('simulateEwma, classifyEwmaAcwrZone & projectEwmaAcwr7Days', () => {
+  it('simulateEwma(112.0, 83.6, [0,0,0,0,0]) menghasilkan peluruhan 1,34 -> 1,08 -> 0,87 -> 0,70 -> 0,56 dan transisi zona tepat', () => {
+    const startZone = classifyEwmaAcwrZone(Math.round((112.0 / 83.6) * 100) / 100);
+    assert.equal(startZone.zone, 'caution');
+    assert.equal(classifyEwmaAcwrZone(1.55).zoneLabel, 'Risiko Tinggi (> 1,5)');
+    assert.equal(classifyEwmaAcwrZone(null).zone, 'unknown');
+
+    const pts = simulateEwma(112.0, 83.6, [0, 0, 0, 0, 0]);
+    assert.equal(pts.length, 5);
+    const expected = [1.08, 0.87, 0.70, 0.56];
+    expected.forEach((exp, idx) => {
+      assert.ok(
+        pts[idx].ewmaAcwr != null && Math.abs(pts[idx].ewmaAcwr! - exp) <= 0.02,
+        `Hari ${idx + 1}: expected ~${exp}, got ${pts[idx].ewmaAcwr}`,
+      );
+    });
+    assert.equal(pts[0].zone, 'sweet_spot');
+    assert.equal(pts[1].zone, 'sweet_spot');
+    assert.equal(pts[2].zone, 'undertraining');
+    assert.equal(pts[3].zone, 'undertraining');
+  });
+
+  it('estimatePlannedSessionTrimpV2 mengembalikan 0 untuk rest dan projectEwmaAcwr7Days tidak menghitung ganda hari ini', () => {
+    const hrBounds = { restingHr: 58, maxHr: 195 };
+    assert.equal(
+      estimatePlannedSessionTrimpV2(
+        { kind: 'rest', zone: 'easy', durationMin: 30, distanceKm: 5 },
+        hrBounds,
+      ),
+      0,
+    );
+    const speedEst = estimatePlannedSessionTrimpV2(
+      { kind: 'speed', zone: 'interval', durationMin: null, distanceKm: null },
+      hrBounds,
+    );
+    const recEst = estimatePlannedSessionTrimpV2(
+      { kind: 'recovery', zone: 'easy', durationMin: null, distanceKm: null },
+      hrBounds,
+    );
+    assert.ok(speedEst > recEst && recEst > 0);
+
+    // Data riwayat kurang (< 14 hari) -> null
+    const shortHistory = [makeWorkout({ date: NOW - 2 * DAY })];
+    assert.equal(
+      projectEwmaAcwr7Days({
+        workouts: shortHistory,
+        sessions: [],
+        profile,
+        todayIso: '2026-12-13',
+        now: NOW,
+      }),
+      null,
+    );
+
+    // Riwayat 28 hari berakhir kemarin (belum ada lari hari ini)
+    const baseWorkouts: Workout[] = [];
+    for (let d = 28; d >= 1; d -= 2) {
+      baseWorkouts.push(
+        makeWorkout({
+          date: NOW - d * DAY,
+          workoutType: 'easy',
+          distanceKm: 5,
+          durationSec: 2100,
+          avgHr: 148,
+          rpe: 5,
+        }),
+      );
+    }
+
+    const sessions = [
+      {
+        kind: 'speed' as const,
+        zone: 'interval' as const,
+        date: '2026-12-13',
+        durationMin: 40,
+        distanceKm: 6,
+        status: 'upcoming' as const,
+      },
+      {
+        kind: 'rest' as const,
+        zone: 'easy' as const,
+        date: '2026-12-14',
+        durationMin: null,
+        distanceKm: null,
+        status: 'upcoming' as const,
+      },
+      {
+        kind: 'recovery' as const,
+        zone: 'easy' as const,
+        date: '2026-12-15',
+        durationMin: 30,
+        distanceKm: 4.5,
+        status: 'upcoming' as const,
+      },
+    ];
+
+    const projBeforeRun = projectEwmaAcwr7Days({
+      workouts: baseWorkouts,
+      sessions,
+      profile,
+      todayIso: '2026-12-13',
+      now: NOW,
+    });
+    assert.ok(projBeforeRun);
+    assert.equal(projBeforeRun.points.length, 7);
+    assert.ok(projBeforeRun.points[0].dailyTrimp > 0, 'Hari ini belum lari -> pakai rencana');
+    assert.equal(projBeforeRun.points[1].dailyTrimp, 0, 'Hari rest = 0 TRIMP');
+
+    // Setelah lari hari ini tercatat: TRIMP hari ini hanya dihitung dari workout tercatat, bukan + rencana
+    const todayRun = makeWorkout({
+      date: NOW,
+      workoutType: 'tempo',
+      distanceKm: 6,
+      durationSec: 2400,
+      avgHr: 168,
+      rpe: 7,
+    });
+    const workoutsWithToday = [...baseWorkouts, todayRun];
+    const wlWithToday = calcWorkloadMetricsV2(workoutsWithToday, profile, NOW);
+    const expectedTodayTrimp = Math.round(calcZoneWeightedTrimpV2(todayRun, hrBounds) * 10) / 10;
+
+    const projAfterRun = projectEwmaAcwr7Days({
+      workloadV2: wlWithToday,
+      workouts: workoutsWithToday,
+      sessions,
+      profile,
+      todayIso: '2026-12-13',
+      now: NOW,
+    });
+    assert.ok(projAfterRun);
+    assert.equal(projAfterRun.points[0].dailyTrimp, expectedTodayTrimp);
+    assert.equal(projAfterRun.points[0].ewmaAcwr, wlWithToday.ewmaAcwr);
+    assert.equal(projAfterRun.points[1].dailyTrimp, 0);
+
+    // Sesi jalan kaki (walk) di hari-0 tidak menutupi sesi lari terencana yang belum dilakukan
+    const todayWalk = makeWorkout({
+      date: NOW - 3600_000,
+      workoutType: 'walk',
+      distanceKm: 2,
+      durationSec: 1200,
+      avgHr: 105,
+      rpe: 2,
+    });
+    const walkTrimp = Math.round(calcZoneWeightedTrimpV2(todayWalk, hrBounds) * 10) / 10;
+    const projWithWalkOnly = projectEwmaAcwr7Days({
+      workouts: [...baseWorkouts, todayWalk],
+      sessions,
+      profile,
+      todayIso: '2026-12-13',
+      targetDate: '2026-12-13',
+      now: NOW,
+    });
+    assert.ok(projWithWalkOnly);
+    assert.ok(
+      projWithWalkOnly.points[0].dailyTrimp > walkTrimp + 10,
+      `Expected planned run included on top of walk (${projWithWalkOnly.points[0].dailyTrimp} > ${walkTrimp})`,
+    );
+    assert.equal(projWithWalkOnly.targetOffset, 0);
+    assert.ok(projWithWalkOnly.projectedTargetAcwr != null);
+  });
+
+  it('menandai Membangun Fondasi & menonaktifkan penalti overload saat ewmaChronic < 30', () => {
+    const lowBaselineWorkouts: Workout[] = [
+      makeWorkout({ date: NOW - 14 * DAY, workoutType: 'easy', distanceKm: 3.0, durationSec: 1200, avgHr: 138, rpe: 3 }),
+      makeWorkout({ date: NOW - 10 * DAY, workoutType: 'easy', distanceKm: 3.0, durationSec: 1200, avgHr: 138, rpe: 3 }),
+      makeWorkout({ date: NOW - 5 * DAY, workoutType: 'easy', distanceKm: 3.0, durationSec: 1200, avgHr: 138, rpe: 3 }),
+      makeWorkout({ date: NOW - 1 * DAY, workoutType: 'tempo', distanceKm: 6.5, durationSec: 2700, avgHr: 176, rpe: 8 }),
+    ];
+
+    const wl = calcWorkloadMetricsV2(lowBaselineWorkouts, profile, NOW);
+    assert.ok(wl.ewmaChronic < 30);
+    assert.ok(wl.ewmaAcwr != null && wl.ewmaAcwr > 1.35);
+    assert.equal(wl.zoneLabel, 'Membangun Fondasi');
+    assert.equal(wl.status, 'sweet_spot');
+
+    const readiness = calcDailyReadinessV2({
+      dateIso: '2026-12-13',
+      sleepCondition: 'cukup',
+      workloadV2: wl,
+      workouts: lowBaselineWorkouts,
+      todaySession: {
+        date: '2026-12-13',
+        kind: 'speed',
+        name: 'Tempo Run',
+        zone: 'interval',
+        status: 'upcoming',
+      },
+      profile,
+      now: NOW,
+    });
+    assert.equal(readiness.shouldDowngrade, false);
+    assert.ok(readiness.readinessScorePct > 62);
+  });
+
+  it('classifyAcwrWithFloor: chronic < 30 & ACWR > 1,3 -> Membangun Fondasi; chronic >= 30 -> klasifikasi normal', () => {
+    const low = classifyAcwrWithFloor(1.65, 18);
+    assert.equal(low.zone, 'sweet_spot');
+    assert.equal(low.status, 'sweet_spot');
+    assert.equal(low.zoneLabel, 'Membangun Fondasi');
+
+    const lowCaution = classifyAcwrWithFloor(1.38, 29.9);
+    assert.equal(lowCaution.zoneLabel, 'Membangun Fondasi');
+
+    const mature = classifyAcwrWithFloor(1.65, 30);
+    assert.equal(mature.zone, 'high_fatigue');
+    assert.equal(mature.status, 'high_fatigue');
+
+    const matureCaution = classifyAcwrWithFloor(1.38, 45);
+    assert.equal(matureCaution.zone, 'caution');
+  });
+
+  it('hrMethod hrmax: klasifikasi zona sesi dan analitik sama persis (memakai %HRmaks)', () => {
+    const hrmaxProfile: UserProfile = {
+      ...profile,
+      maxHr: 190,
+      restingHr: 58,
+      hrMethod: 'hrmax',
+    };
+    const bounds = resolveHrBoundsV2(hrmaxProfile, []);
+    assert.equal(bounds.hrMethod, 'hrmax');
+    assert.equal(bounds.restingHr, 0);
+    assert.equal(bounds.maxHr, 190);
+
+    const restHrSession = zoneRestingHr(hrmaxProfile);
+    assert.equal(restHrSession, null);
+
+    // Uji titik tengah tiap zona 1..5 dari calcHrZonePresetRange (%HRmaks)
+    for (const z of [1, 2, 3, 4, 5] as const) {
+      const preset = calcHrZonePresetRange(z, bounds.maxHr, restHrSession);
+      assert.ok(preset);
+      const midHr = Math.round((preset.min + preset.max) / 2);
+      const analyticsZoneIdx = classifyHrZoneIndex(midHr, bounds.restingHr, bounds.maxHr, bounds.hrMethod);
+      assert.equal(analyticsZoneIdx + 1, z);
+    }
+
+    // Pastikan HR 132 bpm (69,5% dari 190 -> Z2 di %HRmaks) tidak salah jatuh ke Z1 akibat Karvonen (54% HRR)
+    assert.equal(classifyHrZoneIndex(132, bounds.restingHr, bounds.maxHr, bounds.hrMethod), 1);
+    assert.equal(classifyHrZoneIndex(132, 58, 190, 'hrr'), 0);
+  });
+});
+

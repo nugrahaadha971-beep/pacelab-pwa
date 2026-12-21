@@ -1,3 +1,4 @@
+import type { ActivityHrOptions } from '../analytics/activityAnalysis.ts';
 import { buildActivityInsights, type ActivityInsights } from '../analytics/activityInsights.ts';
 import type { WorkoutType } from '../analytics/types.ts';
 import type { Activity } from './core/activityModel.ts';
@@ -29,14 +30,18 @@ function measureUtf8Bytes(text: string): number {
 }
 
 /** Parsing + analisis mendalam berkas .FIT sambil menghasilkan draft siap simpan ke IndexedDB. */
-export function analyzeFitImport(buf: ArrayBuffer, profileMaxHr?: number): AnalyzedImport {
+export function analyzeFitImport(
+  buf: ArrayBuffer,
+  profileMaxHr?: number,
+  hrOpts?: ActivityHrOptions,
+): AnalyzedImport {
   assertWithinImportLimit(buf.byteLength, 'FIT');
   const activity = fitToActivity(buf);
   const isGeneric = activity.sport === 'generic' || activity.sport.startsWith('generic:');
   if (activity.sportKind !== 'running' && activity.sportKind !== 'walking' && !isGeneric) {
     throw new Error('Berkas FIT ini bukan aktivitas lari/jalan (mis. sepeda atau renang).');
   }
-  const draft = toDraft(activity, profileMaxHr);
+  const draft = toDraft(activity, profileMaxHr, hrOpts);
   const insights = buildActivityInsights(activity);
   const detection = detectActivityCategory(activity, draft);
   return {
@@ -53,10 +58,11 @@ export function analyzeGpxImport(
   xml: string,
   profileMaxHr?: number,
   opts?: GpxParseOptions,
+  hrOpts?: ActivityHrOptions,
 ): AnalyzedImport {
   assertWithinImportLimit(measureUtf8Bytes(xml), 'GPX');
   const activity = gpxToActivity(xml, opts);
-  const draft = toDraft(activity, profileMaxHr);
+  const draft = toDraft(activity, profileMaxHr, hrOpts);
   const insights = buildActivityInsights(activity);
   const detection = detectActivityCategory(activity, draft);
   return {

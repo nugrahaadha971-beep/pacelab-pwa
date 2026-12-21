@@ -6,6 +6,15 @@ import type { ActivityInsights } from '../analytics/activityInsights';
 import type { UserProfile, WorkoutType } from '../analytics/types';
 import { analyzeFitImport, analyzeGpxImport } from '../parsers/analyzeImport';
 import { parseDuration } from '../parsers/manual';
+import { distanceToKm } from '../analytics/predictor';
+import type { Workout } from '../analytics/types';
+import {
+  applyCheckpointMatch,
+  matchWorkoutToCheckpoints,
+  matchWorkoutToFinalRace,
+  type CheckpointCandidateMatch,
+} from '../plans/raceCheckpoints';
+import { loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
 import { getDefaultShoeId, loadShoes } from '../plans/shoeStore';
 import ActivityInsightsCard from './ActivityInsightsCard';
 import ImportConfirmationModal, {
@@ -151,7 +160,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
   const [activeShoes] = useState(() => loadShoes().filter((s) => !s.retired));
   const [shoeId, setShoeId] = useState(() => getDefaultShoeId(activeShoes) ?? '');
 
-  const [impType, setImpType] = useState<WorkoutType>('easy');
+  const [manualImpType, setManualImpType] = useState<WorkoutType | null>(null);
   const [impRpe, setImpRpe] = useState<number | null>(null);
   const [impInsights, setImpInsights] = useState<ActivityInsights | null>(null);
   const [impFileName, setImpFileName] = useState<string>('');
@@ -169,13 +178,39 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
   const [rpe, setRpe] = useState<number | null>(null);
   const [errs, setErrs] = useState<Errs>({});
 
+  const [pendingCpConfirm, setPendingCpConfirm] = useState<{
+    workout: Workout & { id?: number | string };
+    candidates: CheckpointCandidateMatch[];
+    reason: 'non_continuous' | 'tie';
+  } | null>(null);
+
   const fail = (text: string) => setMsg({ text, ok: false });
 
   useEffect(() => {
-    if (!msg?.ok || impInsights != null || pendingImport != null) return;
+    if (!msg?.ok || impInsights != null || pendingImport != null || pendingCpConfirm != null) return;
     const id = setTimeout(() => doneRef.current?.(), CLOSE_DELAY_MS);
     return () => clearTimeout(id);
-  }, [msg, impInsights, pendingImport]);
+  }, [msg, impInsights, pendingImport, pendingCpConfirm]);
+
+  const tryMatchSavedWorkout = (saved: Workout & { id?: number | string }) => {
+    const targetKm = distanceToKm(profile.targetDistance, profile.customDistanceKm);
+    let curState = loadScheduleState();
+    const cpRes = matchWorkoutToCheckpoints(curState, saved, targetKm);
+    if (cpRes.status === 'matched') {
+      curState = cpRes.state;
+      saveScheduleState(curState);
+    } else if (cpRes.status === 'confirm') {
+      setPendingCpConfirm({
+        workout: saved,
+        candidates: cpRes.candidates,
+        reason: cpRes.reason,
+      });
+    }
+    const raceRes = matchWorkoutToFinalRace(curState, saved, profile);
+    if (raceRes.matched) {
+      saveScheduleState(raceRes.state);
+    }
+  };
 
   const switchTab = (next: Tab) => {
     setTab(next);
@@ -184,6 +219,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
     setImpInsights(null);
     setImpFileName('');
     setPendingImport(null);
+    setManualImpType(null);
   };
 
   const onImport = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -198,29 +234,45 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
 
     try {
       const existing = await db.workouts.toArray();
-      const pool = existing.map((w) => ({ date: w.date, distanceKm: w.distanceKm }));
+      const batchPool: { date: number; distanceKm: number }[] = [];
       const items: PendingImportItem[] = [];
       const skipped: ImportSkippedItem[] = [];
 
       for (let idx = 0; idx < files.length; idx++) {
         const file = files[idx];
         try {
+          const hrOpts = { restingHr: profile.restingHr, hrMethod: profile.hrMethod };
           const analyzed = /\.fit$/i.test(file.name)
-            ? analyzeFitImport(await file.arrayBuffer(), profile.maxHr)
-            : analyzeGpxImport(await file.text(), profile.maxHr);
+            ? analyzeFitImport(await file.arrayBuffer(), profile.maxHr, hrOpts)
+            : analyzeGpxImport(await file.text(), profile.maxHr, undefined, hrOpts);
 
-          if (isDuplicate(pool, analyzed.draft)) {
-            skipped.push({ fileName: file.name, reason: 'Sesi sudah tercatat' });
+          const matchedExisting = existing.find((w) =>
+            isDuplicate([{ date: w.date, distanceKm: w.distanceKm }], analyzed.draft),
+          );
+          if (matchedExisting) {
+            const reason =
+              matchedExisting.workoutType === 'walk'
+                ? 'Sudah tercatat sebagai Jalan Kaki (non-lari)'
+                : matchedExisting.linkedScheduleId
+                  ? 'Sudah tercatat & tertaut ke jadwal'
+                  : 'Sudah tercatat di Riwayat (belum tertaut ke jadwal)';
+            skipped.push({ fileName: file.name, reason });
             continue;
           }
 
-          pool.push({ date: analyzed.draft.date, distanceKm: analyzed.draft.distanceKm });
-          const defaultRunSubType: RunningWorkoutType = impType !== 'walk' ? impType : 'easy';
+          if (isDuplicate(batchPool, analyzed.draft)) {
+            skipped.push({ fileName: file.name, reason: 'Berkas duplikat dalam pilihan impor yang sama' });
+            continue;
+          }
+
+          batchPool.push({ date: analyzed.draft.date, distanceKm: analyzed.draft.distanceKm });
+          const defaultRunSubType: RunningWorkoutType =
+            manualImpType && manualImpType !== 'walk' ? manualImpType : 'easy';
           const selectedType: WorkoutType =
-            analyzed.detection.category === 'walk'
-              ? 'walk'
-              : impType !== 'easy'
-                ? impType
+            manualImpType != null
+              ? manualImpType
+              : analyzed.detection.category === 'walk'
+                ? 'walk'
                 : analyzed.detection.recommendedWorkoutType;
 
           items.push({
@@ -241,7 +293,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
 
       if (items.length === 0) {
         if (skipped.length === 1) {
-          fail(skipped[0].reason === 'Sesi sudah tercatat' ? 'Sesi ini sudah tercatat.' : skipped[0].reason);
+          fail(`${skipped[0].reason}.`);
         } else {
           fail(`Tidak ada berkas yang dapat diimpor (${skipped.length} berkas dilewati: ${skipped[0]?.reason ?? 'format tidak valid'}).`);
         }
@@ -287,9 +339,9 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
       );
 
       if (toSave.length === 1) {
-        await db.workouts.add(toSave[0]);
+        const newId = await db.workouts.add(toSave[0]);
+        tryMatchSavedWorkout({ ...toSave[0], id: newId });
         const only = pendingImport.items[0];
-        setImpType(only.selectedType);
         setImpInsights(only.analyzed.insights);
         setImpFileName(only.fileName);
         setMsg({
@@ -297,7 +349,11 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
           ok: true,
         });
       } else {
-        await db.workouts.bulkAdd(toSave);
+        const keys = await db.workouts.bulkAdd(toSave, { allKeys: true });
+        toSave.forEach((w, i) => {
+          const id = Array.isArray(keys) ? keys[i] : undefined;
+          if (id != null) tryMatchSavedWorkout({ ...w, id });
+        });
         const walkCount = pendingImport.items.filter((it) => it.selectedType === 'walk').length;
         const runCount = pendingImport.items.length - walkCount;
         const parts: string[] = [];
@@ -314,6 +370,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
       }
 
       setPendingImport(null);
+      setManualImpType(null);
       onSaved();
     } catch (err) {
       fail(err instanceof Error ? err.message : 'Gagal menyimpan sesi.');
@@ -348,12 +405,14 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
 
     const ts = date === today ? Date.now() : new Date(`${date}T12:00:00`).getTime();
     try {
-      await db.workouts.add(finalizeWorkout({
+      const payload = finalizeWorkout({
         date: ts, source: 'manual', workoutType: manType,
         distanceKm, durationSec, avgPaceSecPerKm: durationSec / distanceKm,
         avgHr: null, maxHr: null, avgCadence: null, elevationGain: null, rpe, laps: [],
         ...(shoeId ? { shoeId } : {}),
-      }, profile));
+      }, profile);
+      const newId = await db.workouts.add(payload);
+      tryMatchSavedWorkout({ ...payload, id: newId });
     } catch (err) {
       return fail(err instanceof Error ? err.message : 'Gagal menyimpan sesi.');
     }
@@ -410,7 +469,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
         </form>
       ) : (
         <div id="catat-panel-impor" role="tabpanel" aria-labelledby="catat-tab-impor" className="space-y-4">
-          <TypePicker value={impType} onChange={setImpType} />
+          <TypePicker value={manualImpType ?? 'easy'} onChange={setManualImpType} />
           {shoePicker}
           <RpeScale
             value={impRpe}
@@ -444,6 +503,52 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
               )}
             </div>
           )}
+        </div>
+      )}
+
+      {pendingCpConfirm && (
+        <div
+          role="alertdialog"
+          aria-label="Konfirmasi tautan checkpoint"
+          className="space-y-2 rounded-2xl border border-sky-400/35 bg-sky-500/10 p-3.5 text-xs text-sky-100"
+        >
+          <p className="font-semibold">
+            {pendingCpConfirm.reason === 'tie'
+              ? 'Lebih dari satu checkpoint memiliki jarak tanggal sama. Pilih checkpoint yang sesuai:'
+              : 'Aktivitas ini mendekati sesi checkpoint berblok. Tautkan ke checkpoint?'}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {pendingCpConfirm.candidates.map((cand) => (
+              <button
+                key={cand.checkpoint.id}
+                type="button"
+                onClick={() => {
+                  const targetKm = distanceToKm(profile.targetDistance, profile.customDistanceKm);
+                  const next = applyCheckpointMatch(
+                    loadScheduleState(),
+                    cand.checkpoint.id,
+                    pendingCpConfirm.workout,
+                    targetKm,
+                  );
+                  saveScheduleState(next);
+                  setPendingCpConfirm(null);
+                  setMsg({ text: 'Aktivitas ditautkan ke checkpoint.', ok: true });
+                }}
+                className="min-h-[36px] rounded-xl bg-[#BEF264] px-3 text-xs font-extrabold text-[#09090B]"
+              >
+                {cand.checkpoint.role === 'dress_rehearsal' ? 'Gladi Resik' : 'Checkpoint TT'} ·{' '}
+                {cand.checkpoint.distanceKm} km
+                {cand.effectiveDate ? ` (${cand.effectiveDate})` : ''}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setPendingCpConfirm(null)}
+              className="min-h-[36px] rounded-xl border border-white/15 bg-[#18181D] px-3 text-xs font-semibold text-zinc-200"
+            >
+              Lewati
+            </button>
+          </div>
         </div>
       )}
 

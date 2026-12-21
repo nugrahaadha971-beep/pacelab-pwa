@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DAY_MS,
-  acwr,
   banisterTrimp,
+  calcWeeklyVolumeKm28,
   cardiacDrift,
   efTrend,
   efficiencyFactor,
@@ -40,38 +40,6 @@ test('safeDivide mencegah NaN, Infinity, dan pembagian nol', () => {
   assert.equal(safeDivide(Infinity, 0, 99), 99);
 });
 
-test('ACWR pengguna baru dengan 0 sesi dan riwayat < 14 hari → unknown tanpa NaN', () => {
-  const now = Date.UTC(2026, 10, 20);
-  const empty = acwr([], HR_PROFILE, now);
-  assert.equal(empty.status, 'unknown');
-  assert.equal(empty.ratio, null);
-  assert.equal(empty.acute, 0);
-  assert.equal(empty.chronicWeekly, 0);
-
-  const shortHistory = acwr(
-    [mk({ date: now - 3 * DAY_MS }), mk({ date: now - 10 * DAY_MS })],
-    HR_PROFILE,
-    now,
-  );
-  assert.equal(shortHistory.status, 'unknown');
-  assert.equal(shortHistory.ratio, null);
-});
-
-test('ACWR lonjakan beban > 1,5 mendeteksi high_fatigue', () => {
-  const now = 500 * DAY_MS;
-  const baseSessions = [
-    mk({ date: now - 25 * DAY_MS, durationSec: 1800, avgHr: null, rpe: 4 }),
-    mk({ date: now - 18 * DAY_MS, durationSec: 1800, avgHr: null, rpe: 4 }),
-    mk({ date: now - 11 * DAY_MS, durationSec: 1800, avgHr: null, rpe: 4 }),
-  ];
-  const spikeSessions = Array.from({ length: 5 }, (_, i) =>
-    mk({ date: now - i * DAY_MS, durationSec: 3600, avgHr: null, rpe: 8 }),
-  );
-  const res = acwr([...baseSessions, ...spikeSessions], HR_PROFILE, now);
-  assert.ok(res.ratio != null && res.ratio > 1.5);
-  assert.equal(res.status, 'high_fatigue');
-});
-
 test('sessionTrimp dan banisterTrimp aman terhadap ketiadaan HR/RPE serta input nol atau NaN', () => {
   assert.equal(sessionTrimp({ durationSec: 2400, avgHr: null, rpe: 5 }, HR_PROFILE), 50);
   assert.equal(sessionTrimp({ durationSec: 2400, avgHr: null, rpe: null }, HR_PROFILE), 0);
@@ -103,3 +71,46 @@ test('efficiencyFactor, efTrend, dan cardiacDrift aman terhadap nilai nol dan no
   assert.equal(trendEmpty.changePct, null);
   assert.equal(trendEmpty.improving, false);
 });
+
+test('calcWeeklyVolumeKm28 menskalakan riwayat 14 hari (30 km non-walk + sesi walk) menjadi 15 km/minggu', () => {
+  const now = 500 * DAY_MS;
+  const ws: Workout[] = [
+    mk({ date: now - 13 * DAY_MS, distanceKm: 10, workoutType: 'easy' }),
+    mk({ date: now - 8 * DAY_MS, distanceKm: 10, workoutType: 'tempo' }),
+    mk({ date: now - 2 * DAY_MS, distanceKm: 10, workoutType: 'long_run' }),
+    // Jalan kaki dan sesi masa depan / jarak 0 tidak boleh masuk ke volume lari maupun firstDate
+    mk({ date: now - 25 * DAY_MS, distanceKm: 12, workoutType: 'walk' }),
+    mk({ date: now + 2 * DAY_MS, distanceKm: 8, workoutType: 'easy' }),
+    mk({ date: now - 5 * DAY_MS, distanceKm: 0, workoutType: 'easy' }),
+  ];
+
+  // hariRiwayat = 14 hari -> weeks = Math.min(4, Math.max(14, 14) / 7) = 2 -> 30 / 2 = 15 km/minggu
+  assert.equal(calcWeeklyVolumeKm28(ws, now), 15);
+  assert.equal(calcWeeklyVolumeKm28([], now), 0);
+  assert.equal(calcWeeklyVolumeKm28([mk({ date: now - 3 * DAY_MS, workoutType: 'walk', distanceKm: 6 })], now), 0);
+});
+
+test('banisterTrimp & sessionTrimp menolak restingHr <= 0; cardiacDrift menolak durasi < 1200 dtk, walkShare >= 0,15, dan HR di luar 35..220', () => {
+  assert.equal(banisterTrimp(30, 150, 0, 190), 0);
+  assert.equal(sessionTrimp({ durationSec: 1800, avgHr: 150, rpe: null }, { restingHr: 0, maxHr: 190 }), 0);
+
+  const valid4Laps = [
+    { km: 1, paceSec: 360, avgHr: 140 },
+    { km: 2, paceSec: 360, avgHr: 142 },
+    { km: 3, paceSec: 360, avgHr: 150 },
+    { km: 4, paceSec: 360, avgHr: 154 },
+  ];
+  assert.ok(cardiacDrift(valid4Laps, { durationSec: 1440, walkShare: 0.05 }) != null);
+  assert.equal(cardiacDrift(valid4Laps, { durationSec: 1199, walkShare: 0 }), null);
+  assert.equal(cardiacDrift(valid4Laps, { durationSec: 1800, walkShare: 0.15 }), null);
+  assert.equal(
+    cardiacDrift([
+      { km: 1, paceSec: 360, avgHr: 0 },
+      { km: 2, paceSec: 360, avgHr: 142 },
+      { km: 3, paceSec: 360, avgHr: 150 },
+      { km: 4, paceSec: 360, avgHr: 245 },
+    ]),
+    null,
+  );
+});
+

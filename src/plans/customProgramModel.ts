@@ -1,10 +1,14 @@
 // Model, normalisasi, konversi ke PlanSession, & ekspor/impor JSON untuk CustomProgram (murni tanpa ketergantungan DB).
-import { hrRange, type HrZoneNumber, type Zone } from './hrZones.ts';
-import { addDays, dayNum, getMondayIso, isValidIso } from './scheduleDates.ts';
+import { DEFAULT_MAX_HR, hrRange, type HrMethod, type HrZoneNumber, type Zone } from './hrZones.ts';
+import { addDays, dayNum, getMondayIso, isoFromLocal, isValidIso } from './scheduleDates.ts';
 import { buildCustomSessionRecord } from './scheduleTemplates.ts';
-import type { PlanSession } from './scheduleTemplates.ts';
-import type { ScheduleState } from './scheduleMutations.ts';
+import type { CheckpointRole, PlanSession } from './scheduleTemplates.ts';
+import type { RaceCheckpoint, ScheduleState } from './scheduleMutations.ts';
 import { getZoneBpm, summarizeWorkout } from './workoutTypes.ts';
+import {
+  extractSessionGuidanceFields,
+  pickDefinedGuidanceFields,
+} from './sessionGuidance.ts';
 import {
   DAY_LABEL_ID,
   DAY_ORDER_MON_FIRST,
@@ -18,6 +22,11 @@ import {
   type CustomProgramLevel,
   type CustomProgramStatus,
   type CustomProgramWeek,
+  type FocusId,
+  type HardPairMode,
+  type ProgramGeneratorConfig,
+  type ProgramGeneratorMode,
+  type ProgramProgressionRate,
 } from './customProgramTypes.ts';
 import {
   customDayToWorkoutBlocks,
@@ -42,7 +51,96 @@ const VALID_DAY_TYPES: readonly CustomDaySessionType[] = [
   'tempo',
   'long_run',
   'recovery',
+  'race',
 ];
+
+const VALID_FOCUS_IDS: readonly FocusId[] = [
+  'aerobic_base',
+  'cadence_strides',
+  'race_pace',
+  'tempo',
+  'vo2max',
+];
+const VALID_HARD_PAIR_MODES: readonly HardPairMode[] = [
+  'alternate_2_1',
+  'alternate_1_1',
+  'two_quality',
+];
+const VALID_GEN_MODES: readonly ProgramGeneratorMode[] = ['target_race', 'focus_block'];
+const VALID_PROGRESSIONS: readonly ProgramProgressionRate[] = [
+  'conservative',
+  'normal',
+  'progressive',
+];
+
+function defaultTrainingDaysForCount(count: 3 | 4 | 5): number[] {
+  if (count === 4) return [2, 4, 5, 6];
+  if (count === 5) return [2, 3, 4, 5, 6];
+  return [2, 5, 6];
+}
+
+export function normalizeProgramGeneratorConfig(raw: unknown): ProgramGeneratorConfig | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const r = raw as Record<string, unknown>;
+  const mode: ProgramGeneratorMode =
+    typeof r.mode === 'string' && VALID_GEN_MODES.includes(r.mode as ProgramGeneratorMode)
+      ? (r.mode as ProgramGeneratorMode)
+      : 'target_race';
+  const weeks =
+    typeof r.weeks === 'number' && Number.isInteger(r.weeks)
+      ? Math.max(1, Math.min(12, r.weeks))
+      : 6;
+  const daysPerWeek: 3 | 4 | 5 =
+    r.daysPerWeek === 4 ? 4 : r.daysPerWeek === 5 ? 5 : 3;
+  const includeOptionalDay = r.includeOptionalDay === true;
+  const trainingDaysRaw = Array.isArray(r.trainingDays)
+    ? [...new Set(r.trainingDays.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b)
+    : [];
+  const trainingDays =
+    trainingDaysRaw.length > 0 ? trainingDaysRaw : defaultTrainingDaysForCount(daysPerWeek);
+
+  const focusPrimary: FocusId =
+    typeof r.focusPrimary === 'string' && VALID_FOCUS_IDS.includes(r.focusPrimary as FocusId)
+      ? (r.focusPrimary as FocusId)
+      : 'race_pace';
+  let focusSecondary: FocusId | 'none' =
+    r.focusSecondary === 'none'
+      ? 'none'
+      : typeof r.focusSecondary === 'string' && VALID_FOCUS_IDS.includes(r.focusSecondary as FocusId)
+        ? (r.focusSecondary as FocusId)
+        : 'none';
+  if (focusSecondary === focusPrimary) {
+    focusSecondary = 'none';
+  }
+
+  const hardPairMode: HardPairMode =
+    typeof r.hardPairMode === 'string' && VALID_HARD_PAIR_MODES.includes(r.hardPairMode as HardPairMode)
+      ? (r.hardPairMode as HardPairMode)
+      : 'alternate_2_1';
+  const progression: ProgramProgressionRate =
+    typeof r.progression === 'string' && VALID_PROGRESSIONS.includes(r.progression as ProgramProgressionRate)
+      ? (r.progression as ProgramProgressionRate)
+      : 'normal';
+  const heatAdjusted = r.heatAdjusted === true;
+  const standingDrillsOnly = r.standingDrillsOnly !== false;
+  const autoCheckpoints =
+    typeof r.autoCheckpoints === 'boolean' ? r.autoCheckpoints : mode === 'target_race';
+
+  return {
+    mode,
+    weeks,
+    daysPerWeek,
+    includeOptionalDay,
+    trainingDays,
+    focusPrimary,
+    focusSecondary,
+    hardPairMode,
+    progression,
+    heatAdjusted,
+    standingDrillsOnly,
+    autoCheckpoints,
+  };
+}
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
 
@@ -124,6 +222,15 @@ function normalizeCustomDay(raw: unknown, fallbackDow: 0 | 1 | 2 | 3 | 4 | 5 | 6
       ? (r.cooldownZone as HrZoneNumber)
       : undefined;
 
+  const checkpointRole: CheckpointRole | undefined =
+    r.checkpointRole === 'checkpoint_tt' || r.checkpointRole === 'dress_rehearsal'
+      ? r.checkpointRole
+      : undefined;
+  const checkpointContinuous =
+    checkpointRole && typeof r.checkpointContinuous === 'boolean'
+      ? r.checkpointContinuous
+      : undefined;
+
   return {
     dayOfWeek: dowRaw,
     dayLabel: DAY_LABEL_ID[dowRaw],
@@ -144,6 +251,9 @@ function normalizeCustomDay(raw: unknown, fallbackDow: 0 | 1 | 2 | 3 | 4 | 5 | 6
     ...(cooldownSec !== undefined ? { cooldownSec } : {}),
     ...(cooldownZone !== undefined ? { cooldownZone } : {}),
     ...(typeof r.notes === 'string' && r.notes.trim() ? { notes: r.notes.trim() } : {}),
+    ...(checkpointRole ? { checkpointRole } : {}),
+    ...(checkpointContinuous !== undefined ? { checkpointContinuous } : {}),
+    ...extractSessionGuidanceFields(r),
   };
 }
 
@@ -193,7 +303,10 @@ export function normalizeCustomProgram(raw: unknown): CustomProgram | null {
     const days = DAY_ORDER_MON_FIRST.map((dow) => {
       if (restDaysRaw.includes(dow)) {
         const existing = byDow.get(dow);
-        return existing?.sessionType === 'rest' ? existing : makeDefaultRestDay(dow);
+        if (existing && (existing.sessionType === 'rest' || existing.sessionType === 'race' || existing.checkpointRole)) {
+          return existing;
+        }
+        return makeDefaultRestDay(dow);
       }
       return byDow.get(dow) ?? makeDefaultActiveDay(dow, dow === 6 ? 'long_run' : dow === 2 ? 'quality_8020' : 'easy_z2');
     });
@@ -206,11 +319,13 @@ export function normalizeCustomProgram(raw: unknown): CustomProgram | null {
     });
   }
 
-  const startDate = isValidIso(r.startDate) ? r.startDate : getMondayIso('2026-11-16');
+  const startDate = isValidIso(r.startDate) ? r.startDate : getMondayIso(isoFromLocal(Date.now()));
   const generationLevel =
     typeof r.generationLevel === 'number' && Number.isInteger(r.generationLevel) && r.generationLevel >= 1
       ? r.generationLevel
       : 1;
+
+  const generatorConfig = normalizeProgramGeneratorConfig(r.generatorConfig);
 
   return {
     id,
@@ -226,6 +341,7 @@ export function normalizeCustomProgram(raw: unknown): CustomProgram | null {
     ...(typeof r.sourceTemplateId === 'string' && r.sourceTemplateId.trim()
       ? { sourceTemplateId: r.sourceTemplateId.trim() }
       : {}),
+    ...(generatorConfig ? { generatorConfig } : {}),
     ...(typeof r.createdAt === 'number' && Number.isFinite(r.createdAt) ? { createdAt: r.createdAt } : {}),
     ...(typeof r.updatedAt === 'number' && Number.isFinite(r.updatedAt) ? { updatedAt: r.updatedAt } : {}),
   };
@@ -245,13 +361,16 @@ export function customProgramToPlanSessions(
   for (const week of program.weeks) {
     const weekMonday = addDays(week0Monday, (week.weekNumber - 1) * 7);
     for (const day of week.days) {
-      if (day.sessionType === 'rest' || program.restDays.includes(day.dayOfWeek)) continue;
+      if (day.sessionType === 'rest') continue;
+      if (program.restDays.includes(day.dayOfWeek) && day.sessionType !== 'race' && !day.checkpointRole) {
+        continue;
+      }
       const offsetFromMonday = (day.dayOfWeek + 6) % 7;
       const date = addDays(weekMonday, offsetFromMonday);
       if (dayNum(date) < startDayNum) continue;
 
       const kind = customDayTypeToSessionKind(day.sessionType);
-      const zone: Zone = kind === 'speed' ? 'interval' : 'easy';
+      const zone: Zone = kind === 'race' ? 'race' : kind === 'speed' ? 'interval' : 'easy';
       const resolvedZone = resolveCustomDayHrZone(day);
       const borderlineZ4Z5 = isBorderlineZ4Z5ShortInterval(day, maxHr, restingHr ?? null);
       const preferHrZone = isImported || day.hrZone != null;
@@ -286,18 +405,22 @@ export function customProgramToPlanSessions(
       const paceForEstimate = pace ? Math.round((pace[0] + pace[1]) / 2) : 390;
       const blocksSummary =
         structuredSteps.length > 0
-          ? summarizeWorkout(structuredSteps, maxHr ?? 195, restingHr ?? null, paceForEstimate)
+          ? summarizeWorkout(structuredSteps, maxHr ?? DEFAULT_MAX_HR, restingHr ?? null, paceForEstimate)
           : null;
       const hasMultiOrRepeat =
         structuredSteps.length > 1 || structuredSteps[0]?.type === 'repeat';
+      const isFixedTargetSession =
+        day.sessionType === 'race' || day.checkpointRole != null;
       const effectiveDurationMin =
-        day.durationMin == null || hasMultiOrRepeat
+        !isFixedTargetSession && (day.durationMin == null || hasMultiOrRepeat)
           ? (blocksSummary?.durationMin ?? day.durationMin)
           : day.durationMin;
       const effectiveDistanceKm =
-        day.distanceKm != null && day.distanceKm > 0
-          ? day.distanceKm
-          : (blocksSummary?.distanceKm ?? null);
+        !isFixedTargetSession && blocksSummary && blocksSummary.distanceKm > 0
+          ? blocksSummary.distanceKm
+          : day.distanceKm != null && day.distanceKm > 0
+            ? day.distanceKm
+            : (blocksSummary?.distanceKm ?? null);
 
       sessions.push(
         buildCustomSessionRecord(
@@ -315,6 +438,11 @@ export function customProgramToPlanSessions(
             steps,
             structuredSteps,
             note: day.notes,
+            ...(day.checkpointRole ? { checkpointRole: day.checkpointRole } : {}),
+            ...(day.checkpointRole && day.checkpointContinuous !== undefined
+              ? { checkpointContinuous: day.checkpointContinuous }
+              : {}),
+            ...pickDefinedGuidanceFields(day),
           },
           id,
         ),
@@ -335,8 +463,53 @@ export function applyCustomProgramToSchedule(
     .filter((d) => !program.restDays.includes(d))
     .sort((a, b) => a - b);
 
-  const customSessions = customProgramToPlanSessions(program, maxHr, restingHr);
-  const { clearedByUser: _cl, deletedIds: _del, ...rest } = state;
+  const rawSessions = customProgramToPlanSessions(program, maxHr, restingHr);
+  const existingCheckpoints = state.raceCheckpoints ?? [];
+  const existingBySession = new Map<string, RaceCheckpoint>();
+  for (const cp of existingCheckpoints) {
+    if (cp.sessionId) existingBySession.set(cp.sessionId, cp);
+  }
+  const mergedCheckpoints: RaceCheckpoint[] = existingCheckpoints.filter((cp) => cp.workoutId != null);
+  const mergedIds = new Set(mergedCheckpoints.map((cp) => cp.id));
+
+  const customSessions = rawSessions.map((session) => {
+    if (!session.checkpointRole) return session;
+    const prev = existingBySession.get(session.id);
+    if (prev) {
+      if (!mergedIds.has(prev.id)) {
+        mergedCheckpoints.push(prev);
+        mergedIds.add(prev.id);
+      }
+      return { ...session, checkpointId: prev.id };
+    }
+    const distanceKm =
+      session.distanceKm != null && session.distanceKm > 0
+        ? Math.round(session.distanceKm * 100) / 100
+        : 0;
+    if (distanceKm <= 0) return session;
+    const cpId = `cp-${program.id}-${session.id}`.slice(0, 120);
+    const targetPaceSecPerKm =
+      session.pace && session.pace[0] > 0 && session.pace[1] > 0
+        ? Math.round((session.pace[0] + session.pace[1]) / 2)
+        : null;
+    if (!mergedIds.has(cpId)) {
+      mergedCheckpoints.push({
+        id: cpId,
+        sessionId: session.id,
+        role: session.checkpointRole,
+        continuous: session.checkpointContinuous === true,
+        distanceKm,
+        targetPaceSecPerKm,
+        workoutId: null,
+        actualTimeSec: null,
+        predictedTargetSec: null,
+      });
+      mergedIds.add(cpId);
+    }
+    return { ...session, checkpointId: cpId };
+  });
+
+  const { clearedByUser: _cl, deletedIds: _del, raceCheckpoints: _oldCp, ...rest } = state;
 
   return {
     ...rest,
@@ -346,6 +519,7 @@ export function applyCustomProgramToSchedule(
     customOnly: true,
     programTitle: program.name,
     customSessions,
+    ...(mergedCheckpoints.length > 0 ? { raceCheckpoints: mergedCheckpoints } : {}),
   };
 }
 
@@ -367,6 +541,7 @@ export function exportCustomProgramJson(program: CustomProgram): string {
 export interface ImportProgramHrProfile {
   maxHr?: number | null;
   restingHr?: number | null;
+  hrMethod?: HrMethod;
 }
 
 export function importCustomProgramJson(
@@ -400,7 +575,7 @@ export function importCustomProgramJson(
   }
 
   const maxHr = hrProfile?.maxHr;
-  const restingHr = hrProfile?.restingHr ?? null;
+  const restingHr = hrProfile?.hrMethod === 'hrmax' ? null : (hrProfile?.restingHr ?? null);
   const hasMaxHr = maxHr != null && Number.isFinite(maxHr) && maxHr > 0;
 
   const weeks = parsed.weeks.map((week) => ({

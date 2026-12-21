@@ -1,12 +1,19 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown, Search, Share2, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, Search, Share2, SlidersHorizontal, X, Zap } from 'lucide-react';
 import { db } from '../db/database';
 import { editWorkout } from '../db/workoutEdit';
-import { calcZoneWeightedTrimpV2 } from '../analytics/engineV2';
-import type { UserProfile, Workout, WorkoutType } from '../analytics/types';
-import { currentVdot, defaultWeeklyKmFor, predictAll, RACE_KM, velocityFor, ZONE_FRACTION } from '../analytics/predictor';
-import { analyzeWorkoutSession } from '../analytics/sessionAnalysis';
-import { DAY_MS, tanakaMaxHr } from '../analytics/workload';
+import { calcZoneWeightedTrimpV2, resolveHrBoundsV2 } from '../analytics/engineV2';
+import type { SessionPattern, UserProfile, Workout, WorkoutType } from '../analytics/types';
+import { currentVdot, defaultWeeklyKmFor, distanceToKm, RACE_KM, velocityFor, ZONE_FRACTION } from '../analytics/predictor';
+import { predictRaceDistance } from '../analytics/racePrediction';
+import { analyzeWorkoutSession, type SessionAnalysis } from '../analytics/sessionAnalysis';
+import {
+  detectPatternFromPlanSession,
+  fallbackPatternFromWorkoutType,
+  PATTERN_FILTER_CHIPS,
+  PATTERN_PROFILES,
+} from '../analytics/sessionPatterns';
+import { calcWeeklyVolumeKm28 } from '../analytics/workload';
 import { parseDuration } from '../parsers/manual';
 import { applyAcceptedSuggestions, buildAdaptiveSuggestions, evaluateAdaptation, gatherAdaptiveInput } from '../plans/adaptiveEngine';
 import { customProgramToPlanSessions, getActiveCustomProgramId, loadCustomProgramsLocal } from '../plans/customProgramStore';
@@ -15,11 +22,11 @@ import { loadK5 } from '../plans/k5Store';
 import { mafHr } from '../plans/maf';
 import { fmtPace, nearestRow, paceSecPerKm } from '../plans/pace';
 import { resolvePlan, selectBestPlan } from '../plans/planSelector';
-import { applyScheduleState, buildPlan, completedIds, dayNum, flattenPlan, isoFromLocal, isoFromRaceTs, type CurriculumId, type PlanSession } from '../plans/schedule';
+import { applyScheduleState, buildPlan, completedIds, dayNum, flattenPlan, formatDateId, isoFromLocal, isoFromRaceTs, type CurriculumId, type PlanSession } from '../plans/schedule';
 import { loadMafAdj, loadPlanMode, loadScheduleState } from '../plans/scheduleStore';
 import { loadShoes } from '../plans/shoeStore';
 import { fmtDate, fmtHms, todayStr } from './format';
-import { filterWorkouts, type DistFilter, type SourceFilter, type TypeFilter } from './historyFilter';
+import { filterWorkouts, type DistFilter, type PatternFilter, type SourceFilter, type TypeFilter } from './historyFilter';
 import { SessionDetailView } from './SessionAnalysisTab';
 import ShareRunModal from './ShareRunModal';
 import {
@@ -73,12 +80,12 @@ const textareaCls =
 function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
   const now = Date.now();
   const todayIso = todayStr();
-  const preds = predictAll(workouts, now);
+  const pred5k = predictRaceDistance(workouts, '5K', { weatherCondition: 'cool', now });
 
   const vd = currentVdot(workouts, now);
   const easyVdot = vd != null ? 60000 / velocityFor(vd, ZONE_FRACTION.easy) : 360;
   const saved = loadK5();
-  const k5 = parseDuration(saved ?? (preds['5K'] ? fmtHms(preds['5K'].finalSec) : ''));
+  const k5 = parseDuration(saved ?? (pred5k.estimatedSec != null ? fmtHms(pred5k.estimatedSec) : ''));
   const row = k5 != null ? nearestRow(k5) : null;
   const easyPace = paceSecPerKm('rec', row) ?? easyVdot;
 
@@ -89,7 +96,7 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
   const mafAdjustment = loadMafAdj();
   const selection = selectBestPlan(workouts, profile, {
     now,
-    projected5kSec: preds['5K']?.finalSec ?? null,
+    projected5kSec: pred5k.estimatedSec ?? null,
   });
   const baseCurriculum = resolvePlan(planMode, selection);
 
@@ -112,8 +119,7 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
     plannedSessions = customProgramToPlanSessions(activeProgram, maxHr, restingHr);
     effectiveCurriculum = 'custom';
   } else if (raceIso) {
-    const last28 = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= 28 * DAY_MS);
-    const startWeeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
+    const startWeeklyKm = calcWeeklyVolumeKm28(workouts, now);
     const maxWeeklyKm =
       profile.weeklyTargetKm ?? defaultWeeklyKmFor(profile.targetDistance, profile.customDistanceKm);
     const base = buildPlan({
@@ -148,13 +154,19 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
     effectiveCurriculum = 'custom';
   }
 
+  const raceKmVal = distanceToKm(profile.targetDistance, profile.customDistanceKm);
+  const targetRacePaceSecPerKm =
+    profile.targetTimeSec > 0 && raceKmVal > 0 ? profile.targetTimeSec / raceKmVal : null;
+
   return {
     profile,
     curriculum: effectiveCurriculum,
     mafAdjustment,
     easyPaceSecPerKm: easyPace,
     mafPaceSecPerKm: null,
+    targetRacePaceSecPerKm,
     plannedSessions,
+    previousWorkouts: workouts,
   };
 }
 
@@ -172,26 +184,38 @@ export default function Riwayat({
   const [q, setQ] = useState('');
   const [f, setF] = useState<Filters>(NO_FILTER);
   const [activityMode, setActivityMode] = useState<'all' | 'run' | 'walk'>('all');
+  const [patternFilter, setPatternFilter] = useState<PatternFilter>('all');
   const [panel, setPanel] = useState(false);
   const [sel, setSel] = useState<Workout | null>(null);
   const [shareTarget, setShareTarget] = useState<Workout | null>(null);
   const [ask, setAsk] = useState<Workout | null>(null);
 
   const sorted = useMemo(() => [...workouts].sort((a, b) => b.date - a.date), [workouts]);
+  const analysisCtx = useMemo(() => buildAnalysisContext(profile, workouts), [profile, workouts]);
+  const analysisByWorkout = useMemo(() => {
+    const map = new Map<Workout, SessionAnalysis>();
+    for (const w of sorted) {
+      map.set(w, analyzeWorkoutSession(w, analysisCtx));
+    }
+    return map;
+  }, [sorted, analysisCtx]);
+
   const effectiveFilter = useMemo(
     () => ({
       q,
       ...f,
+      pattern: patternFilter,
+      resolvePattern: (w: Workout) =>
+        analysisByWorkout.get(w)?.pattern ?? fallbackPatternFromWorkoutType(w.workoutType),
       ...(activityMode === 'walk'
         ? { type: 'walk' as TypeFilter }
         : activityMode === 'run'
           ? { excludeTypes: ['walk' as WorkoutType] }
           : {}),
     }),
-    [q, f, activityMode],
+    [q, f, patternFilter, activityMode, analysisByWorkout],
   );
   const list = useMemo(() => filterWorkouts(sorted, effectiveFilter, RACE_KM), [sorted, effectiveFilter]);
-  const analysisCtx = useMemo(() => buildAnalysisContext(profile, workouts), [profile, workouts]);
 
   const active: { key: keyof Filters; label: string }[] = [];
   if (f.dist !== 'all') active.push({ key: 'dist', label: f.dist });
@@ -287,6 +311,32 @@ export default function Riwayat({
         })}
       </div>
 
+      {/* Filter Chip Pola Sesi */}
+      <div
+        role="group"
+        aria-label="Filter pola latihan"
+        className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar"
+      >
+        {PATTERN_FILTER_CHIPS.map((opt) => {
+          const on = patternFilter === opt.id;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setPatternFilter(opt.id)}
+              className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                on
+                  ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                  : 'border-white/10 bg-[#121216] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+              }`}
+            >
+              {opt.label}
+            </button>
+          );
+        })}
+      </div>
+
       {active.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           {active.map((a) => (
@@ -320,7 +370,7 @@ export default function Riwayat({
       {sorted.length > 0 && list.length === 0 && (
         <div className="space-y-3 rounded-[20px] border border-white/10 bg-[#121216] p-4 text-sm text-zinc-300">
           <p>Tidak ada sesi yang cocok dengan filter ini.</p>
-          <Button variant="secondary" onClick={() => { setQ(''); setF(NO_FILTER); setActivityMode('all'); }}>
+          <Button variant="secondary" onClick={() => { setQ(''); setF(NO_FILTER); setActivityMode('all'); setPatternFilter('all'); }}>
             Reset filter
           </Button>
         </div>
@@ -332,6 +382,15 @@ export default function Riwayat({
           const splitInfo = buildWorkoutSplitAnalysis(w);
           const title = formatWorkoutDisplayTitle(w);
           const previewBlocks = splitInfo.blocks.slice(0, 6);
+          const sessionAnalysis = analysisByWorkout.get(w);
+          const patternChip = sessionAnalysis?.patternChipLabel ?? PATTERN_PROFILES[fallbackPatternFromWorkoutType(w.workoutType)].chipLabel;
+          const cmpHeadline = sessionAnalysis?.comparison.headline;
+          const cmpTone =
+            sessionAnalysis?.comparison.tone === 'good'
+              ? 'text-[#BEF264]'
+              : sessionAnalysis?.comparison.tone === 'warn'
+                ? 'text-amber-300'
+                : 'text-zinc-400';
 
           return (
             <div
@@ -352,11 +411,18 @@ export default function Riwayat({
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
                     <span className="font-semibold">{fmtShortWeekdayDate(w.date)}</span>
                     <span aria-hidden>•</span>
+                    <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                      {patternChip}
+                    </span>
+                    <span aria-hidden>•</span>
                     <span className="font-bold text-[#38BDF8]">{splitInfo.strategyLabel}</span>
                   </div>
                   <h3 className="mt-0.5 truncate font-display text-sm font-extrabold text-white">
                     {title}
                   </h3>
+                  {cmpHeadline && (
+                    <p className={`mt-0.5 truncate text-[11px] font-medium ${cmpTone}`}>{cmpHeadline}</p>
+                  )}
                 </div>
 
                 <button
@@ -540,6 +606,8 @@ function DetailModal({
   const [rpe, setRpe] = useState<number | null>(w.rpe);
   const [note, setNote] = useState(w.note ?? '');
   const [type, setType] = useState<WorkoutType>(w.workoutType);
+  const [linkedScheduleId, setLinkedScheduleId] = useState<string | null>(w.linkedScheduleId ?? null);
+  const [patternOverride, setPatternOverride] = useState<SessionPattern | null>(w.sessionPatternOverride ?? null);
   const [shoes] = useState(() => loadShoes());
   const [shoeId, setShoeId] = useState(w.shoeId ?? '');
   const [saved, setSaved] = useState(false);
@@ -553,20 +621,95 @@ function DetailModal({
     shoes.find((s) => !s.retired)?.name ??
     null;
 
-  const analysis = useMemo(
-    () => analyzeWorkoutSession({ ...w, workoutType: type }, analysisCtx),
-    [w, type, analysisCtx],
+  const liveWorkout = useMemo(
+    () => ({
+      ...w,
+      workoutType: type,
+      linkedScheduleId,
+      sessionPatternOverride: patternOverride,
+    }),
+    [w, type, linkedScheduleId, patternOverride],
   );
-  const splitAnalysis = useMemo(() => buildWorkoutSplitAnalysis({ ...w, workoutType: type }), [w, type]);
+
+  const analysis = useMemo(
+    () =>
+      analyzeWorkoutSession(liveWorkout, {
+        ...analysisCtx,
+        previousWorkouts: allWorkouts,
+        workoutEditOverride: { workoutType: type, linkedScheduleId, sessionPatternOverride: patternOverride },
+      }),
+    [liveWorkout, analysisCtx, allWorkouts, type, linkedScheduleId, patternOverride],
+  );
+  const splitAnalysis = useMemo(() => buildWorkoutSplitAnalysis(liveWorkout), [liveWorkout]);
   const trimpVal = useMemo(() => {
-    const maxHr = resolveMaxHr(analysisCtx.profile, [...allWorkouts]) ?? (analysisCtx.profile.age > 0 ? tanakaMaxHr(analysisCtx.profile.age) : 190);
-    const restingHr = zoneRestingHr(analysisCtx.profile) ?? 60;
-    const val = w.trimp ?? calcZoneWeightedTrimpV2(w, { restingHr, maxHr });
-    return Math.round(val);
+    const hrBounds = resolveHrBoundsV2(analysisCtx.profile, [...allWorkouts]);
+    return Math.round(calcZoneWeightedTrimpV2(w, hrBounds));
   }, [w, analysisCtx.profile, allWorkouts]);
 
   const title = formatWorkoutDisplayTitle({ ...w, workoutType: type, note });
-  const cadenceVal = w.runAvgCadence ?? w.avgCadence;
+  const isRunWalkModal = ((w.walkCount ?? 0) > 0 || (w.walkSec ?? 0) >= 15) && type !== 'walk';
+  const cadenceVal =
+    w.avgCadence != null && w.avgCadence > 0
+      ? Math.round(w.avgCadence)
+      : w.runAvgCadence != null && w.runAvgCadence > 0
+        ? Math.round(w.runAvgCadence)
+        : null;
+  const runCadenceSub =
+    isRunWalkModal &&
+    w.runAvgCadence != null &&
+    w.runAvgCadence > 0 &&
+    Math.round(w.runAvgCadence) !== cadenceVal
+      ? Math.round(w.runAvgCadence)
+      : null;
+
+  const linkOptions = useMemo(() => {
+    const sessions = (analysisCtx.plannedSessions ?? []).filter((s) => s.kind !== 'rest');
+    const wDay = dayNum(origDateStr);
+    return [...sessions].sort((a, b) => Math.abs(dayNum(a.date) - wDay) - Math.abs(dayNum(b.date) - wDay));
+  }, [analysisCtx.plannedSessions, origDateStr]);
+
+  const linkSelectValue = patternOverride
+    ? `pattern:${patternOverride}`
+    : linkedScheduleId && linkOptions.some((s) => s.id === linkedScheduleId)
+      ? `plan:${linkedScheduleId}`
+      : 'auto';
+
+  const handleWorkoutTypeChange = (nextType: WorkoutType) => {
+    setType(nextType);
+    setSaved(false);
+    setErrMsg(null);
+    const nextPattern = fallbackPatternFromWorkoutType(nextType);
+    const currentPlan = linkedScheduleId
+      ? linkOptions.find((s) => s.id === linkedScheduleId) ?? null
+      : null;
+    if (currentPlan) {
+      const planPattern = detectPatternFromPlanSession(currentPlan, nextType);
+      if (planPattern === nextPattern) {
+        setPatternOverride(null);
+        return;
+      }
+      setLinkedScheduleId(null);
+    }
+    setPatternOverride(nextPattern);
+  };
+
+  const handleLinkOrPatternChange = (val: string) => {
+    setSaved(false);
+    setErrMsg(null);
+    if (val === 'auto') {
+      setLinkedScheduleId(null);
+      setPatternOverride(null);
+      return;
+    }
+    if (val.startsWith('plan:')) {
+      setLinkedScheduleId(val.slice(5));
+      setPatternOverride(null);
+      return;
+    }
+    if (val.startsWith('pattern:')) {
+      setPatternOverride(val.slice(8) as SessionPattern);
+    }
+  };
 
   const save = async () => {
     setErrMsg(null);
@@ -609,9 +752,13 @@ function DetailModal({
           workoutType: type,
           note,
           shoeId: shoeId || undefined,
+          linkedScheduleId,
+          sessionPatternOverride: patternOverride,
         },
         analysisCtx.profile,
       );
+      setLinkedScheduleId(updated.linkedScheduleId ?? null);
+      setPatternOverride(updated.sessionPatternOverride ?? null);
       setSaved(true);
       onSaved(updated);
     } catch (err) {
@@ -683,8 +830,11 @@ function DetailModal({
             <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
               <p className="font-sans text-[10px] text-zinc-400">Cadence</p>
               <p className="mt-0.5 text-sm font-extrabold text-[#38BDF8]">
-                {cadenceVal != null && cadenceVal > 0 ? `${Math.round(cadenceVal)} spm` : '–'}
+                {cadenceVal != null && cadenceVal > 0 ? `${cadenceVal} spm` : '–'}
               </p>
+              {runCadenceSub != null && (
+                <p className="mt-0.5 text-[10px] font-semibold text-[#BEF264]">Lari {runCadenceSub}</p>
+              )}
             </div>
             <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
               <p className="font-sans text-[10px] text-zinc-400">TRIMP</p>
@@ -762,8 +912,9 @@ function DetailModal({
                             {s.paceStr} /km
                           </span>
                           {s.isFastest && (
-                            <span className="ml-1 whitespace-nowrap rounded bg-[#09090B]/85 px-1.5 py-0.5 text-[9px] font-extrabold text-[#BEF264]">
-                              ⚡ Tercepat
+                            <span className="ml-1 inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-[#09090B]/85 px-1.5 py-0.5 text-[9px] font-extrabold text-[#BEF264]">
+                              <Zap size={9} strokeWidth={2.6} aria-hidden />
+                              <span>Tercepat</span>
                             </span>
                           )}
                         </div>
@@ -782,11 +933,17 @@ function DetailModal({
           </div>
 
           {/* Evaluasi Singkat Mesin LAJU */}
-          <div className="space-y-1 rounded-2xl border border-white/10 bg-[#09090B] p-3">
-            <p className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
-              Catatan Evaluasi Mesin LAJU
-            </p>
+          <div className="space-y-1.5 rounded-2xl border border-white/10 bg-[#09090B] p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
+                Catatan Evaluasi Mesin LAJU
+              </p>
+              <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                {analysis.patternChipLabel}
+              </span>
+            </div>
             <p className="text-xs leading-relaxed text-zinc-200">{analysis.summary}</p>
+            <p className="text-[11px] font-medium text-zinc-400">{analysis.comparison.headline}</p>
           </div>
 
           {/* Primary CTA: Bagikan Hasil Lari */}
@@ -874,9 +1031,33 @@ function DetailModal({
               <SelectField
                 label="Jenis sesi"
                 value={type}
-                onChange={(e) => { setType(e.target.value as WorkoutType); setSaved(false); setErrMsg(null); }}
+                onChange={(e) => handleWorkoutTypeChange(e.target.value as WorkoutType)}
               >
                 {TYPE_IDS.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
+              </SelectField>
+
+              <SelectField
+                label="Tautkan ke Program / Pola Latihan"
+                value={linkSelectValue}
+                onChange={(e) => handleLinkOrPatternChange(e.target.value)}
+              >
+                <option value="auto">Otomatis (deteksi tanggal &amp; tipe)</option>
+                {linkOptions.length > 0 && (
+                  <optgroup label="Tautkan ke Sesi Program">
+                    {linkOptions.map((s) => (
+                      <option key={s.id} value={`plan:${s.id}`}>
+                        {formatDateId(s.date)} · {s.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                <optgroup label="Pilih Pola Latihan Manual">
+                  {PATTERN_FILTER_CHIPS.filter((c) => c.id !== 'all').map((c) => (
+                    <option key={c.id} value={`pattern:${c.id}`}>
+                      Pola: {c.label}
+                    </option>
+                  ))}
+                </optgroup>
               </SelectField>
 
               {selectableShoes.length > 0 && (

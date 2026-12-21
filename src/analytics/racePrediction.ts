@@ -1,15 +1,18 @@
 // Single Source of Truth untuk Prediksi Lomba 5K & Proyeksi Jarak Lomba.
 // Seluruh estimasi memakai fase lari aktif (< 10:00/km atau lap kerja non-jalan)
 // dalam 42 hari terakhir dengan eksponen Riegel 1,09 untuk pelari rekreasional/pemula.
-import type { StandardRaceDistance, Workout, WorkoutType } from './types.ts';
-import { RACE_KM, vdot } from './predictor.ts';
-import { DAY_MS, safeDivide } from './workload.ts';
+import type { RaceDistance, StandardRaceDistance, Workout, WorkoutType } from './types.ts';
+import { isStandardRaceDistance, penaltyPct, RACE_KM, vdot } from './predictor.ts';
+import { calcWeeklyVolumeKm28, DAY_MS, safeDivide } from './workload.ts';
+import {
+  DRIFT_MAX_WALK_SHARE,
+  PREDICTION_ACTIVE_PACE_MAX_SEC,
+  PREDICTION_RIEGEL_EXPONENT,
+} from './thresholds.ts';
+import { resolveSessionPattern } from './sessionPatterns.ts';
 import { fmtPace } from '../plans/pace.ts';
 
-/** Batas pace fase lari aktif: < 10:00 /km (600 dtk/km). */
-export const PREDICTION_ACTIVE_PACE_MAX_SEC = 600;
-/** Eksponen Riegel terkalibrasi untuk pelari rekreasional/pemula. */
-export const PREDICTION_RIEGEL_EXPONENT = 1.09;
+export { PREDICTION_ACTIVE_PACE_MAX_SEC, PREDICTION_RIEGEL_EXPONENT };
 /** Jendela riwayat prediksi: 42 hari terakhir (cakupan 30–42 hari). */
 export const PREDICTION_WINDOW_DAYS = 42;
 /** Jarak minimal segmen lari aktif yang valid (1,5 km). */
@@ -117,6 +120,25 @@ export interface ScaledDistancePrediction {
   detailMessage: string;
 }
 
+export interface PredictRaceDistanceOptions extends Calculate5KPredictionOptions {
+  /** Jarak kustom dalam km bila target adalah 'Custom' atau string jarak kustom. */
+  customDistanceKm?: number;
+  /** Label tampilan opsional (mis. 'HM', 'FM', '15K'). */
+  distanceLabel?: string;
+  /** Opsional: pakai hasil 5K yang sudah dihitung agar pemanggil batch tidak menghitung ulang. */
+  base5K?: Unified5KPrediction;
+}
+
+export interface UnifiedRaceDistancePrediction extends ScaledDistancePrediction {
+  canonicalTarget: RaceDistance;
+  penaltyPct: number;
+  base5K: Unified5KPrediction;
+  vdotScore?: number | null;
+  confidence?: PredictionConfidence;
+  confidenceLabel?: 'Tinggi' | 'Sedang' | 'Rendah';
+  extrapolationWarning?: string | null;
+}
+
 const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 
 const TYPE_LABEL_ID: Record<WorkoutType, string> = {
@@ -166,6 +188,35 @@ function weightedAvg(items: ReadonlyArray<{ val: number | null | undefined; weig
   return wSum > 0 ? sum / wSum : null;
 }
 
+/** Hitung proporsi durasi jalan kaki pada sebuah workout (0..1). */
+export const getWorkoutWalkShare = (w: Pick<Workout, 'walkSec' | 'runSec' | 'durationSec'>): number => {
+  const walkSec =
+    w.walkSec != null && Number.isFinite(w.walkSec) && w.walkSec > 0 ? w.walkSec : 0;
+  const runSecVal =
+    w.runSec != null && Number.isFinite(w.runSec) && w.runSec > 0 ? w.runSec : 0;
+  const walkDenom = runSecVal + walkSec > 0 ? runSecVal + walkSec : w.durationSec;
+  return walkDenom > 0 ? walkSec / walkDenom : 0;
+};
+
+/** Proyeksi waktu lomba memakai rumus Riegel tunggal (eksponen PREDICTION_RIEGEL_EXPONENT = 1.09). */
+export function projectRiegelTimeSec(
+  timeSec: number,
+  fromKm: number,
+  toKm: number,
+): number | null {
+  if (
+    !Number.isFinite(timeSec) ||
+    timeSec <= 0 ||
+    !Number.isFinite(fromKm) ||
+    fromKm <= 0 ||
+    !Number.isFinite(toKm) ||
+    toKm <= 0
+  ) {
+    return null;
+  }
+  return Math.round(timeSec * Math.pow(toKm / fromKm, PREDICTION_RIEGEL_EXPONENT));
+}
+
 /**
  * Mengekstrak segmen lari aktif (pace < 10:00/km atau fase kerja non-jalan)
  * agar kalkulasi Riegel tidak tercampur jalan kaki atau pemanasan.
@@ -186,6 +237,15 @@ export function extractActiveRunSegmentFor5K(w: Workout): ActiveRunSegment | nul
     Number.isFinite(w.avgPaceSecPerKm) && w.avgPaceSecPerKm > 0
       ? w.avgPaceSecPerKm
       : safeDivide(w.durationSec, w.distanceKm, 0);
+
+  const pattern = resolveSessionPattern(w, null);
+  if (pattern === 'interval' || pattern === 'easy_strides' || /\bfartlek\b/i.test(w.note ?? '')) {
+    return null;
+  }
+
+  if (getWorkoutWalkShare(w) > DRIFT_MAX_WALK_SHARE) {
+    return null;
+  }
 
   // 1. Blok kerja interval / tempo (`intervalLaps` dengan pace aktif < 10:00/km)
   if (Array.isArray(w.intervalLaps) && w.intervalLaps.length >= 2) {
@@ -218,7 +278,7 @@ export function extractActiveRunSegmentFor5K(w: Workout): ActiveRunSegment | nul
     }
   }
 
-  // 2. Hasil segmentasi parser FIT/GPX (`runSec` & `runPaceSecPerKm` < 10:00/km)
+  // 2. Hasil segmentasi parser FIT/GPX (`runSec` & `runPaceSecPerKm` < 10:00/km; tolak run-walk dominan jalan)
   if (
     w.runPaceSecPerKm != null &&
     Number.isFinite(w.runPaceSecPerKm) &&
@@ -241,23 +301,37 @@ export function extractActiveRunSegmentFor5K(w: Workout): ActiveRunSegment | nul
     }
   }
 
-  // 3. Filter lap per-km (`laps`) dengan pace aktif < 10:00/km
+  // 3. Filter lap per-km (`laps`) dengan pace aktif < 10:00/km (berbobot distM)
   if (Array.isArray(w.laps) && w.laps.length > 0) {
     const activeLaps = w.laps.filter(
       (l) => Number.isFinite(l.paceSec) && l.paceSec > 0 && l.paceSec < PREDICTION_ACTIVE_PACE_MAX_SEC,
     );
     if (activeLaps.length > 0 && activeLaps.length < w.laps.length) {
-      const totalDur = activeLaps.reduce((s, l) => s + l.paceSec, 0);
-      const distKm = activeLaps.length;
-      return {
-        workout: w,
-        segmentDistanceKm: distKm,
-        segmentDurationSec: Math.round(totalDur),
-        segmentPaceSecPerKm: totalDur / distKm,
-        activeAvgHr:
-          weightedAvg(activeLaps.map((l) => ({ val: l.avgHr, weight: l.paceSec }))) ?? w.avgHr,
-        usedActivePhase: true,
-      };
+      const distKm = activeLaps.reduce(
+        (s, l) => s + (l.distM != null && Number.isFinite(l.distM) && l.distM > 0 ? l.distM : 1000) / 1000,
+        0,
+      );
+      const totalDur = activeLaps.reduce(
+        (s, l) =>
+          s + l.paceSec * ((l.distM != null && Number.isFinite(l.distM) && l.distM > 0 ? l.distM : 1000) / 1000),
+        0,
+      );
+      if (distKm > 0 && totalDur > 0) {
+        return {
+          workout: w,
+          segmentDistanceKm: Math.round(distKm * 1000) / 1000,
+          segmentDurationSec: Math.round(totalDur),
+          segmentPaceSecPerKm: totalDur / distKm,
+          activeAvgHr:
+            weightedAvg(
+              activeLaps.map((l) => ({
+                val: l.avgHr,
+                weight: l.paceSec * ((l.distM != null && Number.isFinite(l.distM) && l.distM > 0 ? l.distM : 1000) / 1000),
+              })),
+            ) ?? w.avgHr,
+          usedActivePhase: true,
+        };
+      }
     }
   }
 
@@ -327,6 +401,73 @@ export function evaluateGapProbability(
   };
 }
 
+export interface TargetProbabilityHorizon {
+  weeksAvailable: number | null;
+  idealWeeksMin: number;
+  idealWeeksMax: number;
+  taperWeeks?: number;
+}
+
+/**
+ * Menghitung Peluang Berhasil (%) dengan mempertimbangkan sisa waktu lomba
+ * terhadap rentang persiapan ideal (+ taper buffer). Saat `weeksAvailable` null,
+ * mengembalikan peluang kesiapan saat ini dari `evaluateGapProbability` tanpa perubahan.
+ */
+export function evaluateTargetProbabilityWithHorizon(
+  estimatedSec: number,
+  targetSec: number,
+  horizon?: TargetProbabilityHorizon,
+): {
+  baseProbabilityPct: number;
+  successProbabilityPct: number;
+  readinessStatus: PredictionReadinessStatus;
+  diffSec: number;
+  fasterThanRealisticPct: number;
+} {
+  const base = evaluateGapProbability(estimatedSec, targetSec);
+  if (
+    !horizon ||
+    horizon.weeksAvailable == null ||
+    !Number.isFinite(horizon.weeksAvailable) ||
+    horizon.idealWeeksMin <= 0 ||
+    base.diffSec <= 0
+  ) {
+    return {
+      baseProbabilityPct: base.successProbabilityPct,
+      successProbabilityPct: base.successProbabilityPct,
+      readinessStatus: base.readinessStatus,
+      diffSec: base.diffSec,
+      fasterThanRealisticPct: base.fasterThanRealisticPct,
+    };
+  }
+
+  const weeksLeft = Math.max(0, horizon.weeksAvailable);
+  const taper = Math.max(0, horizon.taperWeeks ?? 0);
+  const prepMax = Math.max(horizon.idealWeeksMin + 1, horizon.idealWeeksMax + taper);
+
+  let adjustedProb: number;
+  if (weeksLeft < horizon.idealWeeksMin) {
+    const deficitFactor = Math.max(0.65, weeksLeft / horizon.idealWeeksMin);
+    adjustedProb = Math.max(10, Math.min(base.successProbabilityPct, Math.round(base.successProbabilityPct * deficitFactor)));
+  } else {
+    const coverage = Math.max(0, Math.min(1, (weeksLeft - horizon.idealWeeksMin) / Math.max(1, prepMax - horizon.idealWeeksMin)));
+    const impPct = base.fasterThanRealisticPct;
+    const ceiling =
+      impPct <= 5 ? 88 : impPct <= 10 ? 72 : impPct <= 16 ? 58 : impPct <= 25 ? 40 : 25;
+    const blended = base.successProbabilityPct + (ceiling - base.successProbabilityPct) * (0.55 + 0.45 * coverage);
+    adjustedProb = Math.max(base.successProbabilityPct, Math.min(92, Math.round(blended)));
+  }
+
+  return {
+    baseProbabilityPct: base.successProbabilityPct,
+    successProbabilityPct: adjustedProb,
+    readinessStatus: base.readinessStatus,
+    diffSec: base.diffSec,
+    fasterThanRealisticPct: base.fasterThanRealisticPct,
+  };
+}
+
+
 function buildReadinessCopy(
   distanceLabel: string,
   estimatedFormatted: string,
@@ -385,7 +526,15 @@ export function calculate5KPrediction(
   const targetPaceFormatted = `${fmtPace(targetPaceSec)} /km`;
 
   const extracted = workouts
-    .filter((w) => Number.isFinite(w.date) && w.date >= minDate && w.date <= now)
+    .filter((w) => {
+      if (w.workoutType === 'interval') return false;
+      if (!Number.isFinite(w.date) || w.date < minDate || w.date > now) return false;
+      const pattern = resolveSessionPattern(w, null);
+      if (pattern === 'interval' || pattern === 'easy_strides' || /\bfartlek\b/i.test(w.note ?? '')) {
+        return false;
+      }
+      return true;
+    })
     .map(extractActiveRunSegmentFor5K)
     .filter((seg): seg is ActiveRunSegment => seg != null && seg.segmentDistanceKm >= PREDICTION_MIN_SEGMENT_KM);
 
@@ -449,7 +598,7 @@ export function calculate5KPrediction(
       const typeWeight =
         seg.workout.workoutType === 'race'
           ? 1.15
-          : seg.workout.workoutType === 'tempo' || seg.workout.workoutType === 'interval'
+          : seg.workout.workoutType === 'tempo'
             ? 1.08
             : 0.95;
       const distWeight = seg.segmentDistanceKm >= 3.0 ? 1.0 : 0.85;
@@ -479,7 +628,7 @@ export function calculate5KPrediction(
       ? topCluster.reduce((s, c) => s + c.projected5kSec * c.weight, 0) / weightSum
       : best.projected5kSec;
 
-  const weatherFactor = weatherCondition === 'humid_hot' ? 1.02 : 1.0;
+  const weatherFactor = weatherCondition === 'humid_hot' ? 1.03 : 1.0;
   const estimatedSec = Math.max(60, Math.round(base5kSec * weatherFactor));
   const estimatedFormatted = fmtRaceClock(estimatedSec);
   const estimatedPaceSecPerKm = Math.round(estimatedSec / 5.0);
@@ -497,15 +646,11 @@ export function calculate5KPrediction(
   );
 
   const longestSegmentKm = pool.reduce((m, seg) => Math.max(m, seg.segmentDistanceKm), 0);
-  const weeklyKm28 =
-    extracted
-      .filter((seg) => seg.workout.date >= now - 28 * DAY_MS)
-      .reduce((s, seg) => s + seg.segmentDistanceKm, 0) / 4;
+  const weeklyKm28 = calcWeeklyVolumeKm28(workouts, now);
   const hasQualityEffort = pool.some(
     (seg) =>
       seg.workout.workoutType === 'race' ||
       seg.workout.workoutType === 'tempo' ||
-      seg.workout.workoutType === 'interval' ||
       seg.usedActivePhase,
   );
 
@@ -530,7 +675,11 @@ export function calculate5KPrediction(
   const optimisticFormatted = fmtRaceClock(optimisticSec);
   const conservativeFormatted = fmtRaceClock(conservativeSec);
 
-  const vdotScore = Math.round(best.vdotScore * 10) / 10;
+  const vdotFromEst = vdot(5000, estimatedSec);
+  const vdotScore =
+    Number.isFinite(vdotFromEst) && vdotFromEst > 0
+      ? Math.round(vdotFromEst * 10) / 10
+      : Math.round(best.vdotScore * 10) / 10;
   const bestRecentPaceFormatted = `${fmtPace(bestRecentPaceSecPerKm)} /km`;
   const avgEasyPaceFormatted = `${fmtPace(avgEasyPaceSecPerKm)} /km`;
 
@@ -703,6 +852,315 @@ export function scaleDistanceFrom5KPrediction(
   };
 }
 
+function canonicalStandardFromKm(km: number): StandardRaceDistance | null {
+  if (!Number.isFinite(km) || km <= 0) return null;
+  if (Math.abs(km - 5) < 0.01) return '5K';
+  if (Math.abs(km - 10) < 0.01) return '10K';
+  if (Math.abs(km - RACE_KM['21.1K']) < 0.05) return '21.1K';
+  if (Math.abs(km - RACE_KM['42.2K']) < 0.05) return '42.2K';
+  return null;
+}
+
+function resolveCanonicalRaceTarget(
+  target: RaceDistance | string | number,
+  customDistanceKm?: number,
+  customLabel?: string,
+): { canonicalTarget: RaceDistance; distanceKm: number; distanceLabel: string } | null {
+  const validCustom =
+    customDistanceKm != null && Number.isFinite(customDistanceKm) && customDistanceKm > 0
+      ? customDistanceKm
+      : null;
+
+  if (typeof target === 'number') {
+    const km = Number.isFinite(target) && target > 0 ? target : validCustom;
+    if (km == null) return null;
+    const std = canonicalStandardFromKm(km);
+    const canonicalTarget: RaceDistance = std ?? ('Custom' as RaceDistance);
+    const distanceKm = std ? RACE_KM[std] : km;
+    const defaultLabel = std ?? `${Number(km.toFixed(2))}K`;
+    return { canonicalTarget, distanceKm, distanceLabel: customLabel ?? defaultLabel };
+  }
+
+  const trimmed = target.trim();
+  const upper = trimmed.toUpperCase();
+  if (isStandardRaceDistance(upper)) {
+    return {
+      canonicalTarget: upper,
+      distanceKm: RACE_KM[upper],
+      distanceLabel: customLabel ?? upper,
+    };
+  }
+  if (upper === 'HM') {
+    return {
+      canonicalTarget: '21.1K',
+      distanceKm: RACE_KM['21.1K'],
+      distanceLabel: customLabel ?? 'HM',
+    };
+  }
+  if (upper === 'FM') {
+    return {
+      canonicalTarget: '42.2K',
+      distanceKm: RACE_KM['42.2K'],
+      distanceLabel: customLabel ?? 'FM',
+    };
+  }
+  if (upper === 'CUSTOM') {
+    if (validCustom == null) return null;
+    return {
+      canonicalTarget: 'Custom' as RaceDistance,
+      distanceKm: validCustom,
+      distanceLabel: customLabel ?? `${Number(validCustom.toFixed(2))}K`,
+    };
+  }
+
+  const m = /^\s*(\d+(?:[.,]\d+)?)\s*(?:k|km)?\s*$/i.exec(trimmed);
+  if (m) {
+    const parsed = Number(m[1].replace(',', '.'));
+    if (Number.isFinite(parsed) && parsed > 0) {
+      const std = canonicalStandardFromKm(parsed);
+      return {
+        canonicalTarget: (std ?? 'Custom') as RaceDistance,
+        distanceKm: std ? RACE_KM[std] : parsed,
+        distanceLabel: customLabel ?? std ?? `${Number(parsed.toFixed(2))}K`,
+      };
+    }
+  }
+
+  if (validCustom != null) {
+    return {
+      canonicalTarget: 'Custom' as RaceDistance,
+      distanceKm: validCustom,
+      distanceLabel: customLabel ?? (trimmed || `${Number(validCustom.toFixed(2))}K`),
+    };
+  }
+
+  return null;
+}
+
+/**
+ * Fungsi tunggal (Single Source of Truth) untuk prediksi semua jarak lomba:
+ * '5K', '10K', '21.1K', '42.2K', serta jarak kustom > 0 km.
+ * - Untuk '21.1K', '42.2K', dan jarak kustom > 12 km:
+ *   1) Wajib ada minimal 1 sesi lari non-walk valid >= 5 km dalam jendela 42 hari; jika tidak ada, mengembalikan null.
+ *   2) Menerapkan penalti daya tahan `penaltyPct` (volume mingguan + long run) dengan `RaceDistance` kanonik.
+ */
+export function predictRaceDistance(
+  workouts: ReadonlyArray<Workout>,
+  target: RaceDistance | string | number,
+  options: PredictRaceDistanceOptions = {},
+): UnifiedRaceDistancePrediction {
+  const now = options.now ?? Date.now();
+  const windowDays = options.windowDays ?? PREDICTION_WINDOW_DAYS;
+  const minDate = now - windowDays * DAY_MS;
+  const base5K = options.base5K ?? calculate5KPrediction(workouts, options);
+  const resolved = resolveCanonicalRaceTarget(
+    target,
+    options.customDistanceKm,
+    options.distanceLabel,
+  );
+
+  const safeDist = resolved?.distanceKm ?? 0;
+  const distanceLabel =
+    resolved?.distanceLabel ?? (typeof target === 'string' ? target : `${target}K`);
+  const canonicalTarget: RaceDistance = resolved?.canonicalTarget ?? ('Custom' as RaceDistance);
+
+  const targetSec =
+    options.targetSeconds != null && Number.isFinite(options.targetSeconds) && options.targetSeconds > 0
+      ? Math.round(options.targetSeconds)
+      : null;
+  const targetPaceSecPerKm =
+    targetSec != null && safeDist > 0 ? Math.round(safeDivide(targetSec, safeDist, 360)) : null;
+  const targetPaceFormatted =
+    targetPaceSecPerKm != null ? `${fmtPace(targetPaceSecPerKm)} /km` : null;
+
+  if (!resolved || !base5K.hasData || base5K.estimatedSec == null) {
+    return {
+      canonicalTarget,
+      penaltyPct: 0,
+      base5K,
+      distanceKm: safeDist,
+      distanceLabel,
+      estimatedSec: null,
+      estimatedFormatted: null,
+      estimatedPaceSecPerKm: null,
+      estimatedPaceFormatted: null,
+      optimisticSec: null,
+      optimisticFormatted: null,
+      conservativeSec: null,
+      conservativeFormatted: null,
+      targetSec,
+      targetPaceSecPerKm,
+      targetPaceFormatted,
+      diffSec: null,
+      fasterThanRealisticPct: null,
+      successProbabilityPct: null,
+      readinessStatus: 'realistic',
+      headline: base5K.headline,
+      detailMessage: base5K.detailMessage,
+    };
+  }
+
+  const isLongDistance =
+    canonicalTarget === '21.1K' || canonicalTarget === '42.2K' || safeDist > 12;
+
+  if (isLongDistance) {
+    const has5KmRun = workouts.some(
+      (w) =>
+        w.workoutType !== 'walk' &&
+        Number.isFinite(w.date) &&
+        w.date >= minDate &&
+        w.date <= now &&
+        Number.isFinite(w.distanceKm) &&
+        w.distanceKm >= 5 &&
+        Number.isFinite(w.durationSec) &&
+        w.durationSec > 0 &&
+        getWorkoutWalkShare(w) <= DRIFT_MAX_WALK_SHARE,
+    );
+    if (!has5KmRun) {
+      return {
+        canonicalTarget,
+        penaltyPct: 0,
+        base5K,
+        distanceKm: safeDist,
+        distanceLabel,
+        estimatedSec: null,
+        estimatedFormatted: null,
+        estimatedPaceSecPerKm: null,
+        estimatedPaceFormatted: null,
+        optimisticSec: null,
+        optimisticFormatted: null,
+        conservativeSec: null,
+        conservativeFormatted: null,
+        targetSec,
+        targetPaceSecPerKm,
+        targetPaceFormatted,
+        diffSec: null,
+        fasterThanRealisticPct: null,
+        successProbabilityPct: null,
+        readinessStatus: 'realistic',
+        headline: 'Data belum cukup',
+        detailMessage: `Catat minimal 1 sesi lari ≥ 5 km dalam ${windowDays} hari terakhir untuk memproyeksikan jarak ${distanceLabel}.`,
+      };
+    }
+  }
+
+  const is5K = Math.abs(safeDist - 5.0) < 0.05;
+  const scaleFactor = is5K ? 1 : Math.pow(safeDist / 5.0, PREDICTION_RIEGEL_EXPONENT);
+  const pen = isLongDistance
+    ? penaltyPct(canonicalTarget, [...workouts], now, safeDist)
+    : 0;
+  const penFactor = is5K ? 1 : 1 + pen;
+
+  const estimatedSec = is5K
+    ? base5K.estimatedSec
+    : Math.max(60, Math.round(base5K.estimatedSec * scaleFactor * penFactor));
+  const optimisticSec = Math.max(
+    60,
+    Math.round(
+      (is5K && base5K.optimisticSec != null
+        ? base5K.optimisticSec
+        : (base5K.optimisticSec ?? estimatedSec * 0.96) * scaleFactor) * penFactor,
+    ),
+  );
+  const conservativeSec = Math.max(
+    estimatedSec + 1,
+    Math.round(
+      (is5K && base5K.conservativeSec != null
+        ? base5K.conservativeSec
+        : (base5K.conservativeSec ?? estimatedSec * 1.05) * scaleFactor) * penFactor,
+    ),
+  );
+
+  const estimatedFormatted = fmtRaceClock(estimatedSec);
+  const optimisticFormatted = fmtRaceClock(optimisticSec);
+  const conservativeFormatted = fmtRaceClock(conservativeSec);
+  const estimatedPaceSecPerKm = Math.round(safeDivide(estimatedSec, safeDist, 360));
+  const estimatedPaceFormatted = `${fmtPace(estimatedPaceSecPerKm)} /km`;
+
+  const effectiveTarget = targetSec ?? estimatedSec;
+  const gap = evaluateGapProbability(estimatedSec, effectiveTarget);
+  const copy = buildReadinessCopy(
+    distanceLabel,
+    estimatedFormatted,
+    estimatedPaceFormatted,
+    optimisticFormatted,
+    conservativeFormatted,
+    targetPaceFormatted ?? estimatedPaceFormatted,
+    base5K.bestRecentPaceFormatted ?? estimatedPaceFormatted,
+    gap.readinessStatus,
+    base5K.windowDays,
+  );
+
+  const longestValidRunKm42 = workouts.reduce((maxKm, w) => {
+    if (
+      w.workoutType === 'walk' ||
+      !Number.isFinite(w.date) ||
+      w.date < minDate ||
+      w.date > now ||
+      !Number.isFinite(w.distanceKm) ||
+      w.distanceKm <= 0 ||
+      !Number.isFinite(w.durationSec) ||
+      w.durationSec <= 0 ||
+      getWorkoutWalkShare(w) > DRIFT_MAX_WALK_SHARE
+    ) {
+      return maxKm;
+    }
+    return Math.max(maxKm, w.distanceKm);
+  }, 0);
+
+  let confidence: PredictionConfidence = base5K.confidence;
+  let confidenceLabel: 'Tinggi' | 'Sedang' | 'Rendah' = base5K.confidenceLabel;
+  let extrapolationWarning: string | null = null;
+  if (safeDist >= 15 && (longestValidRunKm42 < safeDist * 0.5 || pen >= 0.12)) {
+    if (confidence === 'tinggi') {
+      confidence = 'sedang';
+      confidenceLabel = 'Sedang';
+    } else if (confidence === 'sedang') {
+      confidence = 'rendah';
+      confidenceLabel = 'Rendah';
+    }
+    extrapolationWarning =
+      longestValidRunKm42 < safeDist * 0.5
+        ? `Ekstrapolasi jauh: lari terpanjang 42 hari ${longestValidRunKm42.toFixed(1).replace('.', ',')} km vs target ${distanceLabel}.`
+        : `Ekstrapolasi jauh: volume/long run belum memadai untuk ${distanceLabel} (penalti +${Math.round(pen * 100)}%).`;
+  }
+
+  const vdotFromDist = vdot(safeDist * 1000, estimatedSec);
+  const distVdotScore =
+    Number.isFinite(vdotFromDist) && vdotFromDist > 0
+      ? Math.round(vdotFromDist * 10) / 10
+      : base5K.vdotScore;
+
+  return {
+    canonicalTarget,
+    penaltyPct: pen,
+    base5K,
+    vdotScore: distVdotScore,
+    confidence,
+    confidenceLabel,
+    extrapolationWarning,
+    distanceKm: safeDist,
+    distanceLabel,
+    estimatedSec,
+    estimatedFormatted,
+    estimatedPaceSecPerKm,
+    estimatedPaceFormatted,
+    optimisticSec,
+    optimisticFormatted,
+    conservativeSec,
+    conservativeFormatted,
+    targetSec,
+    targetPaceSecPerKm,
+    targetPaceFormatted,
+    diffSec: targetSec != null ? gap.diffSec : null,
+    fasterThanRealisticPct: targetSec != null ? gap.fasterThanRealisticPct : null,
+    successProbabilityPct: targetSec != null ? gap.successProbabilityPct : null,
+    readinessStatus: targetSec != null ? gap.readinessStatus : 'realistic',
+    headline: copy.headline,
+    detailMessage: copy.detailMessage,
+  };
+}
+
 export function predictAllStandardDistancesFrom5K(
   workouts: ReadonlyArray<Workout>,
   options: Calculate5KPredictionOptions = {},
@@ -714,12 +1172,11 @@ export function predictAllStandardDistancesFrom5K(
   const distances: StandardRaceDistance[] = ['5K', '10K', '21.1K', '42.2K'];
   const byDistance = {} as Record<StandardRaceDistance, ScaledDistancePrediction>;
   for (const d of distances) {
-    byDistance[d] = scaleDistanceFrom5KPrediction(
+    byDistance[d] = predictRaceDistance(workouts, d, {
+      ...options,
+      targetSeconds: d === '5K' ? options.targetSeconds : null,
       base5K,
-      RACE_KM[d],
-      d,
-      d === '5K' ? options.targetSeconds : null,
-    );
+    });
   }
   return { base5K, byDistance };
 }

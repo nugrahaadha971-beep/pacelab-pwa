@@ -255,12 +255,80 @@ test('driftReason menjelaskan alasan drift tidak tersedia dan metrik biomekanik 
   });
   const res = analyzeWorkoutSession(shortRun, { profile, curriculum: 'progressive5k' });
   assert.equal(res.metrics.driftPct, null);
-  assert.equal(res.metrics.driftReason, 'Butuh durasi kontinu ≥ 30 mnt');
+  assert.equal(res.metrics.driftReason, 'Butuh min. 4 km dengan data HR');
+  const underThresholdRun = analyzeWorkoutSession({ ...shortRun, durationSec: 900 }, { profile, curriculum: 'progressive5k' });
+  assert.equal(underThresholdRun.metrics.driftReason, 'Butuh durasi kontinu ≥ 20 mnt');
   assert.equal(res.metrics.calories, 182);
   assert.equal(res.metrics.runAvgCadence, 172);
   assert.equal(res.metrics.maxCadence, 178);
   assert.equal(res.metrics.runAvgStepLengthM, 0.85);
   assert.equal(res.metrics.runEf, 1.01);
   assert.match(res.metrics.biomechanicalNote ?? '', /172 spm/);
+});
+
+test('biomechanicalNote: sesi interval dan tempo tidak memakai frasa "ritme santai" dan menampilkan kadens kerja pada interval', () => {
+  const intervalRun = makeWorkout({
+    workoutType: 'interval',
+    avgPaceSecPerKm: 389,
+    avgHr: 162,
+    maxHr: 184,
+    avgCadence: 132,
+    runAvgCadence: 164,
+    runAvgStepLengthM: 0.94,
+    maxCadence: 236, // data lama di IndexedDB yang harus disanitasi defensif
+    intervalLaps: [
+      { lap: 1, stepType: 'warmup', durationSec: 300, distanceKm: 0.7, paceSec: 428, avgHr: 140, avgCadence: 160 },
+      { lap: 2, stepType: 'run', durationSec: 120, distanceKm: 0.35, paceSec: 343, avgHr: 175, maxHr: 182, avgCadence: 167 },
+      { lap: 3, stepType: 'recover', durationSec: 60, distanceKm: 0.08, paceSec: 750, avgHr: 146, avgCadence: 112 },
+      { lap: 4, stepType: 'run', durationSec: 120, distanceKm: 0.35, paceSec: 343, avgHr: 177, maxHr: 184, avgCadence: 167 },
+    ],
+  });
+  const resInterval = analyzeWorkoutSession(intervalRun, { profile, curriculum: 'progressive5k' });
+  assert.doesNotMatch(resInterval.metrics.biomechanicalNote ?? '', /ritme santai/i);
+  assert.match(resInterval.metrics.biomechanicalNote ?? '', /kadens kerja 167 spm/i);
+  assert.equal(resInterval.metrics.maxCadence, null);
+
+  const tempoRun = makeWorkout({
+    workoutType: 'tempo',
+    avgHr: 168,
+    maxHr: 176,
+    avgCadence: 162,
+    runAvgCadence: 162,
+    runAvgStepLengthM: 0.99,
+  });
+  const resTempo = analyzeWorkoutSession(tempoRun, { profile, curriculum: 'progressive5k' });
+  assert.doesNotMatch(resTempo.metrics.biomechanicalNote ?? '', /ritme santai/i);
+  assert.match(resTempo.metrics.biomechanicalNote ?? '', /ritme kerja terkendali/i);
+});
+
+test('splitDeltaSec berbobot jarak: km terakhir parsial 0,97 km (11:05/km) mencegah bias negatif -26 dtk', () => {
+  const partialSession = makeWorkout({
+    workoutType: 'tempo',
+    distanceKm: 2.97,
+    durationSec: 1755,
+    avgPaceSecPerKm: 1755 / 2.97,
+    laps: [
+      { km: 1, paceSec: 568, avgHr: 148, distM: 1000 },
+      { km: 2, paceSec: 542, avgHr: 156, distM: 1000 },
+      { km: 3, paceSec: (645 * 1000) / 970, avgHr: 162, distM: 970, isPartial: true },
+    ],
+  });
+  const res = analyzeWorkoutSession(partialSession, { profile, curriculum: 'progressive5k' });
+  assert.ok(res.metrics.splitDeltaSec != null && res.metrics.splitDeltaSec > 50);
+
+  // Ekor sangat pendek (< 500 m) dikecualikan bila sudah ada >= 2 lap penuh
+  const tinyTail = makeWorkout({
+    workoutType: 'easy',
+    distanceKm: 2.2,
+    durationSec: 1240,
+    avgPaceSecPerKm: 1240 / 2.2,
+    laps: [
+      { km: 1, paceSec: 560, avgHr: 140, distM: 1000 },
+      { km: 2, paceSec: 540, avgHr: 144, distM: 1000 },
+      { km: 3, paceSec: 700, avgHr: 130, distM: 200, isPartial: true },
+    ],
+  });
+  const resTiny = analyzeWorkoutSession(tinyTail, { profile, curriculum: 'progressive5k' });
+  assert.equal(Math.round(resTiny.metrics.splitDeltaSec ?? 0), -20);
 });
 

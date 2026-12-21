@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import type { UserProfile, Workout } from '../analytics/types.ts';
 import { DAY_MS } from '../analytics/workload.ts';
 import {
+  autoCompleted,
+  completedIds,
   DEFAULT_SCHEDULE_STATE,
   normalizeScheduleState,
   type PlanSession,
@@ -14,6 +16,7 @@ import {
   calcScheduleAdherence,
   completeScheduleSession,
   getSessionTipsAndRules,
+  isTodaySessionDone,
   syncMissedSchedules,
   syncScheduleStateMissed,
 } from './scheduleAdherence.ts';
@@ -360,3 +363,72 @@ test('getSessionTipsAndRules menyediakan pemanasan berdiri saja dan 3 aturan jad
   assert.ok(!tips.standingWarmup.some((w) => /berbaring|plank|bridge/i.test(w)));
   assert.equal(tips.scheduleRules.length, 3);
 });
+
+test('sesi kind: rest tidak pernah ditandai missed/completed dan tidak memengaruhi adherencePct', () => {
+  const items: PlanSession[] = [
+    makeSession('run-done', '2026-12-07', { kind: 'recovery', status: 'completed' }),
+    makeSession('rest-past', '2026-12-08', {
+      kind: 'rest',
+      name: 'Hari Istirahat',
+      distanceKm: null,
+      durationMin: null,
+      status: 'upcoming',
+    }),
+    makeSession('rest-today', TODAY, {
+      kind: 'rest',
+      name: 'Istirahat Aktif',
+      distanceKm: null,
+      durationMin: null,
+      status: 'upcoming',
+    }),
+    makeSession('run-upcoming', '2026-12-12', { kind: 'long', status: 'upcoming' }),
+  ];
+
+  const workouts: Workout[] = [makeWorkout('2026-12-07'), makeWorkout('2026-12-08')];
+  const synced = syncMissedSchedules(items, TODAY, workouts, { 'rest-past': true });
+
+  assert.equal(synced.find((s) => s.id === 'rest-past')?.status, 'upcoming');
+  assert.equal(synced.find((s) => s.id === 'rest-today')?.status, 'upcoming');
+
+  const workoutDays = new Set(['2026-12-07', '2026-12-08']);
+  const doneSet = completedIds(items, workoutDays, { ...DEFAULT_SCHEDULE_STATE, done: { 'rest-past': true } }, TODAY);
+  assert.equal(doneSet.has('rest-past'), false);
+  assert.equal(doneSet.has('rest-today'), false);
+  assert.equal(autoCompleted(items[1], workoutDays, TODAY), false);
+
+  const summary = calcScheduleAdherence(synced, { todayIso: TODAY });
+  assert.equal(summary.totalProgramSessions, 2);
+  assert.equal(summary.completedCount, 1);
+  assert.equal(summary.missedCount, 0);
+  assert.equal(summary.dueSessionsCount, 1);
+  assert.equal(summary.adherencePct, 100);
+});
+
+test('isTodaySessionDone: lari easy tanpa tautan tidak menutup sesi speed bila ada 2 sesi lari hari yang sama', () => {
+  const easySession = makeSession('today-easy', TODAY, { kind: 'recovery', name: 'Easy Run' });
+  const speedSession = makeSession('today-speed', TODAY, { kind: 'speed', name: 'Interval 4×400m', zone: 'interval' });
+  const restSession = makeSession('today-rest', TODAY, { kind: 'rest', name: 'Istirahat' });
+
+  const unlinkedEasyRun: Workout = makeWorkout(TODAY, { workoutType: 'easy' });
+  const unlinkedWalk: Workout = makeWorkout(TODAY, { workoutType: 'walk' });
+
+  // Multi-sesi hari ini: lari easy unlinked hanya menutup sesi recovery, BUKAN sesi speed
+  const twoRunSessions = [easySession, speedSession];
+  assert.equal(isTodaySessionDone(easySession, DEFAULT_SCHEDULE_STATE, [unlinkedEasyRun], twoRunSessions), true);
+  assert.equal(isTodaySessionDone(speedSession, DEFAULT_SCHEDULE_STATE, [unlinkedEasyRun], twoRunSessions), false);
+
+  // Sesi rest tidak pernah dianggap selesai
+  assert.equal(isTodaySessionDone(restSession, { ...DEFAULT_SCHEDULE_STATE, done: { 'today-rest': true } }, [unlinkedEasyRun], [restSession]), false);
+
+  // Jalan kaki tidak menutup sesi lari walau hanya ada 1 sesi terjadwal
+  assert.equal(isTodaySessionDone(speedSession, DEFAULT_SCHEDULE_STATE, [unlinkedWalk], [speedSession]), false);
+
+  // Bila hanya ada 1 sesi lari terjadwal hari ini, lari unlinked menutupnya
+  assert.equal(isTodaySessionDone(speedSession, DEFAULT_SCHEDULE_STATE, [unlinkedEasyRun], [speedSession]), true);
+
+  // Tautan langsung (linkedScheduleId) selalu menang untuk sesi terkait saja
+  const linkedToSpeed: Workout = makeWorkout(TODAY, { workoutType: 'easy', linkedScheduleId: 'today-speed' });
+  assert.equal(isTodaySessionDone(speedSession, DEFAULT_SCHEDULE_STATE, [linkedToSpeed], twoRunSessions), true);
+  assert.equal(isTodaySessionDone(easySession, DEFAULT_SCHEDULE_STATE, [linkedToSpeed], twoRunSessions), false);
+});
+

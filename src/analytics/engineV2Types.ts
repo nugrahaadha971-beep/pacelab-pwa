@@ -1,7 +1,7 @@
 // Konstanta, tipe data, dan helper zona HR dasar untuk Mesin Analitik Fisiologis V2.
 import type { RaceDistance, UserProfile, Workout } from './types.ts';
 import { tanakaMaxHr } from './workload.ts';
-import { resolveMaxHr } from '../plans/hrZones.ts';
+import { DEFAULT_MAX_HR, DEFAULT_RESTING_HR, resolveMaxHr, type HrMethod } from '../plans/hrZones.ts';
 import type { IsoDate } from '../plans/schedule.ts';
 
 export const ENGINE_V2_WINDOW_DAYS = 56;
@@ -63,6 +63,34 @@ export interface WorkloadMetricsV2 {
   hasEnduranceLongRunLowDecoupling: boolean;
 }
 
+export interface EwmaAcwrZoneClassification {
+  zone: EwmaAcwrZone;
+  status: WorkloadMetricsV2['status'];
+  zoneLabel: string;
+}
+
+export interface EwmaSimPoint {
+  dayIndex: number;
+  dailyTrimp: number;
+  ewmaAcute: number;
+  ewmaChronic: number;
+  ewmaAcwr: number | null;
+  zone: EwmaAcwrZone;
+  zoneLabel: string;
+}
+
+export interface EwmaAcwr7DayProjection {
+  startAcwr: number;
+  projectedEndAcwr: number;
+  projectedTargetAcwr?: number;
+  targetOffset?: number;
+  peakAcwr: number;
+  nearTermPeakAcwr?: number;
+  endZone: EwmaAcwrZone;
+  endZoneLabel: string;
+  points: Array<EwmaSimPoint & { dateIso: IsoDate }>;
+}
+
 export interface TopEffortSummary {
   date: number;
   distanceKm: number;
@@ -107,7 +135,7 @@ export interface RacePredictionV2 {
   distanceLabel: string;
   validSessionCount: number;
   hasEnoughHistory: boolean;
-  riegelExponent: 1.05 | 1.06 | 1.07;
+  riegelExponent: 1.05 | 1.06 | 1.07 | 1.09;
   riegelReason: string;
   weatherCondition: WeatherConditionV2;
   optimisticSeconds: number | null;
@@ -187,7 +215,7 @@ export interface DailyReadinessV2 {
   ewmaAcwr: number | null;
   hoursSinceLastHard: number | null;
   readinessScorePct: number;
-  readinessLabel: 'Prima' | 'Cukup Siap' | 'Perlu Ringankan';
+  readinessLabel: 'Prima' | 'Cukup Siap' | 'Perlu Ringankan' | 'Hari Istirahat';
   readinessTone: 'good' | 'warn' | 'bad';
   shouldDowngrade: boolean;
   downgradeTitle: string | null;
@@ -213,9 +241,10 @@ export function formatDurationClockV2(totalSec: number): string {
 }
 
 export function resolveHrBoundsV2(
-  profile: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr'> | null | undefined,
+  profile: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'hrMethod'> | null | undefined,
   workouts: ReadonlyArray<Workout>,
-): { maxHr: number; restingHr: number } {
+): { maxHr: number; restingHr: number; hrMethod: HrMethod } {
+  const hrMethod: HrMethod = profile?.hrMethod === 'hrmax' ? 'hrmax' : 'hrr';
   const maxFromProfile =
     profile?.maxHr && Number.isFinite(profile.maxHr) && profile.maxHr > 0
       ? profile.maxHr
@@ -223,22 +252,28 @@ export function resolveHrBoundsV2(
   const maxFromWorkouts = resolveMaxHr({ maxHr: maxFromProfile ?? 0 }, [...workouts]);
   const maxHr =
     maxFromWorkouts ??
-    (profile?.age && profile.age > 0 ? tanakaMaxHr(profile.age) : 190);
+    (profile?.age && profile.age > 0 ? tanakaMaxHr(profile.age) : DEFAULT_MAX_HR);
+  if (hrMethod === 'hrmax') {
+    return { maxHr, restingHr: 0, hrMethod };
+  }
   const rawRest =
     profile?.restingHr && Number.isFinite(profile.restingHr) && profile.restingHr > 0
       ? profile.restingHr
-      : 58;
+      : DEFAULT_RESTING_HR;
   const restingHr = rawRest < maxHr ? rawRest : Math.max(40, maxHr - 45);
-  return { maxHr, restingHr };
+  return { maxHr, restingHr, hrMethod };
 }
 
-/** Klasifikasikan HR (bpm) ke indeks zona 0..4 (Z1..Z5) menggunakan Karvonen %HRR. */
-export function classifyHrZoneIndex(hr: number, restingHr: number, maxHr: number): 0 | 1 | 2 | 3 | 4 {
+/** Klasifikasikan HR (bpm) ke indeks zona 0..4 (Z1..Z5) menggunakan Karvonen %HRR atau %HRmaks. */
+export function classifyHrZoneIndex(
+  hr: number,
+  restingHr: number,
+  maxHr: number,
+  hrMethod: HrMethod = 'hrr',
+): 0 | 1 | 2 | 3 | 4 {
   if (!Number.isFinite(hr) || hr <= 0 || maxHr <= 0) return 1;
-  const frac =
-    restingHr > 0 && maxHr > restingHr
-      ? (hr - restingHr) / (maxHr - restingHr)
-      : hr / maxHr;
+  const useHrr = hrMethod !== 'hrmax' && restingHr > 0 && maxHr > restingHr;
+  const frac = useHrr ? (hr - restingHr) / (maxHr - restingHr) : hr / maxHr;
   if (frac < 0.6) return 0; // Z1
   if (frac < 0.7) return 1; // Z2
   if (frac < 0.8) return 2; // Z3

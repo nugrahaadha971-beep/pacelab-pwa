@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   isDuplicate,
   mergeWorkouts,
+  mergeWorkoutsDetailed,
   normalizeAchievements,
   normalizeProfile,
   normalizeWorkout,
@@ -109,13 +110,29 @@ test('normalizeProfile: menerima sex male/female dan mengabaikan nilai tidak dik
   assert.equal(normalizeProfile({ ...P, sex: 'other' })?.sex, undefined);
 });
 
-test('parseBackup membaca prefs (baru & lama) dan membuang kunci asing di luar daftar putih', () => {
+test('parseBackup membaca prefs (baru, lama, tidur harian, & raceday dinamis) dan membuang kunci asing di luar daftar putih', () => {
+  const tooLong = 'x'.repeat(200_001);
   const r = parseBackup({
     app: 'LAJU',
     workouts: [],
-    prefs: { laju_shoes_v1: '[]', laju_k5_v1: '00:25:00', unknown_secret_key: 'RAHASIA', x: 1 },
+    prefs: {
+      laju_shoes_v1: '[]',
+      laju_k5_v1: '00:25:00',
+      'laju.daily_sleep_v2': '{"2026-12-14":"kurang"}',
+      'laju.raceday.checklist.2026-12-20': '{"gel":true}',
+      'laju.raceday.welcomed.2026-12-20': '1',
+      'laju.raceday.checklist.2026-12-21': tooLong,
+      unknown_secret_key: 'RAHASIA',
+      x: 1,
+    },
   });
-  assert.deepEqual(r.prefs, { laju_shoes_v1: '[]', laju_k5_v1: '00:25:00' });
+  assert.deepEqual(r.prefs, {
+    laju_shoes_v1: '[]',
+    laju_k5_v1: '00:25:00',
+    'laju.daily_sleep_v2': '{"2026-12-14":"kurang"}',
+    'laju.raceday.checklist.2026-12-20': '{"gel":true}',
+    'laju.raceday.welcomed.2026-12-20': '1',
+  });
 
   const legacy = parseBackup({
     app: 'pacelab',
@@ -130,7 +147,11 @@ test('PREF_KEYS sinkron dengan konstanta kunci penyimpanan', async () => {
   const { SHOES_KEY } = await import('../plans/shoeStore.ts');
   const { PLAN_MODE_KEY, MAF_ADJ_KEY } = await import('../plans/scheduleStore.ts');
   const { K5_KEY } = await import('../plans/k5Store.ts');
-  assert.deepEqual([...PREF_KEYS].sort(), [SHOES_KEY, PLAN_MODE_KEY, MAF_ADJ_KEY, K5_KEY].sort());
+  const { DAILY_SLEEP_STORAGE_KEY } = await import('../analytics/engineV2Types.ts');
+  assert.deepEqual(
+    [...PREF_KEYS].sort(),
+    [SHOES_KEY, PLAN_MODE_KEY, MAF_ADJ_KEY, K5_KEY, DAILY_SLEEP_STORAGE_KEY].sort(),
+  );
 });
 
 test('mergeWorkouts: menggabungkan sesi baru dan melewati duplikat', () => {
@@ -199,7 +220,213 @@ test('normalizeWorkout menjaga field biomekanik, kalori, dan intervalLaps serta 
   assert.equal(rich.intervalLaps?.[0].avgStepLengthM, 1.11);
   assert.equal(rich.intervalLaps?.[1].stepType, undefined);
   assert.equal(rich.intervalLaps?.[1].maxHr, undefined);
+
+  // Backup lama tanpa walkAvgCadence/walkAvgStepLengthM tetap valid
+  const legacyNoWalk = normalizeWorkout(W);
+  assert.ok(legacyNoWalk);
+  assert.equal(legacyNoWalk.walkAvgCadence, undefined);
+  assert.equal(legacyNoWalk.walkAvgStepLengthM, undefined);
+
+  // Nilai fase jalan valid dibulatkan; nilai tidak valid dibuang
+  const withWalk = normalizeWorkout({ ...W, walkAvgCadence: 112.6, walkAvgStepLengthM: 0.644 });
+  assert.equal(withWalk?.walkAvgCadence, 113);
+  assert.equal(withWalk?.walkAvgStepLengthM, 0.64);
+
+  const withInvalidWalk = normalizeWorkout({ ...W, walkAvgCadence: 0, walkAvgStepLengthM: -0.5 });
+  assert.equal(withInvalidWalk?.walkAvgCadence, undefined);
+  assert.equal(withInvalidWalk?.walkAvgStepLengthM, undefined);
 });
 
+test('normalizeWorkout: kompatibel dengan cadangan lama (linkedScheduleId: null) dan memvalidasi sessionPatternOverride', () => {
+  const legacy = normalizeWorkout({ ...W, linkedScheduleId: null });
+  assert.ok(legacy);
+  assert.equal(legacy.linkedScheduleId, undefined);
+  assert.equal(legacy.sessionPatternOverride, undefined);
 
+  const validPattern = normalizeWorkout({
+    ...W,
+    linkedScheduleId: 'w2-strides',
+    sessionPatternOverride: 'easy_strides',
+  });
+  assert.equal(validPattern?.linkedScheduleId, 'w2-strides');
+  assert.equal(validPattern?.sessionPatternOverride, 'easy_strides');
+
+  const invalidPattern = normalizeWorkout({
+    ...W,
+    sessionPatternOverride: 'unknown_pattern',
+  });
+  assert.ok(invalidPattern);
+  assert.equal(invalidPattern.sessionPatternOverride, undefined);
+
+  const backup = parseBackup({
+    app: 'LAJU',
+    workouts: [{ ...W, linkedScheduleId: null }],
+  });
+  assert.equal(backup.workouts.length, 1);
+  assert.equal(backup.workouts[0].linkedScheduleId, undefined);
+});
+
+test('backup round-trip: sleepHistory dan sleepAdaptation (originalSnapshot, appliedForDate, appliedOnDate) bertahan dan dapat di-undo', async () => {
+  const { applyAdaptiveSleepSchedule } = await import('../plans/sleepScheduleAdaptation.ts');
+  const { DEFAULT_SCHEDULE_STATE } = await import('../plans/schedule.ts');
+  const { normalizeProfile: normProf } = await import('./validate.ts');
+
+  const todayIso = '2026-12-18';
+  const now = Date.UTC(2026, 11, 18, 7, 0, 0);
+  const prof = normProf({ ...P, hrMethod: 'hrr', maxHr: 195, restingHr: 58 })!;
+  const origSession = {
+    id: 'fri-tempo-rt',
+    weekNo: 1,
+    totalWeeks: 8,
+    phase: 'build' as const,
+    date: todayIso,
+    dayLabel: 'Jum',
+    kind: 'speed' as const,
+    zone: 'interval' as const,
+    name: 'Tempo 35m',
+    distanceKm: 6,
+    durationMin: 35,
+    status: 'upcoming' as const,
+    steps: ['Pemanasan 10m', 'Tempo 20m', 'Pendinginan 5m'],
+  };
+  const initialState = {
+    ...DEFAULT_SCHEDULE_STATE,
+    customOnly: true,
+    customSessions: [origSession],
+  };
+
+  const adapted = applyAdaptiveSleepSchedule({
+    state: initialState,
+    resolvedItems: [origSession],
+    todayIso,
+    sleepStatus: 'short',
+    profile: prof,
+    workouts: [],
+    now,
+  });
+  assert.equal(adapted.changed, true);
+  assert.equal(adapted.state.sleepHistory?.[todayIso], 'short');
+  const adaptedSession = adapted.state.customSessions!.find((s) => s.id === 'fri-tempo-rt');
+  assert.ok(adaptedSession?.sleepAdaptation);
+  assert.equal(adaptedSession.sleepAdaptation.appliedForDate, todayIso);
+  assert.equal(adaptedSession.sleepAdaptation.appliedOnDate, todayIso);
+  assert.equal(adaptedSession.sleepAdaptation.originalSnapshot.name, 'Tempo 35m');
+
+  // Simulasi export -> JSON -> parseBackup -> restore
+  const exportedJson = JSON.stringify({
+    app: 'LAJU',
+    workouts: [{ ...W, date: now - 86_400_000 }],
+    userProfile: prof,
+    schedule: adapted.state,
+  });
+  const parsed = parseBackup(JSON.parse(exportedJson));
+  assert.ok(parsed.schedule);
+  assert.equal(parsed.schedule.sleepHistory?.[todayIso], 'short');
+  const restoredSession = parsed.schedule.customSessions?.find((s) => s.id === 'fri-tempo-rt');
+  assert.ok(restoredSession?.sleepAdaptation);
+  assert.equal(restoredSession.sleepAdaptation.appliedForDate, todayIso);
+  assert.equal(restoredSession.sleepAdaptation.appliedOnDate, todayIso);
+  assert.equal(restoredSession.sleepAdaptation.originalSnapshot.name, 'Tempo 35m');
+  assert.equal(restoredSession.sleepAdaptation.originalSnapshot.durationMin, 35);
+
+  // Undo pasca-restore harus mengembalikan sesi asli dan menghapus sleepHistory hari ini
+  const undone = applyAdaptiveSleepSchedule({
+    state: parsed.schedule,
+    resolvedItems: parsed.schedule.customSessions!,
+    todayIso,
+    undo: true,
+    profile: parsed.profile!,
+    workouts: parsed.workouts,
+    now,
+  });
+  assert.equal(undone.changed, true);
+  assert.equal(undone.state.sleepHistory?.[todayIso], undefined);
+  const afterUndo = undone.state.customSessions?.find((s) => s.id === 'fri-tempo-rt');
+  assert.equal(afterUndo?.name, 'Tempo 35m');
+  assert.equal(afterUndo?.durationMin, 35);
+  assert.equal(afterUndo?.sleepAdaptation, undefined);
+});
+
+test('normalizeWorkout: backup lama tanpa distM/isPartial pada LapSplit tetap valid dan field opsional baru dipertahankan', () => {
+  const legacy = normalizeWorkout({
+    ...W,
+    laps: [{ km: 1, paceSec: 568, avgHr: 148 }],
+  });
+  assert.ok(legacy);
+  assert.equal(legacy.laps[0].distM, undefined);
+  assert.equal(legacy.laps[0].isPartial, undefined);
+
+  const partial = normalizeWorkout({
+    ...W,
+    laps: [
+      { km: 1, paceSec: 568, avgHr: 148, distM: 1000 },
+      { km: 2, paceSec: 665, avgHr: 162, distM: 970.44, isPartial: true },
+      { km: 3, paceSec: 600, avgHr: 150, distM: -50, isPartial: 'yes' },
+    ],
+  });
+  assert.ok(partial);
+  assert.equal(partial.laps[0].distM, 1000);
+  assert.equal(partial.laps[1].distM, 970.4);
+  assert.equal(partial.laps[1].isPartial, true);
+  assert.equal(partial.laps[2].distM, undefined);
+  assert.equal(partial.laps[2].isPartial, undefined);
+});
+
+test('normalizeWorkout: sanitasi maxCadence/HR korup dan validasi parserVersion opsional', () => {
+  const dirty = normalizeWorkout({
+    ...W,
+    avgHr: 0,
+    maxHr: 255,
+    maxCadence: 236,
+    parserVersion: -1,
+    laps: [{ km: 1, paceSec: 480, avgHr: 245 }],
+  });
+  assert.ok(dirty);
+  assert.equal(dirty.avgHr, null);
+  assert.equal(dirty.maxHr, null);
+  assert.equal(dirty.maxCadence, undefined);
+  assert.equal(dirty.parserVersion, undefined);
+  assert.equal(dirty.laps[0].avgHr, null);
+
+  const v2 = normalizeWorkout({ ...W, parserVersion: 2 });
+  assert.ok(v2);
+  assert.equal(v2.parserVersion, 2);
+});
+
+test('mergeWorkoutsDetailed: upgrade duplikat parserVersion lebih tinggi dan jaga anotasi pengguna', () => {
+  const existing = {
+    ...W,
+    id: 42,
+    avgPaceSecPerKm: 300,
+    avgHr: 150,
+    maxHr: 170,
+    avgCadence: 165,
+    elevationGain: 0,
+    rpe: 7,
+    note: 'Catatan lama',
+    shoeId: 'shoe-1',
+    linkedScheduleId: 'sched-99',
+    laps: [{ km: 1, paceSec: 300, avgHr: 150 }],
+  } as const;
+  const incomingV2 = {
+    ...existing,
+    id: undefined,
+    rpe: null,
+    note: undefined,
+    shoeId: undefined,
+    linkedScheduleId: null,
+    parserVersion: 2,
+    laps: [{ km: 1, paceSec: 300, avgHr: 150, distM: 1000 }],
+  };
+  const { fresh, upgraded } = mergeWorkoutsDetailed([existing], [incomingV2]);
+  assert.equal(fresh.length, 0);
+  assert.equal(upgraded.length, 1);
+  assert.equal(upgraded[0].id, 42);
+  assert.equal(upgraded[0].linkedScheduleId, 'sched-99');
+  assert.equal(upgraded[0].rpe, 7);
+  assert.equal(upgraded[0].note, 'Catatan lama');
+  assert.equal(upgraded[0].shoeId, 'shoe-1');
+  assert.equal(upgraded[0].parserVersion, 2);
+  assert.equal(upgraded[0].laps[0].distM, 1000);
+});
 

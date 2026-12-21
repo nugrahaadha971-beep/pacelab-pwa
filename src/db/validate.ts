@@ -1,4 +1,4 @@
-import type { LapStepType, Source, UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
+import type { LapStepType, SessionPattern, Source, UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
 import {
   ACHIEVEMENT_DEFINITIONS,
   mergeAchievementRecords,
@@ -11,14 +11,32 @@ import { normalizeRaceDistance, parseCustomDistanceKm } from '../analytics/predi
 import { normalizeScheduleState } from '../plans/schedule.ts';
 import type { ScheduleState } from '../plans/schedule.ts';
 import { normalizeCustomProgram, type CustomProgram } from '../plans/customProgramModel.ts';
+import { DAILY_SLEEP_STORAGE_KEY } from '../analytics/engineV2Types.ts';
+import {
+  MAX_VALID_CADENCE_SPM,
+  MAX_VALID_HR_BPM,
+  MIN_VALID_HR_BPM,
+} from '../analytics/thresholds.ts';
+import { RACE_DAY_CHECKLIST_PREFIX, RACE_DAY_WELCOMED_PREFIX } from '../plans/raceDay.ts';
 
 const SOURCES: readonly string[] = ['fit', 'gpx', 'manual'];
 const TYPES: readonly string[] = ['easy', 'tempo', 'interval', 'long_run', 'race', 'walk'];
 const LAP_STEP_TYPES: readonly string[] = ['warmup', 'run', 'recover', 'cooldown', 'lap'];
+const SESSION_PATTERNS: readonly string[] = ['recovery', 'easy', 'easy_strides', 'long_run', 'tempo', 'interval', 'race_test'];
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const pos = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 const numOrNull = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+const sanitizeHrOrNull = (v: unknown): number | null => {
+  const n = numOrNull(v);
+  if (n == null || n < MIN_VALID_HR_BPM || n > MAX_VALID_HR_BPM) return null;
+  return n;
+};
+const sanitizeCadenceOrNull = (v: unknown): number | null => {
+  if (!pos(v) || v > MAX_VALID_CADENCE_SPM) return null;
+  return Math.round(v);
+};
 
 /** Validasi + normalisasi satu sesi dari cadangan. Mengembalikan null bila tidak layak dipakai. */
 export function normalizeWorkout(raw: unknown): Workout | null {
@@ -34,9 +52,11 @@ export function normalizeWorkout(raw: unknown): Workout | null {
         laps.push({
           km: l.km,
           paceSec: l.paceSec,
-          avgHr: numOrNull(l.avgHr),
+          avgHr: sanitizeHrOrNull(l.avgHr),
           ...(pos(l.avgCadence) ? { avgCadence: Math.round(l.avgCadence) } : {}),
           ...(pos(l.avgStepLengthM) ? { avgStepLengthM: Math.round(l.avgStepLengthM * 100) / 100 } : {}),
+          ...(pos(l.distM) ? { distM: Math.round(l.distM * 10) / 10 } : {}),
+          ...(typeof l.isPartial === 'boolean' ? { isPartial: l.isPartial } : {}),
         });
       }
     }
@@ -53,15 +73,15 @@ export function normalizeWorkout(raw: unknown): Workout | null {
           typeof il.stepType === 'string' && LAP_STEP_TYPES.includes(il.stepType)
             ? (il.stepType as LapStepType)
             : undefined;
-        const maxHrVal = numOrNull(il.maxHr);
+        const maxHrVal = sanitizeHrOrNull(il.maxHr);
         intervalLaps.push({
           lap: Math.round(il.lap),
           ...(stepType ? { stepType } : {}),
           durationSec: Math.round(il.durationSec as number),
           distanceKm: Math.round((il.distanceKm as number) * 1000) / 1000,
           paceSec: pos(il.paceSec) ? il.paceSec : null,
-          avgHr: numOrNull(il.avgHr),
-          ...(maxHrVal != null && maxHrVal > 0 ? { maxHr: Math.round(maxHrVal) } : {}),
+          avgHr: sanitizeHrOrNull(il.avgHr),
+          ...(maxHrVal != null ? { maxHr: Math.round(maxHrVal) } : {}),
           ...(pos(il.avgCadence) ? { avgCadence: Math.round(il.avgCadence) } : {}),
           ...(pos(il.avgStepLengthM) ? { avgStepLengthM: Math.round(il.avgStepLengthM * 100) / 100 } : {}),
           ...(nonNegNum(il.calories) !== undefined ? { calories: Math.round(il.calories as number) } : {}),
@@ -77,6 +97,16 @@ export function normalizeWorkout(raw: unknown): Workout | null {
       ? (raw.hrZonePct as [number, number, number, number, number])
       : undefined;
 
+  const maxCadenceVal = sanitizeCadenceOrNull(raw.maxCadence);
+  const runAvgHrVal = sanitizeHrOrNull(raw.runAvgHr);
+  const walkAvgHrVal = sanitizeHrOrNull(raw.walkAvgHr);
+  const parserVersion =
+    typeof raw.parserVersion === 'number' &&
+    Number.isInteger(raw.parserVersion) &&
+    raw.parserVersion > 0
+      ? raw.parserVersion
+      : undefined;
+
   return {
     date: raw.date,
     source: raw.source as Source,
@@ -84,8 +114,8 @@ export function normalizeWorkout(raw: unknown): Workout | null {
     distanceKm: raw.distanceKm,
     durationSec: raw.durationSec,
     avgPaceSecPerKm: pos(raw.avgPaceSecPerKm) ? raw.avgPaceSecPerKm : raw.durationSec / raw.distanceKm,
-    avgHr: numOrNull(raw.avgHr),
-    maxHr: numOrNull(raw.maxHr),
+    avgHr: sanitizeHrOrNull(raw.avgHr),
+    maxHr: sanitizeHrOrNull(raw.maxHr),
     avgCadence: numOrNull(raw.avgCadence),
     elevationGain: numOrNull(raw.elevationGain),
     rpe: numOrNull(raw.rpe),
@@ -102,18 +132,24 @@ export function normalizeWorkout(raw: unknown): Workout | null {
     ...(raw.runPaceSecPerKm === null || pos(raw.runPaceSecPerKm) ? { runPaceSecPerKm: raw.runPaceSecPerKm } : {}),
     ...(nonNegNum(raw.walkCount) !== undefined ? { walkCount: nonNegNum(raw.walkCount) } : {}),
     ...(nonNegNum(raw.calories) !== undefined ? { calories: Math.round(raw.calories as number) } : {}),
-    ...(pos(raw.maxCadence) ? { maxCadence: Math.round(raw.maxCadence) } : {}),
+    ...(maxCadenceVal != null ? { maxCadence: maxCadenceVal } : {}),
     ...(pos(raw.avgStepLengthM) ? { avgStepLengthM: Math.round(raw.avgStepLengthM * 100) / 100 } : {}),
     ...(pos(raw.runAvgCadence) ? { runAvgCadence: Math.round(raw.runAvgCadence) } : {}),
     ...(pos(raw.runAvgStepLengthM) ? { runAvgStepLengthM: Math.round(raw.runAvgStepLengthM * 100) / 100 } : {}),
-    ...(pos(raw.runAvgHr) ? { runAvgHr: Math.round(raw.runAvgHr) } : {}),
+    ...(runAvgHrVal != null ? { runAvgHr: Math.round(runAvgHrVal) } : {}),
     ...(pos(raw.runEfficiencyFactor) ? { runEfficiencyFactor: raw.runEfficiencyFactor } : {}),
     ...(pos(raw.walkPaceSecPerKm) ? { walkPaceSecPerKm: raw.walkPaceSecPerKm } : {}),
-    ...(pos(raw.walkAvgHr) ? { walkAvgHr: Math.round(raw.walkAvgHr) } : {}),
+    ...(walkAvgHrVal != null ? { walkAvgHr: Math.round(walkAvgHrVal) } : {}),
+    ...(pos(raw.walkAvgCadence) ? { walkAvgCadence: Math.round(raw.walkAvgCadence) } : {}),
+    ...(pos(raw.walkAvgStepLengthM) ? { walkAvgStepLengthM: Math.round(raw.walkAvgStepLengthM * 100) / 100 } : {}),
     ...(intervalLaps.length > 0 ? { intervalLaps } : {}),
     ...(typeof raw.linkedScheduleId === 'string' && raw.linkedScheduleId.trim()
       ? { linkedScheduleId: raw.linkedScheduleId.trim() }
       : {}),
+    ...(typeof raw.sessionPatternOverride === 'string' && SESSION_PATTERNS.includes(raw.sessionPatternOverride)
+      ? { sessionPatternOverride: raw.sessionPatternOverride as SessionPattern }
+      : {}),
+    ...(parserVersion !== undefined ? { parserVersion } : {}),
   };
 }
 
@@ -145,6 +181,7 @@ export const PREF_KEYS = [
   'laju_plan_mode_v1',
   'laju_maf_adj_v1',
   'laju_k5_v1',
+  DAILY_SLEEP_STORAGE_KEY,
 ] as const;
 
 const LEGACY_PREF_MAP: Record<string, (typeof PREF_KEYS)[number]> = {
@@ -156,6 +193,13 @@ const LEGACY_PREF_MAP: Record<string, (typeof PREF_KEYS)[number]> = {
 
 const MAX_PREF_LEN = 200_000;
 
+export function isDynamicRaceDayPrefKey(key: string): boolean {
+  return (
+    key.startsWith(RACE_DAY_CHECKLIST_PREFIX) ||
+    key.startsWith(RACE_DAY_WELCOMED_PREFIX)
+  );
+}
+
 export function normalizePrefs(raw: unknown): Record<string, string> | null {
   if (!isObj(raw)) return null;
   const out: Record<string, string> = {};
@@ -166,6 +210,11 @@ export function normalizePrefs(raw: unknown): Record<string, string> | null {
   for (const k of PREF_KEYS) {
     const v = raw[k];
     if (typeof v === 'string' && v.length <= MAX_PREF_LEN) out[k] = v;
+  }
+  for (const [k, v] of Object.entries(raw)) {
+    if (isDynamicRaceDayPrefKey(k) && typeof v === 'string' && v.length <= MAX_PREF_LEN) {
+      out[k] = v;
+    }
   }
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -287,15 +336,57 @@ export function isDuplicate(existing: Key[], d: Key): boolean {
   return existing.some((w) => Math.abs(w.date - d.date) <= 120_000 && Math.abs(w.distanceKm - d.distanceKm) <= 0.1);
 }
 
-/** Menggabungkan sesi masuk dengan daftar sesi yang sudah ada, melewati duplikat via `isDuplicate`. */
-export function mergeWorkouts(existing: ReadonlyArray<Workout>, incoming: ReadonlyArray<Workout>): Workout[] {
-  const pool: Key[] = existing.map((w) => ({ date: w.date, distanceKm: w.distanceKm }));
+export interface MergeWorkoutsResult {
+  fresh: Workout[];
+  upgraded: Workout[];
+}
+
+const findDuplicateIndex = (existing: ReadonlyArray<Workout>, d: Key): number =>
+  existing.findIndex(
+    (w) => Math.abs(w.date - d.date) <= 120_000 && Math.abs(w.distanceKm - d.distanceKm) <= 0.1,
+  );
+
+/**
+ * Menggabungkan sesi masuk dengan daftar sesi yang sudah ada.
+ * - Sesi baru masuk ke `fresh`.
+ * - Duplikat dengan `parserVersion` lebih tinggi masuk ke `upgraded` sambil mempertahankan
+ *   anotasi pengguna (`id`, `linkedScheduleId`, `rpe`, `note`, `shoeId`).
+ */
+export function mergeWorkoutsDetailed(
+  existing: ReadonlyArray<Workout>,
+  incoming: ReadonlyArray<Workout>,
+): MergeWorkoutsResult {
+  const pool: Workout[] = [...existing];
   const fresh: Workout[] = [];
+  const upgraded: Workout[] = [];
+
   for (const w of incoming) {
-    if (!isDuplicate(pool, w)) {
-      pool.push({ date: w.date, distanceKm: w.distanceKm });
+    const idx = findDuplicateIndex(pool, w);
+    if (idx === -1) {
+      pool.push(w);
       fresh.push(w);
+      continue;
+    }
+    const prev = pool[idx];
+    const incomingVer = w.parserVersion ?? 1;
+    const prevVer = prev.parserVersion ?? 1;
+    if (incomingVer > prevVer) {
+      const merged: Workout = {
+        ...w,
+        ...(prev.id !== undefined ? { id: prev.id } : {}),
+        ...(prev.linkedScheduleId !== undefined ? { linkedScheduleId: prev.linkedScheduleId } : {}),
+        ...(prev.rpe !== undefined ? { rpe: prev.rpe } : {}),
+        ...(prev.note !== undefined ? { note: prev.note } : {}),
+        ...(prev.shoeId !== undefined ? { shoeId: prev.shoeId } : {}),
+      };
+      pool[idx] = merged;
+      upgraded.push(merged);
     }
   }
-  return fresh;
+  return { fresh, upgraded };
+}
+
+/** Menggabungkan sesi masuk dengan daftar sesi yang sudah ada, melewati duplikat via `isDuplicate`. */
+export function mergeWorkouts(existing: ReadonlyArray<Workout>, incoming: ReadonlyArray<Workout>): Workout[] {
+  return mergeWorkoutsDetailed(existing, incoming).fresh;
 }

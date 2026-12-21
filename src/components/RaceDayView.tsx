@@ -408,7 +408,7 @@ export default function RaceDayView({
             </div>
           </section>
 
-          {/* Kalkulator & Strategi Pacing Hari H + Checklist Garmin */}
+          {/* Kalkulator & Strategi Pacing Hari H */}
           <RacePacingStrategyCard
             profile={profile}
             workouts={workouts}
@@ -830,7 +830,7 @@ export default function RaceDayView({
             Lihat Riwayat →
           </button>
         )}
-        {onExitView && !isPreview && (
+        {onExitView && (
           <button
             type="button"
             onClick={onExitView}

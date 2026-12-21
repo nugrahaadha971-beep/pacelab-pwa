@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  Check,
   ChevronDown,
-  Copy,
   Download,
   Moon,
   Pencil,
@@ -12,6 +10,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import type { UserProfile, Workout } from '../analytics/types';
 import {
@@ -22,19 +21,27 @@ import {
 import {
   currentVdot,
   distanceToKm,
-  predictAll,
-  predictForDistance,
   velocityFor,
   ZONE_FRACTION,
 } from '../analytics/predictor';
-import { resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
+import { predictRaceDistance } from '../analytics/racePrediction';
+import { db } from '../db/database';
+import { mergeProfileTarget } from '../db/profileUpdates';
+import { DEFAULT_MAX_HR, resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
+import {
+  mergeProgramCheckpointsIntoState,
+  planProgramAutoLink,
+  removeProgramSessionsAndCheckpoints,
+  unlinkProgramCheckpoints,
+  type ProgramTargetProposal,
+} from '../plans/raceCheckpoints';
 import {
   applyCustomProgramToSchedule,
   deleteCustomProgram,
-  duplicateProgramForEdit,
   exportCustomProgramJson,
   extractWarmupCooldownFromNotes,
   getActiveCustomProgramId,
+  getLastProgramStorageError,
   importCustomProgramJson,
   loadCustomPrograms,
   loadCustomProgramsLocal,
@@ -42,12 +49,6 @@ import {
   setActiveCustomProgramId,
   type CustomProgram,
 } from '../plans/customProgramStore';
-import {
-  instantiatePreset8020,
-  PRESET_8020_TIERS,
-  type Preset8020Definition,
-} from '../plans/preset8020Templates';
-import { recommend8020PresetId } from '../plans/planSelector';
 import {
   addCustomSession,
   addDays,
@@ -70,16 +71,19 @@ import {
 } from '../plans/scheduleAdherence';
 import {
   applyMissedRecoveryActionState,
-  applySleepAdjustmentToTodayState,
+  applyAdaptiveSleepScheduleState,
   downgradeTodaySessionToEasyState,
+  getLastScheduleSaveError,
   loadScheduleState,
   saveScheduleState,
   syncMissedScheduleInStore,
 } from '../plans/scheduleStore';
 import {
+  inspectAdaptiveSleepContext,
   isSleepAdjustmentSynced,
   SLEEP_MODERATE_NOTE,
   SLEEP_PENDEK_NOTE,
+  sleepConditionToStatus,
 } from '../plans/sleepScheduleAdaptation';
 import {
   categoryToKind,
@@ -87,24 +91,20 @@ import {
   type SessionCategory,
   type WorkoutBlock,
 } from '../plans/workoutTypes';
-import { DAY_MS } from '../analytics/workload';
+import { calcWeeklyVolumeKm28 } from '../analytics/workload';
 import { todayStr } from './format';
 import { buildNextSessionView } from './nextSession';
 import AdherenceProgressBar from './AdherenceProgressBar';
 import CustomProgramModal from './CustomProgramModal';
+import FlexibleProgramBuilderPanel from './FlexibleProgramBuilderPanel';
 import ScheduleSessionModal from './ScheduleSessionModal';
 import TargetRaceModal from './TargetRaceModal';
 import TrainingPlan from './TrainingPlan';
 import WorkoutBuilderModal from './WorkoutBuilderModal';
-
-function fmtPaceRangeMmSs(range: readonly [number, number]): string {
-  const fmt = (s: number) => {
-    const m = Math.floor(s / 60);
-    const r = Math.round(s % 60);
-    return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-  };
-  return `${fmt(range[0])}–${fmt(range[1])}/km`;
-}
+import {
+  applyFlexibleProgramToSchedule,
+  regenerateRemainingProgramWeeks,
+} from '../plans/programBuilder';
 
 export default function Program({
   profile,
@@ -140,12 +140,26 @@ export default function Program({
     getActiveCustomProgramId,
   );
   const [programPanelOpen, setProgramPanelOpen] = useState(false);
+  const [builderPanelOpen, setBuilderPanelOpen] = useState(false);
   const [programModalState, setProgramModalState] = useState<{
     open: boolean;
     initialProgram: CustomProgram | null;
   }>({ open: false, initialProgram: null });
   const [programNotice, setProgramNotice] = useState<string | null>(null);
   const [programError, setProgramError] = useState<string | null>(null);
+  const [pendingTargetConflict, setPendingTargetConflict] = useState<{
+    program: CustomProgram;
+    proposal: ProgramTargetProposal;
+    nextSchedule: ScheduleState;
+    notice: string;
+  } | null>(null);
+  const [raceShiftUndo, setRaceShiftUndo] = useState<{
+    prevSchedule: ScheduleState;
+    prevTargetRaceDate: number;
+    newIso: string;
+  } | null>(null);
+  const [deleteDialogProg, setDeleteDialogProg] = useState<CustomProgram | null>(null);
+  const [alsoClearTarget, setAlsoClearTarget] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const refreshCustomPrograms = async () => {
@@ -159,12 +173,21 @@ export default function Program({
   }, []);
 
   useEffect(() => {
+    if (!programNotice) return;
+    const timer = window.setTimeout(() => setProgramNotice(null), 4000);
+    return () => window.clearTimeout(timer);
+  }, [programNotice]);
+
+  useEffect(() => {
     const synced = syncMissedScheduleInStore(profile, workouts, todayIso, Date.now());
     setSt(synced.state);
   }, [profile, workouts, todayIso, scheduleVersion]);
 
   const updateSchedule = (next: ScheduleState) => {
-    saveScheduleState(next);
+    const ok = saveScheduleState(next);
+    if (!ok) {
+      setProgramError(getLastScheduleSaveError() ?? 'Penyimpanan jadwal penuh atau gagal.');
+    }
     setSt(next);
     onScheduleChanged?.();
   };
@@ -174,23 +197,27 @@ export default function Program({
   const rem = validRaceIso ? remaining(validRaceIso, todayIso) : null;
   const daysLeft = rem ? rem.daysRemaining : null;
 
-  const preds = predictAll(workouts, now);
-  const pred = predictForDistance(workouts, now, profile.targetDistance, profile.customDistanceKm);
-  const currentPace = pred
-    ? pred.finalSec / distanceToKm(profile.targetDistance, profile.customDistanceKm)
-    : null;
-  const last28 = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= 28 * DAY_MS);
-  const weeklyKm = last28.reduce((s, w) => s + w.distanceKm, 0) / 4;
+  const pred = predictRaceDistance(workouts, profile.targetDistance, {
+    customDistanceKm: profile.customDistanceKm,
+    weatherCondition: 'cool',
+    now,
+  });
+  const currentPace =
+    pred.estimatedSec != null
+      ? pred.estimatedSec / distanceToKm(profile.targetDistance, profile.customDistanceKm)
+      : null;
+  const weeklyKm = calcWeeklyVolumeKm28(workouts, now);
   const vd = currentVdot(workouts, now);
   const easyPace = vd != null ? 60000 / velocityFor(vd, ZONE_FRACTION.easy) : 360;
-  const maxHr = resolveMaxHr(profile, workouts) ?? 195;
+  const maxHr = resolveMaxHr(profile, workouts) ?? DEFAULT_MAX_HR;
   const restingHr = zoneRestingHr(profile);
 
-  const recommendedPresetId = recommend8020PresetId(workouts, now);
   const activeProgram =
     customPrograms.find((p) => p.id === activeProgramId) ??
     customPrograms.find((p) => p.status === 'active') ??
     null;
+  const otherPrograms = customPrograms.filter((p) => p.id !== activeProgram?.id);
+  const showBuilderPanel = !activeProgram || builderPanelOpen;
 
   const resolvedItems = useMemo(
     () =>
@@ -253,31 +280,61 @@ export default function Program({
     [todayIso, todaySleep, workloadV2, workouts, todayScheduledSession, profile], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
-  const isTodaySleepSynced = useMemo(
-    () => isSleepAdjustmentSynced(st, todayIso, todaySleep, todayScheduledSession),
-    [st, todayIso, todaySleep, todayScheduledSession],
-  );
+  const isTodaySleepSynced = useMemo(() => {
+    const activeAdaptedToday = resolvedItems.find(
+      (s) =>
+        s.sleepAdaptation &&
+        (s.sleepAdaptation.appliedOnDate === todayIso ||
+          (s.date === todayIso && s.sleepAdaptation.appliedForDate === todayIso)),
+    );
+    if (activeAdaptedToday && !activeAdaptedToday.manualLocked) return true;
+    if (!todayScheduledSession || todayScheduledSession.kind === 'race') return true;
+    if (todayScheduledSession.manualLocked) return true;
+    if (todayScheduledSession.sleepAdaptation) return true;
+    if (!todaySleep || todaySleep === 'cukup') {
+      return isSleepAdjustmentSynced(st, todayIso, todaySleep, todayScheduledSession);
+    }
+    const targetStatus = sleepConditionToStatus(todaySleep);
+    const adaptiveCtx = inspectAdaptiveSleepContext({
+      state: st,
+      resolvedItems,
+      sleepStatus: todaySleep,
+      profile,
+      workouts,
+      todayIso,
+      raceIso: validRaceIso,
+      now,
+    });
+    if (
+      adaptiveCtx.suggestedDecision?.mode === 'normal' &&
+      st.sleepHistory?.[todayIso] === targetStatus
+    ) {
+      return true;
+    }
+    return isSleepAdjustmentSynced(st, todayIso, todaySleep, todayScheduledSession);
+  }, [st, resolvedItems, todayIso, todaySleep, todayScheduledSession, profile, workouts, validRaceIso]);
 
   const handleSyncSleepToday = () => {
     if (!todaySleep) return;
-    const res = applySleepAdjustmentToTodayState(
-      st,
+    const res = applyAdaptiveSleepScheduleState({
+      current: st,
       todayIso,
-      todaySleep,
-      todayScheduledSession,
+      sleepStatus: todaySleep,
       profile,
       workouts,
-    );
+      now,
+    });
     if (res.changed) {
       setSt(res.state);
       onScheduleChanged?.();
     }
     setProgramNotice(
-      todaySleep === 'cukup'
-        ? 'Target sesi hari ini dipulihkan ke 100% rencana asli.'
-        : todaySleep === 'kurang'
-          ? 'Penyesuaian tidur 5–6 jam (-20% volume, HR -5 bpm) diterapkan pada jadwal hari ini.'
-          : 'Sesi hari ini dialihkan ke Pemulihan Ringan Z1 (maks 20 mnt · 125–138 bpm).',
+      res.reason ??
+        (todaySleep === 'cukup'
+          ? 'Target sesi hari ini dipulihkan ke 100% rencana asli.'
+          : todaySleep === 'kurang'
+            ? 'Penyesuaian tidur 5–6 jam diterapkan pada jadwal.'
+            : 'Penyesuaian tidur pendek (<5 jam) diterapkan pada jadwal.'),
     );
   };
 
@@ -327,12 +384,27 @@ export default function Program({
     setSelectedDate(null);
   };
 
-  const activateAndApplyProgram = async (prog: CustomProgram, notice: string) => {
-    setProgramError(null);
+  const finalizeActivateProgram = async (
+    prog: CustomProgram,
+    nextSchedule: ScheduleState,
+    notice: string,
+    proposalToApply?: ProgramTargetProposal | null,
+  ) => {
     const saved = await saveCustomProgram({ ...prog, status: 'active' });
     setActiveCustomProgramId(saved.id);
     setActiveProgramIdState(saved.id);
-    const nextSchedule = applyCustomProgramToSchedule(st, saved, maxHr, restingHr);
+    if (proposalToApply) {
+      const latest = (await db.userProfile.get('default')) ?? profile;
+      const updatedProfile = mergeProfileTarget(latest, {
+        targetDistance: proposalToApply.targetDistance,
+        customDistanceKm: proposalToApply.customDistanceKm,
+        targetRaceDate: proposalToApply.targetRaceDate,
+        targetTimeSec: proposalToApply.targetTimeSec ?? latest.targetTimeSec,
+        weeklyTargetKm: latest.weeklyTargetKm,
+      });
+      await db.userProfile.put(updatedProfile);
+      onProfileChange();
+    }
     updateSchedule(nextSchedule);
     setWeekStartIso(getMondayIso(saved.startDate));
     setSelectedDate(null);
@@ -340,19 +412,35 @@ export default function Program({
     setProgramNotice(notice);
   };
 
-  const handleApplyPreset = async (preset: Preset8020Definition) => {
-    const prog = instantiatePreset8020(preset, defaultProgramStartDate);
-    await activateAndApplyProgram(
-      prog,
-      `Preset "${preset.shortLabel}" (${preset.totalWeeks} minggu · Senin & Kamis libur) aktif di jadwal.`,
-    );
-  };
-
-  const handleDuplicatePreset = (preset: Preset8020Definition) => {
-    const base = instantiatePreset8020(preset, defaultProgramStartDate);
-    const clone = duplicateProgramForEdit(base, `${preset.shortLabel} (Kustom)`);
+  const activateAndApplyProgram = async (prog: CustomProgram, notice: string) => {
     setProgramError(null);
-    setProgramModalState({ open: true, initialProgram: clone });
+    const applied = applyCustomProgramToSchedule(st, prog, maxHr, restingHr);
+    const autoPlan = planProgramAutoLink(
+      prog.id,
+      applied.customSessions ?? [],
+      profile,
+      st.raceCheckpoints ?? [],
+    );
+    const mergedSchedule = mergeProgramCheckpointsIntoState(applied, autoPlan);
+
+    if (autoPlan.action === 'confirm_conflict' && autoPlan.proposal) {
+      setPendingTargetConflict({
+        program: prog,
+        proposal: autoPlan.proposal,
+        nextSchedule: mergedSchedule,
+        notice,
+      });
+      return;
+    }
+
+    await finalizeActivateProgram(
+      prog,
+      mergedSchedule,
+      autoPlan.action === 'auto_fill' && autoPlan.proposal
+        ? `${notice} Target lomba otomatis diisi (${autoPlan.proposal.targetDistance} · ${formatDayMonthYear(autoPlan.proposal.raceIso)}).`
+        : notice,
+      autoPlan.action === 'auto_fill' ? autoPlan.proposal : null,
+    );
   };
 
   const handleSaveCustomProgram = async (program: CustomProgram) => {
@@ -361,13 +449,103 @@ export default function Program({
       `Program "${program.name}" disimpan dan diterapkan ke kalender latihan.`,
     );
     setProgramModalState({ open: false, initialProgram: null });
+    setBuilderPanelOpen(false);
     setProgramPanelOpen(false);
   };
 
-  const handleDeleteCustomProgram = async (prog: CustomProgram) => {
-    await deleteCustomProgram(prog.id);
+  const handleApplyFlexibleProgram = async (
+    program: CustomProgram,
+    mode: 'replace' | 'remaining_weeks',
+  ) => {
+    setProgramError(null);
+    const saved = await saveCustomProgram({ ...program, status: 'active' });
+    setActiveCustomProgramId(saved.id);
+    setActiveProgramIdState(saved.id);
+
+    const nextSchedule =
+      mode === 'remaining_weeks'
+        ? regenerateRemainingProgramWeeks(st, saved, todayIso, maxHr, restingHr)
+        : applyFlexibleProgramToSchedule(st, saved, maxHr, restingHr);
+
+    updateSchedule(nextSchedule);
+    setWeekStartIso(getMondayIso(mode === 'remaining_weeks' ? todayIso : saved.startDate));
+    setSelectedDate(null);
+    setBuilderPanelOpen(false);
     await refreshCustomPrograms();
-    setProgramNotice(`Program "${prog.name}" dihapus dari daftar tersimpan.`);
+    setProgramNotice(
+      mode === 'remaining_weeks'
+        ? `Sisa minggu diperbarui dengan "${saved.name}". Sesi selesai & riwayat checkpoint tetap aman.`
+        : `Program "${saved.name}" diterapkan (${saved.totalWeeks} minggu).`,
+    );
+  };
+
+  const handleDeleteCustomProgram = async (prog: CustomProgram) => {
+    const isActive = activeProgram?.id === prog.id;
+    if (isActive && (st.raceCheckpoints?.length ?? 0) > 0) {
+      setAlsoClearTarget(false);
+      setDeleteDialogProg(prog);
+      return;
+    }
+    if (isActive) {
+      const prefix = `cp-${prog.id}-`;
+      const idsToRemove = new Set(
+        (st.customSessions ?? [])
+          .filter((s) => s.id.startsWith(prefix))
+          .map((s) => s.id),
+      );
+      if (idsToRemove.size > 0 || st.customOnly) {
+        updateSchedule(removeProgramSessionsAndCheckpoints(st, idsToRemove));
+      }
+    }
+    try {
+      await deleteCustomProgram(prog.id);
+      const warn = getLastProgramStorageError();
+      if (warn) setProgramError(warn);
+      await refreshCustomPrograms();
+      setProgramNotice(`Program "${prog.name}" dihapus dari daftar tersimpan.`);
+    } catch (err) {
+      setProgramError(err instanceof Error ? err.message : 'Gagal menghapus program.');
+    }
+  };
+
+  const handleConfirmUnlinkProgram = async () => {
+    if (!deleteDialogProg) return;
+    const nextSchedule = unlinkProgramCheckpoints(st);
+    updateSchedule(nextSchedule);
+    setDeleteDialogProg(null);
+    setProgramNotice(
+      `Tautan checkpoint program "${deleteDialogProg.name}" diputuskan. Riwayat hasil TT yang sudah tercatat tetap disimpan.`,
+    );
+  };
+
+  const handleConfirmDeleteProgram = async () => {
+    if (!deleteDialogProg) return;
+    const prefix = `cp-${deleteDialogProg.id}-`;
+    const idsToRemove = new Set(
+      (st.customSessions ?? [])
+        .filter((s) => s.id.startsWith(prefix))
+        .map((s) => s.id),
+    );
+    const nextSchedule = removeProgramSessionsAndCheckpoints(st, idsToRemove);
+    updateSchedule(nextSchedule);
+    await deleteCustomProgram(deleteDialogProg.id);
+    if (alsoClearTarget) {
+      const latest = (await db.userProfile.get('default')) ?? profile;
+      const cleared = mergeProfileTarget(latest, {
+        targetDistance: latest.targetDistance,
+        customDistanceKm: latest.customDistanceKm,
+        targetRaceDate: 0,
+        targetTimeSec: latest.targetTimeSec,
+        weeklyTargetKm: latest.weeklyTargetKm,
+      });
+      await db.userProfile.put(cleared);
+      onProfileChange();
+    }
+    await refreshCustomPrograms();
+    setDeleteDialogProg(null);
+    setProgramNotice(
+      `Program "${deleteDialogProg.name}" dihapus${alsoClearTarget ? ' beserta tanggal target' : ' (Target profil tetap disimpan)'}.`,
+    );
   };
 
   const handleExportProgram = (prog: CustomProgram) => {
@@ -414,6 +592,13 @@ export default function Program({
     const kind = categoryToKind(payload.category);
     if (builderState?.mode === 'edit' && builderState.session) {
       const editedSession = builderState.session;
+      const prevSchedule = st;
+      const prevTargetRaceDate = profile.targetRaceDate;
+      const raceDateChanged =
+        editedSession.kind === 'race' &&
+        payload.date !== editedSession.date &&
+        isValidIso(payload.date);
+
       updateSchedule(
         upsertEditedSession(
           st,
@@ -429,10 +614,31 @@ export default function Program({
             steps: payload.steps,
             structuredSteps: payload.structuredSteps,
             note: payload.notes,
+            manualLocked: true,
           },
           builderState.baseIdsOnDate ?? [],
         ),
       );
+
+      if (raceDateChanged) {
+        const latest = (await db.userProfile.get('default')) ?? profile;
+        const nextTs = Date.parse(`${payload.date}T00:00:00Z`);
+        await db.userProfile.put(
+          mergeProfileTarget(latest, {
+            targetDistance: latest.targetDistance,
+            customDistanceKm: latest.customDistanceKm,
+            targetRaceDate: nextTs,
+            targetTimeSec: latest.targetTimeSec,
+            weeklyTargetKm: latest.weeklyTargetKm,
+          }),
+        );
+        onProfileChange();
+        setRaceShiftUndo({
+          prevSchedule,
+          prevTargetRaceDate,
+          newIso: payload.date,
+        });
+      }
 
       if (activeProgram) {
         const prefix = `cp-${activeProgram.id}-`;
@@ -484,6 +690,7 @@ export default function Program({
           steps: payload.steps,
           structuredSteps: payload.structuredSteps,
           note: payload.notes,
+          manualLocked: true,
         }),
       );
     }
@@ -560,16 +767,6 @@ export default function Program({
                 aria-hidden
               />
             </button>
-
-            <button
-              type="button"
-              onClick={() => setTargetModalOpen(true)}
-              aria-label="Edit Target"
-              title="Edit Target"
-              className="inline-flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#18181D] text-[#BEF264] transition hover:border-[#BEF264]/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-            >
-              <Pencil size={14} aria-hidden />
-            </button>
           </div>
         </div>
 
@@ -585,52 +782,77 @@ export default function Program({
         {programPanelOpen && (
           <div className="space-y-4 border-t border-white/[0.08] p-3.5 sm:p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="min-w-0">
-                <h2 className="font-display text-sm font-extrabold text-white">
-                  Program &amp; Preset 80:20
-                </h2>
-                <p className="mt-0.5 text-xs text-zinc-400">
-                  {activeProgram
-                    ? `Aktif: ${activeProgram.name} · Level ${activeProgram.generationLevel} · ${activeProgram.totalWeeks} minggu`
-                    : 'Pilih salah satu preset 6 minggu atau susun program kustom sendiri.'}
-                </p>
-              </div>
+              <h2 className="font-display text-sm font-extrabold text-white">
+                Program Latihan
+              </h2>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeProgram && (
+                  <button
+                    type="button"
+                    onClick={() => setBuilderPanelOpen((v) => !v)}
+                    aria-expanded={builderPanelOpen}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-2.5 text-xs font-bold text-[#BEF264] transition hover:bg-[#BEF264]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  >
+                    <Sparkles size={13} aria-hidden />
+                    <span>{builderPanelOpen ? 'Tutup Builder' : 'Buat / Ganti Program'}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => {
                     setProgramError(null);
                     setProgramModalState({ open: true, initialProgram: null });
                   }}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl bg-[#A3E635] px-3.5 text-xs font-extrabold text-[#09090B] transition hover:bg-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 transition hover:border-white/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
                 >
-                  <Plus size={14} strokeWidth={2.5} aria-hidden />
+                  <Plus size={13} aria-hidden />
                   <span>Buat Program Sendiri</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => importInputRef.current?.click()}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-3 text-xs font-bold text-zinc-200 transition hover:border-white/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 transition hover:border-white/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
                 >
-                  <Upload size={14} aria-hidden />
+                  <Upload size={13} aria-hidden />
                   <span>Impor JSON</span>
                 </button>
               </div>
             </div>
 
-            {activeProgram && (
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#BEF264]/25 bg-[#BEF264]/[0.06] px-3.5 py-2.5 text-xs">
-                <span className="font-semibold text-zinc-200">
-                  {activeProgram.name} · Mulai{' '}
-                  <span className="font-mono tabular-nums text-white">{activeProgram.startDate}</span>
-                </span>
-                <div className="flex flex-wrap items-center gap-2">
+            {activeProgram ? (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#BEF264]/25 bg-[#BEF264]/[0.06] px-3.5 py-2.5 text-xs">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="truncate font-semibold text-white">
+                    {activeProgram.name}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-[11px] tabular-nums text-zinc-300">
+                      {activeProgram.totalWeeks} mgg · Mulai {activeProgram.startDate}
+                    </span>
+                    {activeProgram.generatorConfig?.mode === 'focus_block' ? (
+                      <span className="inline-flex items-center rounded-md border border-white/15 bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-300">
+                        Blok Fokus Mandiri (tanpa lomba)
+                      </span>
+                    ) : validRaceIso ? (
+                      <button
+                        type="button"
+                        onClick={() => setTargetModalOpen(true)}
+                        className="inline-flex items-center rounded-md border border-[#BEF264]/30 bg-[#BEF264]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#BEF264] transition hover:bg-[#BEF264]/20"
+                      >
+                        Terhubung ke Target {distanceTitle} • {formatDayMonthYear(validRaceIso)}
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setProgramModalState({ open: true, initialProgram: activeProgram })}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-bold text-zinc-200 hover:border-white/30"
+                    aria-label={`Edit ${activeProgram.name}`}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 hover:border-white/30"
                   >
                     <Pencil size={12} aria-hidden />
                     <span>Edit</span>
@@ -638,173 +860,274 @@ export default function Program({
                   <button
                     type="button"
                     onClick={() => handleExportProgram(activeProgram)}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-bold text-zinc-200 hover:border-white/30"
+                    aria-label={`Ekspor JSON ${activeProgram.name}`}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 hover:border-white/30"
                   >
                     <Download size={12} aria-hidden />
                     <span>Ekspor JSON</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteCustomProgram(activeProgram)}
+                    aria-label={`Hapus ${activeProgram.name}`}
+                    title="Putuskan tautan / Hapus program"
+                    className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
+                  >
+                    <Trash2 size={13} aria-hidden />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-white/15 bg-[#18181D]/60 px-3.5 py-3 text-xs text-zinc-300">
+                Belum ada program aktif. Susun jadwal baru di bawah atau impor berkas JSON.
+              </div>
+            )}
+
+            {pendingTargetConflict && (
+              <div
+                role="alertdialog"
+                aria-label="Konfirmasi target program baru"
+                className="space-y-2.5 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3.5 py-3 text-xs text-amber-100"
+              >
+                <p className="font-semibold">
+                  Program "{pendingTargetConflict.program.name}" memiliki target berbeda (
+                  {pendingTargetConflict.proposal.targetDistance} •{' '}
+                  {formatDayMonthYear(pendingTargetConflict.proposal.raceIso)}). Gunakan target baru?
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ctx = pendingTargetConflict;
+                      setPendingTargetConflict(null);
+                      void finalizeActivateProgram(
+                        ctx.program,
+                        ctx.nextSchedule,
+                        `${ctx.notice} Target diperbarui ke ${ctx.proposal.targetDistance} (${formatDayMonthYear(ctx.proposal.raceIso)}).`,
+                        ctx.proposal,
+                      );
+                    }}
+                    className="min-h-[36px] rounded-lg bg-[#BEF264] px-3 text-xs font-extrabold text-[#09090B]"
+                  >
+                    Pakai Target baru dari program
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const ctx = pendingTargetConflict;
+                      setPendingTargetConflict(null);
+                      void finalizeActivateProgram(
+                        ctx.program,
+                        ctx.nextSchedule,
+                        `${ctx.notice} Target lama tetap dipertahankan.`,
+                        null,
+                      );
+                    }}
+                    className="min-h-[36px] rounded-lg border border-white/20 bg-[#18181D] px-3 text-xs font-bold text-zinc-100"
+                  >
+                    Pertahankan Target lama
                   </button>
                 </div>
               </div>
             )}
 
-            {programNotice && (
-              <p className="rounded-xl border border-[#BEF264]/30 bg-[#BEF264]/10 px-3 py-2 text-xs text-[#BEF264]">
-                {programNotice}
-              </p>
+            {deleteDialogProg && (
+              <div
+                role="alertdialog"
+                aria-label="Pilihan hapus program aktif"
+                className="space-y-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3.5 py-3 text-xs text-rose-100"
+              >
+                <p className="font-semibold">
+                  Kelola checkpoint untuk "{deleteDialogProg.name}":
+                </p>
+                <label className="flex cursor-pointer items-center gap-2.5 text-[11px] text-zinc-200">
+                  <input
+                    type="checkbox"
+                    checked={alsoClearTarget}
+                    onChange={(e) => setAlsoClearTarget(e.target.checked)}
+                    className="h-4 w-4 rounded border border-white/20 bg-[#18181D] accent-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  />
+                  <span>Ikut hapus tanggal target di profil saat menghapus program</span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmUnlinkProgram()}
+                    className="min-h-[36px] rounded-lg border border-white/20 bg-[#18181D] px-3 text-xs font-bold text-zinc-100"
+                  >
+                    Putuskan tautan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmDeleteProgram()}
+                    className="min-h-[36px] rounded-lg bg-rose-500 px-3 text-xs font-extrabold text-white"
+                  >
+                    Hapus program
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteDialogProg(null)}
+                    className="min-h-[36px] rounded-lg px-2.5 text-xs font-semibold text-zinc-300"
+                  >
+                    Batal
+                  </button>
+                </div>
+              </div>
             )}
+
             {programError && (
               <p role="alert" className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
                 {programError}
               </p>
             )}
 
-            {/* 3 Preset Bawaan 80:20 */}
-            <div>
-              <h3 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
-                3 Preset Bawaan 80:20 (6 Minggu · Senin &amp; Kamis Libur · M4 Deload)
-              </h3>
+            {/* Buat dari Preset Fleksibel (dilipat default jika sudah ada program aktif) */}
+            {showBuilderPanel && (
+              <FlexibleProgramBuilderPanel
+                profile={profile}
+                workouts={workouts}
+                todayIso={todayIso}
+                hasActiveProgram={Boolean(activeProgram)}
+                onApplyProgram={handleApplyFlexibleProgram}
+              />
+            )}
 
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-                {PRESET_8020_TIERS.map((preset) => {
-                  const isRecommended = preset.id === recommendedPresetId;
-                  const isCurrentPreset = activeProgram?.sourceTemplateId === preset.id;
-                  return (
-                    <article
-                      key={preset.id}
-                      className={`flex flex-col justify-between rounded-2xl border p-3.5 transition ${
-                        isCurrentPreset
-                          ? 'border-[#BEF264]/50 bg-[#BEF264]/[0.06]'
-                          : 'border-white/10 bg-[#18181D]'
-                      }`}
-                    >
-                      <div>
-                        <div className="flex items-center justify-between gap-2">
-                          <h4 className="font-display text-sm font-extrabold text-white">
-                            {preset.shortLabel}
-                          </h4>
-                          {isRecommended && (
-                            <span className="text-[11px] font-bold text-[#BEF264]">
-                              Direkomendasikan
-                            </span>
-                          )}
-                        </div>
-
-                        <p className="mt-1 text-xs leading-relaxed text-zinc-300">
-                          {preset.tagline}
-                        </p>
-
-                        <p className="mt-2 font-mono text-[11px] tabular-nums text-zinc-400">
-                          {preset.volumeRangeKm[0]}–{preset.volumeRangeKm[1]} km/mgg · 80%{' '}
-                          {preset.hrZoneLow[0]}–{preset.hrZoneLow[1]} bpm (
-                          {fmtPaceRangeMmSs(preset.paceRangeLowSecPerKm)}) · 20%{' '}
-                          {preset.hrZoneHigh[0]}–{preset.hrZoneHigh[1]} bpm
-                          {preset.longRunRangeKm
-                            ? ` · LR ${preset.longRunRangeKm[0]}–${preset.longRunRangeKm[1]} km`
-                            : ''}
-                        </p>
-                      </div>
-
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => handleApplyPreset(preset)}
-                          className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#BEF264] px-3 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d4fc82]"
-                        >
-                          <Check size={14} strokeWidth={2.5} aria-hidden />
-                          <span>Terapkan</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDuplicatePreset(preset)}
-                          className="inline-flex min-h-[40px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#121215] px-3 text-xs font-bold text-zinc-200 transition hover:border-white/30"
-                        >
-                          <Copy size={13} aria-hidden />
-                          <span>Duplikat &amp; Edit Preset</span>
-                        </button>
-                      </div>
-                    </article>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Daftar Program Kustom Tersimpan */}
-            {customPrograms.length > 0 && (
+            {/* Daftar Program Lainnya (hanya tampil bila >1 program tersimpan) */}
+            {otherPrograms.length > 0 && (
               <div>
                 <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-zinc-400">
-                  Program Tersimpan ({customPrograms.length})
+                  Program Lainnya ({otherPrograms.length})
                 </h3>
                 <div className="space-y-2">
-                  {customPrograms.map((prog) => {
-                    const isActive = activeProgram?.id === prog.id;
-                    return (
-                      <div
-                        key={prog.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#18181D] px-3.5 py-2.5"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-bold text-white">
-                            {prog.name}
-                            {isActive ? ' · Aktif' : prog.status === 'completed' ? ' · Selesai' : ''}
-                          </div>
-                          <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
-                            {prog.totalWeeks} mgg · Lv.{prog.generationLevel} · Mulai {prog.startDate}
-                          </div>
+                  {otherPrograms.map((prog) => (
+                    <div
+                      key={prog.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#18181D] px-3.5 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-bold text-white">
+                          {prog.name}
+                          {prog.status === 'completed' ? ' · Selesai' : ''}
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {!isActive && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                activateAndApplyProgram(
-                                  prog,
-                                  `Program "${prog.name}" diaktifkan kembali.`,
-                                )
-                              }
-                              className="min-h-[36px] rounded-lg border border-[#BEF264]/40 bg-[#BEF264]/10 px-2.5 text-xs font-bold text-[#BEF264]"
-                            >
-                              Aktifkan
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setProgramModalState({ open: true, initialProgram: prog })
-                            }
-                            aria-label={`Edit ${prog.name}`}
-                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-white/10 bg-[#121215] px-2.5 text-xs font-semibold text-zinc-300 hover:text-white"
-                          >
-                            <Pencil size={12} aria-hidden />
-                            <span>Edit</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleExportProgram(prog)}
-                            aria-label={`Ekspor JSON ${prog.name}`}
-                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-white/10 bg-[#121215] px-2.5 text-xs font-semibold text-zinc-300 hover:text-white"
-                          >
-                            <Download size={12} aria-hidden />
-                            <span>Ekspor</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteCustomProgram(prog)}
-                            aria-label={`Hapus ${prog.name}`}
-                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-300 hover:bg-rose-500/20"
-                          >
-                            <Trash2 size={12} aria-hidden />
-                          </button>
+                        <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
+                          {prog.totalWeeks} mgg · Mulai {prog.startDate}
                         </div>
                       </div>
-                    );
-                  })}
+
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            activateAndApplyProgram(
+                              prog,
+                              `Program "${prog.name}" diaktifkan kembali.`,
+                            )
+                          }
+                          className="min-h-[34px] rounded-lg border border-[#BEF264]/40 bg-[#BEF264]/10 px-2.5 text-xs font-bold text-[#BEF264]"
+                        >
+                          Aktifkan
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setProgramModalState({ open: true, initialProgram: prog })
+                          }
+                          aria-label={`Edit ${prog.name}`}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/10 bg-[#121215] px-2.5 text-xs font-semibold text-zinc-300 hover:text-white"
+                        >
+                          <Pencil size={12} aria-hidden />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleExportProgram(prog)}
+                          aria-label={`Ekspor JSON ${prog.name}`}
+                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/10 bg-[#121215] px-2.5 text-xs font-semibold text-zinc-300 hover:text-white"
+                        >
+                          <Download size={12} aria-hidden />
+                          <span>Ekspor</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCustomProgram(prog)}
+                          aria-label={`Hapus ${prog.name}`}
+                          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
+                        >
+                          <Trash2 size={12} aria-hidden />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
           </div>
         )}
       </section>
+
+      {programNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-20 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-2xl border border-[#BEF264]/40 bg-[#121215]/95 px-3.5 py-2.5 text-xs font-medium text-[#BEF264] shadow-xl backdrop-blur"
+        >
+          <span className="min-w-0 flex-1">{programNotice}</span>
+          <button
+            type="button"
+            onClick={() => setProgramNotice(null)}
+            aria-label="Tutup pemberitahuan"
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white"
+          >
+            <X size={14} aria-hidden />
+          </button>
+        </div>
+      )}
+
+      {raceShiftUndo && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-3.5 py-2.5 text-xs text-[#BEF264]"
+        >
+          <span>
+            Tanggal Target lomba ikut diperbarui ke{' '}
+            <strong className="font-mono text-white">
+              {formatDayMonthYear(raceShiftUndo.newIso)}
+            </strong>
+            .
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={async () => {
+                const snap = raceShiftUndo;
+                setRaceShiftUndo(null);
+                updateSchedule(snap.prevSchedule);
+                const latest = (await db.userProfile.get('default')) ?? profile;
+                await db.userProfile.put(
+                  mergeProfileTarget(latest, {
+                    targetDistance: latest.targetDistance,
+                    customDistanceKm: latest.customDistanceKm,
+                    targetRaceDate: snap.prevTargetRaceDate,
+                    targetTimeSec: latest.targetTimeSec,
+                    weeklyTargetKm: latest.weeklyTargetKm,
+                  }),
+                );
+                onProfileChange();
+              }}
+              className="min-h-[34px] rounded-lg border border-[#BEF264]/50 bg-[#09090B] px-3 text-xs font-bold text-[#BEF264]"
+            >
+              Urungkan
+            </button>
+            <button
+              type="button"
+              onClick={() => setRaceShiftUndo(null)}
+              className="min-h-[34px] rounded-lg px-2 text-xs text-zinc-300"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Info / Sinkronisasi Penyesuaian Tidur Hari Ini */}
       {todayScheduledSession && (todaySleep === 'kurang' || todaySleep === 'pendek' || !isTodaySleepSynced) && (
@@ -903,7 +1226,7 @@ export default function Program({
       <TrainingPlan
         profile={profile}
         workouts={workouts}
-        defaultK5Sec={preds['5K']?.finalSec ?? null}
+        defaultK5Sec={pred.base5K.estimatedSec ?? null}
         currentPaceSecPerKm={currentPace}
         startWeeklyKm={weeklyKm}
         easyPaceSecPerKm={easyPace}

@@ -750,4 +750,172 @@ test('importBackup mode replace: kegagalan penulisan localStorage di tengah rest
   assert.equal((await loadCustomPrograms())[0].id, oldProg.id);
 });
 
+test('exportBackup & importBackup round-trip serta rollback mencakup laju.daily_sleep_v2 dan kunci laju.raceday.*', async () => {
+  profileRows.push({ ...BASE_PROFILE });
+  localStorage.setItem('laju.daily_sleep_v2', '{"2026-12-14":"kurang"}');
+  localStorage.setItem('laju.raceday.checklist.2026-12-20', '{"hydration":true}');
+  localStorage.setItem('laju.raceday.welcomed.2026-12-20', '1');
+
+  const json = await exportBackup();
+  await clearAll();
+  assert.equal(localStorage.getItem('laju.daily_sleep_v2'), null);
+  assert.equal(localStorage.getItem('laju.raceday.checklist.2026-12-20'), null);
+  assert.equal(localStorage.getItem('laju.raceday.welcomed.2026-12-20'), null);
+
+  const ok = await importBackup(json, 'replace');
+  assert.equal(ok.prefs, true);
+  assert.equal(localStorage.getItem('laju.daily_sleep_v2'), '{"2026-12-14":"kurang"}');
+  assert.equal(localStorage.getItem('laju.raceday.checklist.2026-12-20'), '{"hydration":true}');
+  assert.equal(localStorage.getItem('laju.raceday.welcomed.2026-12-20'), '1');
+
+  // Kegagalan di tengah restore harus me-rollback kunci baru dan mengembalikan kunci lama
+  const origSetItem = localStorage.setItem.bind(localStorage);
+  let failChecklist = true;
+  localStorage.setItem = (key: string, value: string) => {
+    if (failChecklist && key === 'laju.raceday.checklist.2027-01-10') {
+      failChecklist = false;
+      throw new Error('QuotaExceededError: checklist gagal');
+    }
+    return origSetItem(key, value);
+  };
+
+  const failingBackup = JSON.stringify({
+    app: 'LAJU',
+    version: 3,
+    workouts: [],
+    userProfile: [{ ...BASE_PROFILE, maxHr: 192 }],
+    prefs: {
+      'laju.daily_sleep_v2': '{"2027-01-10":"pendek"}',
+      'laju.raceday.welcomed.2027-01-10': '1',
+      'laju.raceday.checklist.2027-01-10': '{"shoes":true}',
+    },
+  });
+
+  await assert.rejects(importBackup(failingBackup, 'replace'), /QuotaExceededError/);
+  assert.equal(localStorage.getItem('laju.daily_sleep_v2'), '{"2026-12-14":"kurang"}');
+  assert.equal(localStorage.getItem('laju.raceday.checklist.2026-12-20'), '{"hydration":true}');
+  assert.equal(localStorage.getItem('laju.raceday.welcomed.2027-01-10'), null);
+  assert.equal(localStorage.getItem('laju.raceday.checklist.2027-01-10'), null);
+});
+
+test('migrateLegacyDatabase melempar error saat db.open() gagal dan mereset migrationPromise agar panggilan berikutnya bisa retry', async () => {
+  const origIdbDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'indexedDB');
+  const origOpen = db.open;
+  let attempts = 0;
+
+  Object.defineProperty(globalThis, 'indexedDB', {
+    configurable: true,
+    value: {},
+  });
+  (db as unknown as Record<string, unknown>).open = async () => {
+    attempts += 1;
+    if (attempts === 1) {
+      throw new Error('IndexedDB open gagal sementara');
+    }
+    return db;
+  };
+  profileRows.push({ ...BASE_PROFILE });
+
+  try {
+    await assert.rejects(migrateLegacyDatabase(), /IndexedDB open gagal sementara/);
+    assert.equal(localStorage.getItem('laju_db_migrated_v1'), null);
+
+    await migrateLegacyDatabase();
+    assert.equal(attempts, 2);
+    assert.equal(localStorage.getItem('laju_db_migrated_v1'), '1');
+    assert.equal(localStorage.getItem(DB_SCHEMA_VERSION_KEY), String(APP_SCHEMA_VERSION));
+  } finally {
+    (db as unknown as Record<string, unknown>).open = origOpen;
+    if (origIdbDescriptor) {
+      Object.defineProperty(globalThis, 'indexedDB', origIdbDescriptor);
+    } else {
+      delete (globalThis as unknown as Record<string, unknown>).indexedDB;
+    }
+  }
+});
+
+test('editWorkout menyimpan dan menghapus linkedScheduleId serta sessionPatternOverride pada sesi impor maupun manual', async () => {
+  const imported: Workout = {
+    id: 31,
+    date: Date.UTC(2026, 11, 10, 6, 0),
+    source: 'fit',
+    workoutType: 'easy',
+    distanceKm: 5,
+    durationSec: 2100,
+    avgPaceSecPerKm: 420,
+    avgHr: 147,
+    maxHr: 175,
+    avgCadence: 169,
+    elevationGain: 10,
+    rpe: 4,
+    laps: [],
+    linkedScheduleId: null,
+  };
+  workoutsRows.push(imported);
+
+  const linked = await editWorkout(
+    imported,
+    {
+      date: imported.date,
+      distanceKm: 5,
+      durationSec: 2100,
+      rpe: 4,
+      workoutType: 'easy',
+      note: '',
+      linkedScheduleId: 'w2-strides',
+      sessionPatternOverride: 'easy_strides',
+    },
+    BASE_PROFILE,
+  );
+  assert.equal(linked.linkedScheduleId, 'w2-strides');
+  assert.equal(linked.sessionPatternOverride, 'easy_strides');
+  assert.equal(workoutsRows[0].linkedScheduleId, 'w2-strides');
+  assert.equal(workoutsRows[0].sessionPatternOverride, 'easy_strides');
+
+  const cleared = await editWorkout(
+    linked,
+    {
+      date: linked.date,
+      distanceKm: 5,
+      durationSec: 2100,
+      rpe: 4,
+      workoutType: 'easy',
+      note: '',
+      linkedScheduleId: null,
+      sessionPatternOverride: null,
+    },
+    BASE_PROFILE,
+  );
+  assert.equal(cleared.linkedScheduleId, undefined);
+  assert.equal(cleared.sessionPatternOverride, undefined);
+
+  // Mengubah workoutType ke interval saat masih membawa override lama (easy_strides) harus sinkron ke 'interval'
+  const staleLinked: Workout = {
+    ...imported,
+    id: 32,
+    workoutType: 'easy',
+    linkedScheduleId: 'w2-strides',
+    sessionPatternOverride: 'easy_strides',
+  };
+  workoutsRows.push(staleLinked);
+  const changedToInterval = await editWorkout(
+    staleLinked,
+    {
+      date: staleLinked.date,
+      distanceKm: staleLinked.distanceKm,
+      durationSec: staleLinked.durationSec,
+      rpe: 7,
+      workoutType: 'interval',
+      note: '',
+      linkedScheduleId: 'w2-strides',
+      sessionPatternOverride: 'easy_strides',
+    },
+    BASE_PROFILE,
+  );
+  assert.equal(changedToInterval.workoutType, 'interval');
+  assert.equal(changedToInterval.sessionPatternOverride, 'interval');
+});
+
+
+
 

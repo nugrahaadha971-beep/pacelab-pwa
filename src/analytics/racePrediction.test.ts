@@ -4,11 +4,18 @@ import type { UserProfile, Workout } from './types.ts';
 import {
   calculate5KPrediction,
   evaluateGapProbability,
+  extractActiveRunSegmentFor5K,
   PREDICTION_RIEGEL_EXPONENT,
   predictAllStandardDistancesFrom5K,
+  predictRaceDistance,
 } from './racePrediction.ts';
-import { computeSub40Projection } from './progressionStats.ts';
+import { penaltyPct } from './predictor.ts';
+import { buildRaceDaySnapshot } from './raceDayAnalyzer.ts';
+import { computeActiveTargetProjection, computeSub40Projection } from './progressionStats.ts';
+import { evaluateTargetFromHistory } from './raceEvaluation.ts';
+import { buildRaceChallengeRoadmap } from './raceRoadmap.ts';
 import { evaluateTargetReadiness } from '../plans/raceDayPacing.ts';
+import type { WorkloadMetricsV2 } from './engineV2Types.ts';
 
 const DAY = 86_400_000;
 const NOW = new Date(2026, 11, 14, 8, 0, 0).getTime();
@@ -51,7 +58,7 @@ describe('calculate5KPrediction (Single Source of Truth)', () => {
     // Total sesi terlihat lambat (~10:35/km), tapi fase lari aktif D1=2.5 km, T1=1175s
     const runWalkSession = makeWorkout({
       date: NOW - 4 * DAY,
-      workoutType: 'interval',
+      workoutType: 'tempo',
       distanceKm: 4.5,
       durationSec: 2855, // avg ~10:34/km gabungan
       avgPaceSecPerKm: 634,
@@ -73,6 +80,35 @@ describe('calculate5KPrediction (Single Source of Truth)', () => {
     const expectedSec = Math.round(1175 * Math.pow(5.0 / 2.5, 1.09)); // ~2501s (~41:41)
     assert.equal(pred.estimatedSec, expectedSec);
     assert.ok(pred.estimatedPaceSecPerKm != null && pred.estimatedPaceSecPerKm < 520);
+  });
+
+  it('mengecualikan sesi interval dari kandidat Top 2 proyeksi Riegel 5K sementara tempo tetap berbobot 1,08', () => {
+    const fastInterval = makeWorkout({
+      date: NOW - 2 * DAY,
+      workoutType: 'interval',
+      distanceKm: 3.5,
+      durationSec: 1750,
+      intervalLaps: [
+        { lap: 1, distanceKm: 0.8, durationSec: 280, paceSec: 350, avgHr: 182 }, // ~5:50/km
+        { lap: 2, distanceKm: 0.4, durationSec: 320, paceSec: 800, avgHr: 140 },
+        { lap: 3, distanceKm: 0.8, durationSec: 280, paceSec: 350, avgHr: 184 },
+        { lap: 4, distanceKm: 0.4, durationSec: 320, paceSec: 800, avgHr: 142 },
+      ],
+    });
+    const steadyTempo = makeWorkout({
+      date: NOW - 5 * DAY,
+      workoutType: 'tempo',
+      distanceKm: 4.0,
+      durationSec: 1920, // 8:00/km -> 5K ~2450s
+    });
+
+    const predOnlyInterval = calculate5KPrediction([fastInterval], { targetSeconds: 2400, now: NOW });
+    assert.equal(predOnlyInterval.hasData, false);
+
+    const predBoth = calculate5KPrediction([fastInterval, steadyTempo], { targetSeconds: 2400, now: NOW });
+    const predTempoOnly = calculate5KPrediction([steadyTempo], { targetSeconds: 2400, now: NOW });
+    assert.equal(predBoth.hasData, true);
+    assert.equal(predBoth.estimatedSec, predTempoOnly.estimatedSec);
   });
 
   it('menghitung Peluang Berhasil (%) sesuai rentang selisih terhadap target5K', () => {
@@ -135,4 +171,360 @@ describe('calculate5KPrediction (Single Source of Truth)', () => {
     );
     assert.equal(unified.byDistance['5K'].estimatedFormatted, statistikSub40.estimatedFormatted);
   });
+
+  it('menjaga guard >= 5 km pada jendela 42 hari dan menerapkan penaltyPct kanonik untuk 21.1K, 42.2K, serta jarak kustom > 12 km', () => {
+    // Hanya sesi 3,5 km (< 5 km) -> 5K & 10K terhitung, tetapi 21.1K, 42.2K, dan Custom 15K harus null
+    const shortOnly = [
+      makeWorkout({ date: NOW - 4 * DAY, distanceKm: 3.5, durationSec: 1260, workoutType: 'tempo' }),
+    ];
+    const packShort = predictAllStandardDistancesFrom5K(shortOnly, { weatherCondition: 'cool', now: NOW });
+    assert.ok(packShort.byDistance['5K'].estimatedSec != null);
+    assert.ok(packShort.byDistance['10K'].estimatedSec != null);
+    for (const d of ['21.1K', '42.2K'] as const) {
+      assert.equal(packShort.byDistance[d].estimatedSec, null);
+      assert.equal(packShort.byDistance[d].estimatedFormatted, null);
+      assert.equal(packShort.byDistance[d].estimatedPaceSecPerKm, null);
+      assert.equal(packShort.byDistance[d].optimisticSec, null);
+      assert.equal(packShort.byDistance[d].conservativeSec, null);
+    }
+    const custom15Short = predictRaceDistance(shortOnly, 'Custom', {
+      customDistanceKm: 15,
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+    assert.equal(custom15Short.estimatedSec, null);
+    assert.equal(custom15Short.estimatedFormatted, null);
+
+    // Tambah sesi >= 5 km valid dalam 42 hari -> 21.1K, 42.2K, & Custom 15K aktif + kena penaltyPct
+    const with5k = [
+      ...shortOnly,
+      makeWorkout({ date: NOW - 10 * DAY, distanceKm: 6, durationSec: 2280, workoutType: 'easy' }),
+    ];
+    const hmPred = predictRaceDistance(with5k, '21.1K', {
+      distanceLabel: 'HM',
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+    const expectedHmPen = penaltyPct('21.1K', with5k, NOW);
+    assert.ok(expectedHmPen > 0);
+    assert.equal(hmPred.canonicalTarget, '21.1K');
+    assert.equal(hmPred.penaltyPct, expectedHmPen);
+    assert.ok(hmPred.estimatedSec != null && hmPred.estimatedFormatted != null);
+    assert.ok(hmPred.optimisticSec != null && hmPred.conservativeSec != null);
+    assert.ok(hmPred.estimatedPaceSecPerKm != null);
+
+    const custom15 = predictRaceDistance(with5k, 'Custom', {
+      customDistanceKm: 15,
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+    const expected15Pen = penaltyPct('Custom', with5k, NOW, 15);
+    assert.ok(expected15Pen > 0);
+    assert.equal(custom15.canonicalTarget, 'Custom');
+    assert.equal(custom15.penaltyPct, expected15Pen);
+    assert.ok(custom15.estimatedSec != null);
+  });
+
+  it('menjaga paritas prediksi (weatherCondition: cool) antar pemanggil untuk 21.1K, 42.2K, dan kustom 15K', () => {
+    const workouts: Workout[] = [
+      makeWorkout({ date: NOW - 13 * DAY, distanceKm: 8, durationSec: 3200, workoutType: 'easy' }),
+      makeWorkout({ date: NOW - 8 * DAY, distanceKm: 6, durationSec: 2100, workoutType: 'tempo' }),
+      makeWorkout({ date: NOW - 3 * DAY, distanceKm: 12, durationSec: 5040, workoutType: 'long_run' }),
+    ];
+
+    const pack = predictAllStandardDistancesFrom5K(workouts, {
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+
+    // 21.1K parity: predictRaceDistance (label HM) vs predictAllStandardDistancesFrom5K vs evaluateTargetReadiness vs buildRaceDaySnapshot
+    const hmDirect = predictRaceDistance(workouts, '21.1K', {
+      distanceLabel: 'HM',
+      targetSeconds: 7800,
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+    const hmReadiness = evaluateTargetReadiness({
+      distanceKm: 21.0975,
+      targetSeconds: 7800,
+      workouts,
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+    const hmSnapshot = buildRaceDaySnapshot({
+      profile: { ...profile, targetDistance: '21.1K', targetTimeSec: 7800 },
+      workouts,
+      now: NOW,
+    });
+    assert.equal(hmDirect.estimatedSec, pack.byDistance['21.1K'].estimatedSec);
+    assert.equal(hmReadiness.predictedRaceSeconds, hmDirect.estimatedSec);
+    assert.equal(hmSnapshot.hasPredictionBasis, true);
+    assert.equal(hmSnapshot.estimatedFinishSec, hmDirect.estimatedSec);
+
+    // 42.2K parity
+    const fmDirect = predictRaceDistance(workouts, '42.2K', {
+      distanceLabel: 'FM',
+      targetSeconds: 18000,
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+    const fmReadiness = evaluateTargetReadiness({
+      distanceKm: 42.195,
+      targetSeconds: 18000,
+      workouts,
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+    const fmSnapshot = buildRaceDaySnapshot({
+      profile: { ...profile, targetDistance: '42.2K', targetTimeSec: 18000 },
+      workouts,
+      now: NOW,
+    });
+    assert.equal(fmDirect.estimatedSec, pack.byDistance['42.2K'].estimatedSec);
+    assert.equal(fmReadiness.predictedRaceSeconds, fmDirect.estimatedSec);
+    assert.equal(fmSnapshot.hasPredictionBasis, true);
+    assert.equal(fmSnapshot.estimatedFinishSec, fmDirect.estimatedSec);
+
+    // Custom > 12 km (15K) parity
+    const customDirect = predictRaceDistance(workouts, 'Custom', {
+      customDistanceKm: 15,
+      targetSeconds: 5400,
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+    const customReadiness = evaluateTargetReadiness({
+      distanceKm: 15,
+      targetSeconds: 5400,
+      workouts,
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+    const customSnapshot = buildRaceDaySnapshot({
+      profile: { ...profile, targetDistance: '15K', customDistanceKm: 15, targetTimeSec: 5400 },
+      workouts,
+      now: NOW,
+    });
+    assert.equal(customReadiness.predictedRaceSeconds, customDirect.estimatedSec);
+    assert.equal(customSnapshot.hasPredictionBasis, true);
+    assert.equal(customSnapshot.estimatedFinishSec, customDirect.estimatedSec);
+  });
+
+  it('menolak run-walk (walkShare > 0.15), easy_strides, dan fartlek dari proyeksi 5K', () => {
+    const runWalk: Workout = {
+      id: 901,
+      date: NOW - 2 * DAY,
+      source: 'fit',
+      workoutType: 'easy',
+      distanceKm: 3.0,
+      durationSec: 1800,
+      avgPaceSecPerKm: 600,
+      avgHr: 148,
+      maxHr: 165,
+      avgCadence: 145,
+      elevationGain: 0,
+      rpe: 5,
+      runSec: 900,
+      walkSec: 900,
+      runPaceSecPerKm: 420,
+      walkCount: 6,
+      laps: [],
+    };
+    const strides: Workout = {
+      ...runWalk,
+      id: 902,
+      runSec: 1600,
+      walkSec: 100,
+      sessionPatternOverride: 'easy_strides',
+    };
+    const fartlek: Workout = {
+      ...runWalk,
+      id: 903,
+      runSec: 1600,
+      walkSec: 100,
+      note: 'Fartlek ringan 6x1 menit',
+    };
+
+    assert.equal(extractActiveRunSegmentFor5K(runWalk), null);
+    assert.equal(extractActiveRunSegmentFor5K(strides), null);
+    assert.equal(extractActiveRunSegmentFor5K(fartlek), null);
+
+    const pred = calculate5KPrediction([runWalk, strides, fartlek], { now: NOW });
+    assert.equal(pred.hasData, false);
+  });
+
+  it('Prioritas #3 menghitung jarak dan durasi berbobot distM pada lap parsial', () => {
+    const partialLaps: Workout = {
+      id: 904,
+      date: NOW - 1 * DAY,
+      source: 'fit',
+      workoutType: 'easy',
+      distanceKm: 3.5,
+      durationSec: 2100,
+      avgPaceSecPerKm: 600,
+      avgHr: 150,
+      maxHr: 166,
+      avgCadence: 164,
+      elevationGain: 0,
+      rpe: 5,
+      laps: [
+        { km: 1, paceSec: 480, avgHr: 148, distM: 1000 },
+        { km: 2, paceSec: 500, avgHr: 152, distM: 1000 },
+        { km: 3, paceSec: 520, avgHr: 156, distM: 500, isPartial: true },
+        { km: 4, paceSec: 720, avgHr: 130, distM: 1000 },
+      ],
+    };
+    const seg = extractActiveRunSegmentFor5K(partialLaps);
+    assert.ok(seg);
+    assert.equal(seg.segmentDistanceKm, 2.5);
+    assert.equal(seg.segmentDurationSec, 1240);
+    assert.ok(Math.abs(seg.segmentPaceSecPerKm - 496) < 0.01);
+  });
+
+  it('menolak sesi run-walk 5 km (walkShare = 0.25) sebagai pembuka proyeksi 21.1K dan 42.2K', () => {
+    const base3k: Workout = {
+      id: 910,
+      date: NOW - 4 * DAY,
+      source: 'fit',
+      workoutType: 'easy',
+      distanceKm: 3,
+      durationSec: 1200,
+      avgPaceSecPerKm: 400,
+      avgHr: 155,
+      maxHr: 170,
+      avgCadence: 168,
+      elevationGain: 0,
+      rpe: 6,
+      laps: [],
+    };
+    const runWalk5k: Workout = {
+      id: 911,
+      date: NOW - 2 * DAY,
+      source: 'fit',
+      workoutType: 'easy',
+      distanceKm: 5,
+      durationSec: 2800,
+      avgPaceSecPerKm: 560,
+      avgHr: 148,
+      maxHr: 165,
+      avgCadence: 150,
+      elevationGain: 0,
+      rpe: 5,
+      runSec: 2100,
+      walkSec: 700, // walkShare = 0.25 > 0.15
+      laps: [],
+    };
+
+    const hm = predictRaceDistance([base3k, runWalk5k], '21.1K', { now: NOW });
+    const fm = predictRaceDistance([base3k, runWalk5k], '42.2K', { now: NOW });
+    assert.equal(hm.estimatedSec, null);
+    assert.equal(fm.estimatedSec, null);
+  });
+
+  it('menurunkan confidence dari base5K dan mengisi extrapolationWarning untuk 42.2K dari basis 5 km', () => {
+    const runs5k: Workout[] = [0, 3, 6, 9].map((daysAgo, i) => ({
+      id: 920 + i,
+      date: NOW - daysAgo * DAY,
+      source: 'fit',
+      workoutType: i === 0 ? 'tempo' : 'easy',
+      distanceKm: 5,
+      durationSec: 1800,
+      avgPaceSecPerKm: 360,
+      avgHr: 158,
+      maxHr: 176,
+      avgCadence: 170,
+      elevationGain: 0,
+      rpe: i === 0 ? 7 : 5,
+      laps: [],
+    }));
+
+    const fm = predictRaceDistance(runs5k, '42.2K', { now: NOW });
+    assert.equal(fm.base5K.confidence, 'tinggi');
+    assert.equal(fm.confidence, 'sedang');
+    assert.equal(fm.confidenceLabel, 'Sedang');
+    assert.ok(fm.extrapolationWarning && fm.extrapolationWarning.includes('42.2K'));
+  });
+
+  it('menyamakan VDOT (14,1) untuk estimasi 5K 55:42 di calculate5KPrediction, computeActiveTargetProjection, dan evaluateTargetFromHistory', () => {
+    // Segmen 2 km yang setelah Riegel 1,09 + Top-2/tanpa blend menghasilkan estimasi 5K tepat ~55:42 (3342 dtk)
+    const seg2kDur = Math.round(3342 / Math.pow(5 / 2, PREDICTION_RIEGEL_EXPONENT));
+    const workouts: Workout[] = [
+      makeWorkout({
+        date: NOW - 4 * DAY,
+        workoutType: 'tempo',
+        distanceKm: 2,
+        durationSec: seg2kDur,
+        avgHr: 165,
+      }),
+    ];
+    const target45Profile: UserProfile = {
+      ...profile,
+      targetDistance: '5K',
+      targetTimeSec: 45 * 60, // 45:00
+    };
+
+    const base5k = calculate5KPrediction(workouts, { targetSeconds: 2700, now: NOW });
+    const statProj = computeActiveTargetProjection(workouts, target45Profile, NOW);
+    const distPred = predictRaceDistance(workouts, '5K', {
+      targetSeconds: 2700,
+      weatherCondition: 'cool',
+      now: NOW,
+    });
+    const roadmap = buildRaceChallengeRoadmap({
+      distanceKm: 5,
+      distanceLabel: '5K',
+      targetSeconds: 2700,
+      predictedSeconds: distPred.estimatedSec,
+      readinessStatus: distPred.readinessStatus,
+      successProbabilityPct: distPred.successProbabilityPct,
+      acwr: 1.0,
+      maxHr: 195,
+      restingHr: 58,
+    });
+    const stubWorkload: WorkloadMetricsV2 = {
+      ewmaAcute: 40,
+      ewmaChronic: 40,
+      ewmaAcwr: 1.0,
+      status: 'sweet_spot',
+      zone: 'sweet_spot',
+      zoneLabel: 'Optimal (0,80–1,30)',
+      historyDays: 28,
+      totalTrimp7d: 140,
+      totalTrimp28d: 560,
+      ewmaSeries: [],
+      efRecent: 1.0,
+      efPrior: 1.0,
+      efChangePct: 0,
+      efImproving: false,
+      efSeries: [],
+      latestDecouplingPct: 4,
+      avgDecouplingPct: 4,
+      decouplingSampleCount: 1,
+      hasEnduranceLongRunLowDecoupling: false,
+    };
+    const evalRes = evaluateTargetFromHistory({
+      workouts,
+      workloadV2: stubWorkload,
+      distanceKm: 5,
+      distanceLabel: '5K',
+      targetSeconds: 2700,
+      predictedSeconds: distPred.estimatedSec,
+      readinessStatus: distPred.readinessStatus,
+      fastestRecentPaceSec: base5k.bestRecentPaceSecPerKm,
+      daysRemaining: 13, // 2026-12-27 - 2026-12-14
+      roadmap,
+      now: NOW,
+    });
+
+    assert.equal(base5k.estimatedSec, 3342);
+    assert.equal(base5k.vdotScore, 14.1);
+    assert.equal(distPred.vdotScore, 14.1);
+    assert.equal(statProj.vdotScore, 14.1);
+    assert.equal(evalRes.predictedVdot, 14.1);
+
+    // Kurva Peluang Berhasil identik dan mencapai floor 10% pada selisih >= +11:00
+    assert.equal(evaluateGapProbability(3342, 2700).successProbabilityPct, 11);
+    assert.equal(evaluateGapProbability(3342, 2400).successProbabilityPct, 10);
+    assert.equal(statProj.successProbabilityPct, evalRes.horizonProbabilityPct);
+  });
 });
+

@@ -64,3 +64,18 @@ test('formatter helper lap menjaga fallback nilai kosong/jam', () => {
   assert.equal(fmtLapPace(null), '–');
   assert.equal(fmtLapHr(null, 172), '– / 172 bpm');
 });
+
+test('formatIntervalLapRows memakai ambang bersama RUN_MAX_PACE_SEC (556) dan RUN_MIN_CADENCE_SPM (135) dengan logika OR', async () => {
+  const { RUN_MAX_PACE_SEC, RUN_MIN_CADENCE_SPM } = await import('./thresholds.ts');
+  assert.equal(RUN_MAX_PACE_SEC, 556);
+  assert.equal(RUN_MIN_CADENCE_SPM, 135);
+  const laps: IntervalLap[] = [
+    { lap: 1, stepType: 'recover', durationSec: 60, distanceKm: 0.11, paceSec: RUN_MAX_PACE_SEC, avgCadence: 150 },
+    { lap: 2, stepType: 'recover', durationSec: 60, distanceKm: 0.11, paceSec: RUN_MAX_PACE_SEC - 1, avgCadence: RUN_MIN_CADENCE_SPM },
+    { lap: 3, stepType: 'recover', durationSec: 60, distanceKm: 0.11, paceSec: RUN_MAX_PACE_SEC - 1, avgCadence: RUN_MIN_CADENCE_SPM - 1 },
+  ];
+  const rows = formatIntervalLapRows(laps);
+  assert.equal(rows[0].lapLabel, 'Lap 1 • Jalan');
+  assert.equal(rows[1].lapLabel, 'Lap 2 • Istirahat');
+  assert.equal(rows[2].lapLabel, 'Lap 3 • Jalan');
+});

@@ -109,15 +109,3 @@ export function selectBestPlan(
 
 /** Mode "auto" mengikuti rekomendasi; mode manual menang. */
 export const resolvePlan = (mode: PlanMode, sel: PlanSelection): CurriculumId => (mode === 'auto' ? sel.plan : mode);
-
-/** Rekomendasikan tier preset 80:20 berdasarkan volume 28 hari terakhir & proyeksi 5K. */
-export function recommend8020PresetId(
-  workouts: Workout[],
-  now = Date.now(),
-): 'beginner_80_20' | 'intermediate_80_20' | 'advanced_80_20' {
-  const recent = workouts.filter((w) => w.workoutType !== 'walk' && w.date <= now && now - w.date <= FREQ_WINDOW_DAYS * DAY_MS);
-  const weeklyKm = recent.reduce((s, w) => s + w.distanceKm, 0) / 4;
-  if (weeklyKm >= 34 && recent.length >= 14) return 'advanced_80_20';
-  if (weeklyKm >= 20 && recent.length >= 10) return 'intermediate_80_20';
-  return 'beginner_80_20';
-}

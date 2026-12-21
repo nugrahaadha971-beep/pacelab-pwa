@@ -9,6 +9,8 @@ import {
   deleteCustomSession,
   deleteSession,
   deleteSessionsOnDate,
+  isoFromRaceTs,
+  isValidIso,
   normalizeScheduleState,
   rejectAdaptationSuggestion,
   resetSchedule,
@@ -24,12 +26,15 @@ import type {
   PresetTemplateId,
   PresetTemplateOptions,
   ScheduleState,
+  SleepAdaptationMode,
+  SleepStatus,
 } from './schedule.ts';
 import type { UserProfile, Workout } from '../analytics/types.ts';
 import {
   applyMissedRecoveryAction,
   completeScheduleSession,
   resolveScheduleItems,
+  syncMissedSchedules,
   syncScheduleStateMissed,
   type MissedScheduleAdvice,
 } from './scheduleAdherence.ts';
@@ -37,9 +42,16 @@ import { normalizePlanMode } from './planSelector.ts';
 import type { PlanMode } from './planSelector.ts';
 import { normalizeMafAdj } from './maf.ts';
 import type { MafAdjustment } from './maf.ts';
-import { resolveRecoveryZ1Z2HrRange } from '../analytics/engineV2.ts';
+import { resolveRecoveryZ1Z2HrRange, saveDailySleepCondition } from '../analytics/engineV2.ts';
 import type { SleepCondition } from '../analytics/engineV2Types.ts';
-import { applySleepAdjustmentToScheduleState } from './sleepScheduleAdaptation.ts';
+import {
+  applyAdaptiveSleepSchedule,
+  applySleepAdjustmentToScheduleState,
+  revertSingleSessionSleepAdaptation,
+  sleepConditionToStatus,
+  sleepStatusToCondition,
+  type AdaptiveSleepApplyResult,
+} from './sleepScheduleAdaptation.ts';
 
 export const SCHEDULE_KEY = 'laju_schedule_v1';
 
@@ -71,12 +83,27 @@ export function loadScheduleState(): ScheduleState {
   }
 }
 
-export function saveScheduleState(s: ScheduleState): void {
+let lastScheduleSaveError: string | null = null;
+
+/** Mengambil pesan error penyimpanan jadwal terakhir (null bila berhasil). */
+export function getLastScheduleSaveError(): string | null {
+  return lastScheduleSaveError;
+}
+
+export function saveScheduleState(s: ScheduleState): boolean {
   try {
     const next: ScheduleState = { ...s, initialized: true };
     const normalized = normalizeScheduleState(next) ?? next;
     localStorage.setItem(SCHEDULE_KEY, JSON.stringify(normalized));
-  } catch { /* penyimpanan tidak tersedia: abaikan */ }
+    lastScheduleSaveError = null;
+    return true;
+  } catch (err) {
+    lastScheduleSaveError =
+      err instanceof Error && err.message
+        ? `Penyimpanan jadwal penuh/gagal: ${err.message}`
+        : 'Penyimpanan jadwal penuh atau tidak tersedia.';
+    return false;
+  }
 }
 
 export function getSleepScoreForDate(state: ScheduleState, dateIso: IsoDate): number | null {
@@ -267,6 +294,152 @@ export function applySleepAdjustmentToTodayState(
     profile,
     workouts,
   });
+  if (result.changed) {
+    saveScheduleState(result.state);
+  }
+  return result;
+}
+
+function resolveItemsForAdaptation(
+  current: ScheduleState,
+  profile: UserProfile,
+  workouts: readonly Workout[],
+  todayIso: IsoDate,
+  now: number,
+): PlanSession[] {
+  return syncMissedSchedules(
+    resolveScheduleItems(profile, workouts, current, todayIso, now),
+    todayIso,
+    workouts,
+    current.done,
+  );
+}
+
+function resolveRaceIsoFromProfile(profile: UserProfile): IsoDate | null {
+  if (!profile.targetRaceDate || profile.targetRaceDate <= 0) return null;
+  const iso = isoFromRaceTs(profile.targetRaceDate);
+  return isValidIso(iso) ? iso : null;
+}
+
+export function applyAdaptiveSleepScheduleState(input: {
+  current?: ScheduleState;
+  todayIso: IsoDate;
+  sleepStatus: SleepStatus | SleepCondition;
+  profile: UserProfile;
+  workouts: readonly Workout[];
+  nextActiveSession?: Pick<PlanSession, 'date'> | null;
+  easyPaceSecPerKm?: number;
+  now?: number;
+}): AdaptiveSleepApplyResult {
+  const now = input.now ?? Date.now();
+  const current = input.current ?? loadScheduleState();
+  const canonicalSleep = sleepConditionToStatus(input.sleepStatus);
+  saveDailySleepCondition(input.todayIso, sleepStatusToCondition(canonicalSleep));
+
+  const resolvedItems = resolveItemsForAdaptation(
+    current,
+    input.profile,
+    input.workouts,
+    input.todayIso,
+    now,
+  );
+  const result = applyAdaptiveSleepSchedule({
+    state: current,
+    resolvedItems,
+    todayIso: input.todayIso,
+    sleepStatus: canonicalSleep,
+    profile: input.profile,
+    workouts: input.workouts,
+    raceIso: resolveRaceIsoFromProfile(input.profile),
+    nextActiveSession: input.nextActiveSession,
+    easyPaceSecPerKm: input.easyPaceSecPerKm,
+    now,
+  });
+  if (result.changed) {
+    saveScheduleState(result.state);
+  }
+  return result;
+}
+
+export function overrideSleepAdaptationModeState(input: {
+  current?: ScheduleState;
+  todayIso: IsoDate;
+  mode: SleepAdaptationMode;
+  profile: UserProfile;
+  workouts: readonly Workout[];
+  nextActiveSession?: Pick<PlanSession, 'date'> | null;
+  easyPaceSecPerKm?: number;
+  now?: number;
+}): AdaptiveSleepApplyResult {
+  const now = input.now ?? Date.now();
+  const current = input.current ?? loadScheduleState();
+  const resolvedItems = resolveItemsForAdaptation(
+    current,
+    input.profile,
+    input.workouts,
+    input.todayIso,
+    now,
+  );
+  const result = applyAdaptiveSleepSchedule({
+    state: current,
+    resolvedItems,
+    todayIso: input.todayIso,
+    modeOverride: input.mode,
+    profile: input.profile,
+    workouts: input.workouts,
+    raceIso: resolveRaceIsoFromProfile(input.profile),
+    nextActiveSession: input.nextActiveSession,
+    easyPaceSecPerKm: input.easyPaceSecPerKm,
+    now,
+  });
+  if (result.changed) {
+    saveScheduleState(result.state);
+  }
+  return result;
+}
+
+export function undoSleepAdaptationState(input: {
+  current?: ScheduleState;
+  todayIso: IsoDate;
+  profile: UserProfile;
+  workouts: readonly Workout[];
+  nextActiveSession?: Pick<PlanSession, 'date'> | null;
+  easyPaceSecPerKm?: number;
+  now?: number;
+}): AdaptiveSleepApplyResult {
+  const now = input.now ?? Date.now();
+  const current = input.current ?? loadScheduleState();
+  const resolvedItems = resolveItemsForAdaptation(
+    current,
+    input.profile,
+    input.workouts,
+    input.todayIso,
+    now,
+  );
+  const result = applyAdaptiveSleepSchedule({
+    state: current,
+    resolvedItems,
+    todayIso: input.todayIso,
+    undo: true,
+    profile: input.profile,
+    workouts: input.workouts,
+    raceIso: resolveRaceIsoFromProfile(input.profile),
+    nextActiveSession: input.nextActiveSession,
+    easyPaceSecPerKm: input.easyPaceSecPerKm,
+    now,
+  });
+  if (result.changed) {
+    saveScheduleState(result.state);
+  }
+  return result;
+}
+
+export function revertSingleSessionSleepAdaptationState(
+  current: ScheduleState,
+  dateIso: IsoDate,
+  workouts: readonly Workout[] = [],
+): { state: ScheduleState; changed: boolean; restoredSession: PlanSession | null } {
+  const result = revertSingleSessionSleepAdaptation(current, dateIso, workouts);
   if (result.changed) {
     saveScheduleState(result.state);
   }

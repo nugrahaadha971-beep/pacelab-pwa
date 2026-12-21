@@ -1,4 +1,53 @@
 import type { Activity } from '../parsers/core/activityModel.ts';
+import type { HrMethod } from './types.ts';
+import { PAUSE_GAP_SEC } from './activityInsightsTypes.ts';
+import { classifyHrZoneIndex } from './engineV2Types.ts';
+import {
+  MAX_VALID_CADENCE_SPM,
+  MAX_VALID_HR_BPM,
+  MIN_VALID_HR_BPM,
+  RUN_MIN_CADENCE_SPM,
+  RUN_MIN_SPEED_MS,
+} from './thresholds.ts';
+
+export interface ActivityHrOptions {
+  restingHr?: number | null;
+  hrMethod?: HrMethod;
+}
+
+function isValidHr(hr: number | null | undefined): hr is number {
+  return hr != null && Number.isFinite(hr) && hr >= MIN_VALID_HR_BPM && hr <= MAX_VALID_HR_BPM;
+}
+
+function sanitizeHrPeak(rawMax: number | null, validHrSeries: number[]): number | null {
+  const sorted = [...validHrSeries].sort((a, b) => a - b);
+  const pRef = sorted.length
+    ? sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor((sorted.length >= 20 ? 0.99 : 0.75) * (sorted.length - 1))))]
+    : null;
+  let ptMax: number | null = null;
+  if (validHrSeries.length > 0) {
+    const filtered = validHrSeries.filter((hr, i) => {
+      if (validHrSeries.length < 4 || pRef == null) return true;
+      if (hr <= pRef + 12) return true;
+      const prev = i > 0 ? validHrSeries[i - 1] : null;
+      const next = i < validHrSeries.length - 1 ? validHrSeries[i + 1] : null;
+      return (prev != null && Math.abs(hr - prev) <= 10) || (next != null && Math.abs(hr - next) <= 10);
+    });
+    if (filtered.length > 0) ptMax = Math.max(...filtered);
+  }
+  const cleanRaw = isValidHr(rawMax) ? rawMax : null;
+  if (
+    cleanRaw != null &&
+    pRef != null &&
+    ptMax != null &&
+    validHrSeries.length >= 4 &&
+    cleanRaw > ptMax + 10 &&
+    cleanRaw > pRef + 15
+  ) {
+    return ptMax;
+  }
+  return cleanRaw ?? ptMax;
+}
 
 export interface ActivityAnalysis {
   runSec: number;
@@ -15,6 +64,8 @@ export interface ActivityAnalysis {
   runEfficiencyFactor?: number | null;
   walkPaceSecPerKm?: number | null;
   walkAvgHr?: number | null;
+  walkAvgCadence?: number | null;
+  walkAvgStepLengthM?: number | null;
 }
 
 function computeHrZonePct(
@@ -38,7 +89,11 @@ function computeHrZonePct(
  * Menghitung metrik lari/jalan aktif (kadens, panjang langkah, HR, EF lari),
  * distribusi zona HR (60/70/80/90% HR maks), dan split strategi berbasis jarak dari deret `ActivityPoint`.
  */
-export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, profileMaxHr?: number): ActivityAnalysis {
+export function analyzeActivity(
+  activity: Pick<Activity, 'points' | 'maxHr'>,
+  profileMaxHr?: number,
+  hrOpts?: ActivityHrOptions,
+): ActivityAnalysis {
   const pts = activity.points;
   if (pts.length < 2) {
     return {
@@ -59,8 +114,9 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
   let walkStreakSec = 0;
   let movingSec = 0;
   let totalDistM = 0;
-  let hrMax: number | null = activity.maxHr;
-  let hasHr = false;
+  const validHrSeries: number[] = [];
+  if (isValidHr(pts[0].hr)) validHrSeries.push(pts[0].hr);
+  let hasHr = isValidHr(pts[0].hr);
 
   let runCadWeightSum = 0;
   let runCadWeightSec = 0;
@@ -68,6 +124,10 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
   let runStepWeightSec = 0;
   let runHrWeightSum = 0;
   let runHrWeightSec = 0;
+  let walkCadWeightSum = 0;
+  let walkCadWeightSec = 0;
+  let walkStepWeightSum = 0;
+  let walkStepWeightSec = 0;
   let walkHrWeightSum = 0;
   let walkHrWeightSec = 0;
   let allStepWeightSum = 0;
@@ -85,12 +145,13 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1];
     const b = pts[i];
-    if (b.hr != null) {
+    if (isValidHr(b.hr)) {
       hasHr = true;
-      hrMax = Math.max(hrMax ?? 0, b.hr);
+      validHrSeries.push(b.hr);
     }
 
-    if (b.seg !== a.seg) {
+    const dt = (b.tMs - a.tMs) / 1000;
+    if (b.seg !== a.seg || !Number.isFinite(dt) || dt <= 0 || dt > PAUSE_GAP_SEC) {
       if (inWalkStreak && hasRun && walkStreakSec >= 10) {
         walkCount++;
       }
@@ -99,12 +160,11 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
       continue;
     }
 
-    const dt = (b.tMs - a.tMs) / 1000;
     const d = b.distM != null && a.distM != null ? Math.max(0, b.distM - a.distM) : 0;
     const speed = b.speedMs ?? (dt > 0 ? d / dt : 0);
     const isMoving = dt > 0 && speed >= 0.5;
     const cad = b.cadSpm ?? a.cadSpm;
-    const hr = b.hr ?? a.hr;
+    const hr = isValidHr(b.hr) ? b.hr : isValidHr(a.hr) ? a.hr : null;
     const rawStep =
       b.stepLengthM ??
       (speed > 0.3 && cad != null && cad > 30 ? speed / (cad / 60) : null);
@@ -113,7 +173,7 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
     totalDistM += d;
     if (isMoving) {
       movingSec += dt;
-      if (cad != null && cad > 0) {
+      if (cad != null && cad > 0 && cad <= MAX_VALID_CADENCE_SPM) {
         maxCadence = Math.max(maxCadence ?? 0, cad);
       }
       if (stepM != null) {
@@ -121,7 +181,7 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
         allStepWeightSec += dt;
       }
 
-      const isRun = speed >= 1.8 || (b.cadSpm != null && b.cadSpm >= 135);
+      const isRun = speed >= RUN_MIN_SPEED_MS || (b.cadSpm != null && b.cadSpm >= RUN_MIN_CADENCE_SPM);
       if (isRun) {
         if (inWalkStreak && hasRun && walkStreakSec >= 10) {
           walkCount++;
@@ -139,14 +199,22 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
           runStepWeightSum += stepM * dt;
           runStepWeightSec += dt;
         }
-        if (hr != null && hr > 0) {
+        if (isValidHr(hr)) {
           runHrWeightSum += hr * dt;
           runHrWeightSec += dt;
         }
       } else {
         walkSec += dt;
         walkDistM += d;
-        if (hr != null && hr > 0) {
+        if (cad != null && cad > 0) {
+          walkCadWeightSum += cad * dt;
+          walkCadWeightSec += dt;
+        }
+        if (stepM != null) {
+          walkStepWeightSum += stepM * dt;
+          walkStepWeightSec += dt;
+        }
+        if (isValidHr(hr)) {
           walkHrWeightSum += hr * dt;
           walkHrWeightSec += dt;
         }
@@ -206,23 +274,36 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
     }
   }
 
-  // Distribusi zona HR 60/70/80/90% dari waktu bergerak
+  // Distribusi zona HR mengikuti Karvonen HRR bila restingHr & hrMethod tersedia; fallback ke %HRmaks
+  const hrMax = sanitizeHrPeak(activity.maxHr, validHrSeries);
+  const cleanProfileMax = isValidHr(profileMaxHr) ? profileMaxHr : null;
   const refMaxHr =
-    profileMaxHr && profileMaxHr > 0
-      ? Math.max(profileMaxHr, hrMax ?? 0)
-      : hrMax != null && hrMax > 0
+    cleanProfileMax != null
+      ? Math.max(cleanProfileMax, hrMax ?? 0)
+      : hrMax != null
         ? Math.max(hrMax, 190)
         : null;
+
+  const hrMethod: HrMethod = hrOpts?.hrMethod === 'hrmax' ? 'hrmax' : 'hrr';
+  const restingHr =
+    hrMethod !== 'hrmax' &&
+    hrOpts?.restingHr != null &&
+    Number.isFinite(hrOpts.restingHr) &&
+    hrOpts.restingHr >= MIN_VALID_HR_BPM &&
+    refMaxHr != null &&
+    hrOpts.restingHr < refMaxHr
+      ? hrOpts.restingHr
+      : 0;
+  const effectiveMethod: HrMethod = restingHr > 0 ? hrMethod : 'hrmax';
 
   let hrZonePct: [number, number, number, number, number] | undefined;
   if (refMaxHr != null && hasHr) {
     const zoneSec: [number, number, number, number, number] = [0, 0, 0, 0, 0];
     const useMovingOnly = movingSec > 0;
     for (const seg of segments) {
-      if (seg.dt <= 0 || seg.hr == null) continue;
+      if (seg.dt <= 0 || !isValidHr(seg.hr)) continue;
       if (useMovingOnly && !seg.moving) continue;
-      const frac = seg.hr / refMaxHr;
-      const idx = frac < 0.6 ? 0 : frac < 0.7 ? 1 : frac < 0.8 ? 2 : frac < 0.9 ? 3 : 4;
+      const idx = classifyHrZoneIndex(seg.hr, restingHr, refMaxHr, effectiveMethod);
       zoneSec[idx] += seg.dt;
     }
     hrZonePct = computeHrZonePct(zoneSec);
@@ -244,6 +325,13 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
       : null;
 
   const walkPaceSecPerKm = walkDistM > 0 ? walkSec / (walkDistM / 1000) : null;
+  const walkAvgCadence = walkCadWeightSec > 0 ? Math.round(walkCadWeightSum / walkCadWeightSec) : null;
+  const walkAvgStepLengthM =
+    walkStepWeightSec > 0
+      ? Math.round((walkStepWeightSum / walkStepWeightSec) * 100) / 100
+      : walkPaceSecPerKm != null && walkAvgCadence != null && walkAvgCadence > 0
+        ? Math.round(((1000 / walkPaceSecPerKm) / (walkAvgCadence / 60)) * 100) / 100
+        : null;
   const walkAvgHr = walkHrWeightSec > 0 ? Math.round(walkHrWeightSum / walkHrWeightSec) : null;
   const avgStepLengthM =
     allStepWeightSec > 0 ? Math.round((allStepWeightSum / allStepWeightSec) * 100) / 100 : null;
@@ -263,5 +351,7 @@ export function analyzeActivity(activity: Pick<Activity, 'points' | 'maxHr'>, pr
     ...(runEfficiencyFactor != null ? { runEfficiencyFactor } : {}),
     ...(walkPaceSecPerKm != null ? { walkPaceSecPerKm } : {}),
     ...(walkAvgHr != null ? { walkAvgHr } : {}),
+    ...(walkAvgCadence != null ? { walkAvgCadence } : {}),
+    ...(walkAvgStepLengthM != null ? { walkAvgStepLengthM } : {}),
   };
 }

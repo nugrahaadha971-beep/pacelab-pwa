@@ -362,9 +362,12 @@ describe('GPX parser XML murni, noise/spike filter, parameter ambang, dan lap in
     }));
 
     const act = gpxPointsToActivity(pts);
-    assert.equal(act.laps.length, 2);
+    assert.equal(act.laps.length, 3);
     assert.equal(act.laps[0].km, 1);
     assert.equal(act.laps[1].km, 2);
+    assert.equal(act.laps[2].km, 3);
+    assert.equal(act.laps[2].isPartial, true);
+    assert.ok((act.laps[2].distM ?? 0) >= 490 && (act.laps[2].distM ?? 0) <= 515);
     assert.ok(Math.abs(act.laps[0].paceSec - 300) < 2, `lap1=${act.laps[0].paceSec}`);
     assert.ok(Math.abs(act.laps[1].paceSec - 300) < 2, `lap2=${act.laps[1].paceSec}`);
     assert.equal(act.laps[0].avgHr, 145);
@@ -416,11 +419,20 @@ describe('activityAnalysis & toDraft parity (Item 2)', () => {
     u8(0x40, 0, 0);
     u16le(20);
     u8(4, 253, 4, 0x86, 5, 4, 0x86, 3, 1, 0x02, 4, 1, 0x02);
+    // Interval 20 dtk agar tidak memicu guard jeda PAUSE_GAP_SEC (30 dtk)
     // 0s: 0m, 100s: 250m (2.5m/s lari), 120s: 274m (1.2m/s jalan 20s), 220s: 574m (3.0m/s lari)
     const rows = [
       [T0, 0, 140, 82],
+      [T0 + 20, 5_000, 145, 82],
+      [T0 + 40, 10_000, 145, 82],
+      [T0 + 60, 15_000, 145, 82],
+      [T0 + 80, 20_000, 145, 82],
       [T0 + 100, 25_000, 145, 82],
       [T0 + 120, 27_400, 120, 58],
+      [T0 + 140, 33_400, 160, 86],
+      [T0 + 160, 39_400, 160, 86],
+      [T0 + 180, 45_400, 160, 86],
+      [T0 + 200, 51_400, 160, 86],
       [T0 + 220, 57_400, 160, 86],
     ];
     for (const [ts, dist, hr, cad] of rows) {
@@ -444,6 +456,8 @@ describe('activityAnalysis & toDraft parity (Item 2)', () => {
     assert.equal(draft.runSec, 200);
     assert.equal(draft.walkSec, 20);
     assert.equal(draft.walkCount, 1);
+    assert.equal(draft.walkAvgCadence, 116);
+    assert.equal(draft.walkAvgStepLengthM, 0.62);
     assert.ok(draft.splitRatio != null && draft.splitRatio < 1);
     assert.ok(draft.hrZonePct && draft.hrZonePct.reduce((s, x) => s + x, 0) === 100);
   });
@@ -451,11 +465,16 @@ describe('activityAnalysis & toDraft parity (Item 2)', () => {
   it('menganggap segmen lambat dengan kadens >= 135 spm sebagai lari aktif dan menghitung step length dari speed/cadence', () => {
     const t0 = Date.parse('2026-11-20T06:00:00Z');
     const mPerDeg = 111_195;
-    // Speed 1.75 m/s (< 1.8 m/s) tetapi kadens 150 spm (>= 135 spm) tetap masuk runSec
+    // Speed 1.75 m/s (< 1.8 m/s) tetapi kadens 150 spm (>= 135 spm) tetap masuk runSec (step 20 dtk)
     const pts: GpxPointInput[] = [
       { lat: -6.2, lon: 106.8, ele: 10, t: t0, hr: 138, cad: 150 },
+      { lat: -6.2 + (35 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 20_000, hr: 140, cad: 150 },
+      { lat: -6.2 + (70 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 40_000, hr: 140, cad: 150 },
+      { lat: -6.2 + (105 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 60_000, hr: 140, cad: 150 },
+      { lat: -6.2 + (140 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 80_000, hr: 140, cad: 150 },
       { lat: -6.2 + (175 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 100_000, hr: 140, cad: 150 },
-      // Segmen jalan: speed 1.2 m/s, kadens 112 spm
+      // Segmen jalan: speed 1.2 m/s, kadens 112 spm (2 × 20 dtk)
+      { lat: -6.2 + (199 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 120_000, hr: 120, cad: 112 },
       { lat: -6.2 + (223 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 140_000, hr: 120, cad: 112 },
     ];
     const draft = toDraft(gpxPointsToActivity(pts, { cadenceUnit: 'spm' }), 190);
@@ -465,5 +484,88 @@ describe('activityAnalysis & toDraft parity (Item 2)', () => {
     // 1.75 / (150 / 60) = 0.70 m
     assert.equal(draft.runAvgStepLengthM, 0.7);
     assert.equal(draft.walkAvgHr, 120);
+    assert.equal(draft.walkAvgCadence, 112);
+    assert.equal(draft.walkAvgStepLengthM, 0.64);
+  });
+
+  it('melewati jeda auto-pause FIT (dt > 30 dtk) tanpa menggelembungkan durasi, splitRatio, atau carry-forward kadens', () => {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => b.push(...xs);
+    const u16le = (v: number) => b.push(v & 255, (v >>> 8) & 255);
+    const u32le = (v: number) => b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255);
+
+    u8(0x40, 0, 0);
+    u16le(20);
+    u8(4, 253, 4, 0x86, 5, 4, 0x86, 3, 1, 0x02, 4, 1, 0x02);
+    const rows = [
+      // Pra-jeda: 40 dtk lari (2.5 m/s, 170 spm) + 20 dtk jalan (1.0 m/s, 116 spm)
+      [T0, 0, 142, 85],
+      [T0 + 20, 5_000, 144, 85],
+      [T0 + 40, 10_000, 146, 85],
+      [T0 + 60, 12_000, 122, 58],
+      // Jeda auto-pause 300 dtk (> PAUSE_GAP_SEC = 30 dtk) + titik pertama pasca-jeda tanpa kadens (0 -> null)
+      [T0 + 360, 12_000, 118, 0],
+      // Pasca-jeda: 60 dtk lari (2.5 m/s, 176 spm)
+      [T0 + 380, 17_000, 148, 0],   // tidak boleh mewarisi kadens jalan 116 dari sebelum jeda
+      [T0 + 400, 22_000, 150, 88],
+      [T0 + 420, 27_000, 152, 88],
+    ];
+    for (const [ts, dist, hr, cad] of rows) {
+      u8(0x00);
+      u32le(ts);
+      u32le(dist);
+      u8(hr, cad);
+    }
+
+    u8(0x41, 0, 0);
+    u16le(18);
+    u8(4, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+    u8(0x01);
+    u32le(T0);
+    u32le(120_000);
+    u32le(27_000);
+    u8(1);
+
+    const draft = toDraft(fitToActivity(wrapFit(b)), 190);
+    assert.equal(draft.runSec, 100);
+    assert.equal(draft.walkSec, 20);
+    assert.equal(draft.walkCount, 1);
+    assert.equal(draft.walkAvgCadence, 116);
+    // Hanya segmen lari berkadens valid: (170*40 + 176*40) / 80 = 173 (tanpa polusi 116)
+    assert.equal(draft.runAvgCadence, 173);
+    assert.ok(draft.splitRatio != null && draft.splitRatio < 1);
+  });
+
+  it('menolak hr=0 (dropout) dari Z1 hrZonePct, membuang outlier maxHr, dan mendukung zona HRR opsional', () => {
+    const t0 = Date.UTC(2026, 11, 19, 0, 0, 0);
+    const mPerDeg = 111_195;
+    // Semua titik valid berada di 152 bpm (HRR 195/59 -> Z2: 141-154), diselingi hr=0 dan spike 245
+    const pts = [
+      { lat: -6.2, lon: 106.8, ele: 10, t: t0, hr: 0, cad: 162 },
+      { lat: -6.2 + (50 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 20_000, hr: 152, cad: 162 },
+      { lat: -6.2 + (100 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 40_000, hr: 0, cad: 162 },
+      { lat: -6.2 + (150 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 60_000, hr: 245, cad: 162 },
+      { lat: -6.2 + (200 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 80_000, hr: 152, cad: 162 },
+      { lat: -6.2 + (250 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 100_000, hr: 152, cad: 162 },
+    ];
+    const act = gpxPointsToActivity(pts, { cadenceUnit: 'spm' });
+    const draftHrr = toDraft({ ...act, maxHr: 245 }, 195, { restingHr: 59, hrMethod: 'hrr' });
+    // maxHr > 220 dibuang defensif di toDraft
+    assert.equal(draftHrr.maxHr, null);
+    // 100% di Z2 (tidak ada kebocoran hr=0 ke Z1)
+    assert.deepEqual(draftHrr.hrZonePct, [0, 100, 0, 0, 0]);
+
+    // Bila hanya ada hr=0 dan nilai >220, hrZonePct tidak boleh terbentuk (undefined)
+    const zeroOnly = gpxPointsToActivity(
+      [
+        { lat: -6.2, lon: 106.8, ele: 10, t: t0, hr: 0, cad: 160 },
+        { lat: -6.2 + (50 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 20_000, hr: 0, cad: 160 },
+        { lat: -6.2 + (100 / mPerDeg), lon: 106.8, ele: 10, t: t0 + 40_000, hr: 240, cad: 160 },
+      ],
+      { cadenceUnit: 'spm' },
+    );
+    const zeroDraft = toDraft(zeroOnly, 195, { restingHr: 59, hrMethod: 'hrr' });
+    assert.equal(zeroDraft.hrZonePct, undefined);
   });
 });
+

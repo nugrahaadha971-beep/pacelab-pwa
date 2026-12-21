@@ -7,6 +7,7 @@ import {
   gpxToActivity,
   type GpxParseOptions,
 } from './core/gpxActivity.ts';
+import { type ActivityHrOptions } from '../analytics/activityAnalysis.ts';
 import { toDraft } from './core/toDraft.ts';
 
 type Draft = Omit<WorkoutDraft, 'workoutType' | 'rpe'>;
@@ -63,8 +64,9 @@ export function analyzeGpxPoints(
   pts: ReadonlyArray<GpxPoint>,
   profileMaxHr?: number,
   opts?: GpxParseOptions,
+  hrOpts?: ActivityHrOptions,
 ): Draft {
-  return toDraft(gpxPointsToActivity(pts, opts), profileMaxHr);
+  return toDraft(gpxPointsToActivity(pts, opts), profileMaxHr, hrOpts);
 }
 
 /** Implementasi analisis titik GPX lama (disimpan sementara sebagai fallback referensi). */
@@ -297,6 +299,11 @@ export function analyzeGpxPointsLegacy(pts: ReadonlyArray<GpxPoint>, profileMaxH
   };
 }
 
-export function parseGpx(xml: string, profileMaxHr?: number, opts?: GpxParseOptions): Draft {
-  return toDraft(gpxToActivity(xml, opts), profileMaxHr);
+export function parseGpx(
+  xml: string,
+  profileMaxHr?: number,
+  opts?: GpxParseOptions,
+  hrOpts?: ActivityHrOptions,
+): Draft {
+  return toDraft(gpxToActivity(xml, opts), profileMaxHr, hrOpts);
 }

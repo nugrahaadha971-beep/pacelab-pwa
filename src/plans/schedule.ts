@@ -62,7 +62,11 @@ export {
   type PresetSessionBlueprint,
   type ScheduleStatus,
   type ScheduleSessionMeta,
+  type SleepAdaptationMeta,
+  type SleepAdaptationMode,
   type SleepBaselineSnapshot,
+  type SleepStatus,
+  type CheckpointRole,
 } from './scheduleTemplates.ts';
 export {
   DEFAULT_SCHEDULE_STATE,
@@ -77,6 +81,9 @@ export {
   toggleDone,
   clampSleepScore,
   setSleepScore,
+  normalizeSleepStatus,
+  setSleepHistoryEntry,
+  deleteSleepHistoryEntry,
   acceptAdaptationSuggestion,
   rejectAdaptationSuggestion,
   swapSessions,
@@ -90,6 +97,8 @@ export {
   setProgramTitle,
   applyPresetTemplate,
   type AdaptationDecisionStatus,
+  type RaceCheckpoint,
+  type RaceResult,
   type ScheduleState,
 } from './scheduleMutations.ts';
 
@@ -110,7 +119,7 @@ const BASE_LONG_MAX_SHARE = 0.4;
 const BASE_LONG_SHARE = 0.35;
 
 const round1 = (n: number) => Math.round(n * 10) / 10;
-const PRIORITY: Record<SessionKind, number> = { race: 4, long: 3, speed: 2, recovery: 1 };
+const PRIORITY: Record<SessionKind, number> = { race: 4, long: 3, speed: 2, recovery: 1, rest: 0 };
 
 /** Pilih `n` sesi yang dipertahankan: buang prioritas terendah dulu (recovery), yang paling awal lebih dulu. Urutan asli dipertahankan. */
 export function pickSessions<T extends { kind: SessionKind; test?: unknown }>(list: T[], n: number): number[] {
@@ -461,15 +470,31 @@ export function applyScheduleState(plan: Plan, state: ScheduleState, raceIso: Is
     }));
   };
 
-  if (state.customSessions && state.customSessions.length > 0 && weeks.length > 0) {
+  if (state.customSessions && state.customSessions.length > 0) {
     const customMapped: PlanSession[] = state.customSessions
       .filter((s) => !deletedSet.has(s.id))
       .map((s) => {
         let date = state.overrides[s.id] ?? s.date;
-        if (s.kind !== 'race' && dayNum(date) > dayNum(lastAllowed)) date = lastAllowed;
+        if (weeks.length > 0 && s.kind !== 'race' && dayNum(date) > dayNum(lastAllowed)) date = lastAllowed;
         return withMeta({ ...s, date });
-      });
-    insertOverlay(customMapped, true);
+      })
+      .sort((a, b) => dayNum(a.date) - dayNum(b.date) || (a.kind === 'race' ? 1 : b.kind === 'race' ? -1 : 0));
+    if (weeks.length > 0) {
+      insertOverlay(customMapped, true);
+    } else if (customMapped.length > 0) {
+      const startIso = customMapped[0].date;
+      const endIso = customMapped[customMapped.length - 1].date;
+      weeks = [
+        {
+          weekNo: 1,
+          phase: customMapped.some((s) => s.kind === 'race') ? 'race' : 'build',
+          startIso,
+          endIso,
+          plannedKm: null,
+          sessions: customMapped.map((s) => ({ ...s, weekNo: 1 })),
+        },
+      ];
+    }
   }
 
   return { ...plan, weeks };
@@ -482,6 +507,7 @@ export const flattenPlan = (plan: Plan): PlanSession[] =>
 export function completedIds(sessions: PlanSession[], workoutDays: ReadonlySet<IsoDate>, state: ScheduleState, todayIso: IsoDate): Set<string> {
   const out = new Set<string>();
   for (const s of sessions) {
+    if (s.kind === 'rest') continue;
     const meta = state.sessionMeta?.[s.id];
     const isCompletedMeta =
       s.status === 'completed' ||
@@ -496,4 +522,4 @@ export function completedIds(sessions: PlanSession[], workoutDays: ReadonlySet<I
 }
 
 export const autoCompleted = (s: PlanSession, workoutDays: ReadonlySet<IsoDate>, todayIso: IsoDate): boolean =>
-  dayNum(s.date) <= dayNum(todayIso) && workoutDays.has(s.date);
+  s.kind !== 'rest' && dayNum(s.date) <= dayNum(todayIso) && workoutDays.has(s.date);

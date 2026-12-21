@@ -3,10 +3,8 @@ import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share as NativeShare } from '@capacitor/share';
 import { Check, Download, Share2, X } from 'lucide-react';
-import { calcZoneWeightedTrimpV2 } from '../analytics/engineV2';
+import { calcZoneWeightedTrimpV2, resolveHrBoundsV2 } from '../analytics/engineV2';
 import type { UserProfile, Workout } from '../analytics/types';
-import { tanakaMaxHr } from '../analytics/workload';
-import { resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
 import { fmtPace } from '../plans/pace';
 import { useDialog } from './useDialog';
 import {
@@ -80,10 +78,8 @@ export default function ShareRunModal({
   const durationLabel = useMemo(() => fmtCompactDuration(workout.durationSec), [workout.durationSec]);
   const avgPaceNumStr = useMemo(() => fmtPace(workout.avgPaceSecPerKm), [workout.avgPaceSecPerKm]);
   const trimpPts = useMemo(() => {
-    const maxHr = resolveMaxHr(profile, [...allWorkouts]) ?? (profile.age > 0 ? tanakaMaxHr(profile.age) : 190);
-    const restingHr = zoneRestingHr(profile) ?? 60;
-    const val = workout.trimp ?? calcZoneWeightedTrimpV2(workout, { restingHr, maxHr });
-    return Math.round(val);
+    const hrBounds = resolveHrBoundsV2(profile, [...allWorkouts]);
+    return Math.round(calcZoneWeightedTrimpV2(workout, hrBounds));
   }, [workout, profile, allWorkouts]);
   const cadenceVal = useMemo(() => {
     const c = workout.runAvgCadence ?? workout.avgCadence;
@@ -481,7 +477,7 @@ export default function ShareRunModal({
                 type="checkbox"
                 checked={showSplits}
                 onChange={(e) => setShowSplits(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#BEF264]"
+                className="h-4 w-4 rounded border border-white/20 bg-[#18181D] accent-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
               />
             </label>
             <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#09090B] px-3 py-2">
@@ -490,7 +486,7 @@ export default function ShareRunModal({
                 type="checkbox"
                 checked={showHr}
                 onChange={(e) => setShowHr(e.target.checked)}
-                className="h-4 w-4 rounded accent-[#BEF264]"
+                className="h-4 w-4 rounded border border-white/20 bg-[#18181D] accent-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
               />
             </label>
           </div>

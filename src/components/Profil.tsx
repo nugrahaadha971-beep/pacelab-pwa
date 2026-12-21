@@ -5,8 +5,7 @@ import { markBackupDone } from '../db/backupReminder';
 import { assertBackupFileSize, saveBackupFile, type SaveOutcome } from '../db/backupFile';
 import { tanakaMaxHr } from '../analytics/workload';
 import type { AchievementStatus } from '../analytics/achievements';
-import type { HrMethod, RaceDistance, Sex, StandardRaceDistance, UserProfile, Workout } from '../analytics/types';
-import { isStandardRaceDistance, parseCustomDistanceKm } from '../analytics/predictor';
+import type { HrMethod, Sex, UserProfile, Workout } from '../analytics/types';
 import { detectPeakHr } from '../plans/hrZones';
 import AchievementsSection from './AchievementsSection';
 import { HrZoneCard } from './HrZoneCard';
@@ -24,12 +23,10 @@ import {
   updateShoeKm,
   type ShoeStatus,
 } from '../plans/shoeStore';
-import { parseDuration } from '../parsers/manual';
-import { fmtHms, todayStr } from './format';
+import { mergeProfilePhysiology } from '../db/profileUpdates';
+import { todayStr } from './format';
 import ConfirmDialog from './ConfirmDialog';
 import { Button, Field, PrimaryButton, ScreenHeader, SelectField, StatusPill } from './ui';
-
-const DISTANCES: StandardRaceDistance[] = ['5K', '10K', '21.1K', '42.2K'];
 
 interface Msg { text: string; ok: boolean }
 
@@ -39,7 +36,7 @@ const SAVE_MESSAGE: Record<Exclude<SaveOutcome, 'cancelled'>, string> = {
   shared: 'Cadangan siap disimpan.',
   downloaded: 'Cadangan diunduh ke folder Unduhan.',
 };
-interface Errs { age?: string; restingHr?: string; maxHr?: string; targetTime?: string; weeklyTargetKm?: string }
+interface Errs { age?: string; restingHr?: string; maxHr?: string }
 
 function Notice({ msg }: { msg: Msg }) {
   return msg.ok ? (
@@ -101,9 +98,6 @@ export default function Profil({
     const f = new FormData(e.currentTarget);
     const restingHr = Number(restingText);
     const maxHr = auto ? tanakaMaxHr(age) : Number(maxHrText);
-    const targetTimeSec = parseDuration(String(f.get('targetTime')));
-    const weeklyRaw = String(f.get('weeklyTargetKm') ?? '').trim().replace(',', '.');
-    const weekly = weeklyRaw === '' ? undefined : Number(weeklyRaw);
 
     const next: Errs = {};
     if (!(age >= 10 && age <= 100)) next.age = 'Usia harus 10–100 tahun.';
@@ -111,34 +105,25 @@ export default function Profil({
     if (!(maxHr > restingHr && maxHr <= 230)) {
       next.maxHr = 'Max HR harus lebih tinggi dari Resting HR dan paling tinggi 230 bpm.';
     }
-    if (targetTimeSec == null || targetTimeSec <= 0) {
-      next.targetTime = 'Format jam:menit:detik, contoh 00:50:00 (lebih dari 0).';
-    }
-    if (weekly !== undefined && !(weekly > 0)) next.weeklyTargetKm = 'Isi angka lebih dari 0, atau kosongkan.';
     setErrs(next);
     setFormMsg(null);
-    if (Object.keys(next).length > 0 || targetTimeSec == null) return;
-
-    const selectedTarget = String(f.get('target') ?? '10K') as RaceDistance;
-    const selectedCustomKm = isStandardRaceDistance(selectedTarget)
-      ? undefined
-      : (parseCustomDistanceKm(selectedTarget) ?? profile?.customDistanceKm);
+    if (Object.keys(next).length > 0) return;
 
     try {
-      await db.userProfile.put({
-        id: 'default', age, restingHr, maxHr, hrMethod,
+      const latest = (await db.userProfile.get('default')) ?? profile;
+      const merged = mergeProfilePhysiology(latest, {
+        age,
+        restingHr,
+        maxHr,
+        hrMethod,
         sex: (f.get('sex') as Sex) || 'male',
-        targetDistance: selectedTarget,
-        ...(selectedCustomKm != null ? { customDistanceKm: selectedCustomKm } : {}),
-        targetRaceDate: Date.parse(String(f.get('raceDate'))) || 0,
-        targetTimeSec,
-        weeklyTargetKm: weekly,
       });
+      await db.userProfile.put(merged);
     } catch (err) {
       setFormMsg({ text: err instanceof Error ? err.message : 'Gagal menyimpan profil.', ok: false });
       return;
     }
-    setFormMsg({ text: 'Profil & target diperbarui.', ok: true });
+    setFormMsg({ text: 'Profil diperbarui.', ok: true });
     onSaved();
   };
 
@@ -287,26 +272,31 @@ export default function Profil({
     <div className="space-y-4">
       <ScreenHeader
         title={profile ? 'Profil & Pengaturan' : 'Atur Profil'}
-        subtitle={profile ? 'Data fisiologis, target lomba & preferensi' : undefined}
+        subtitle={profile ? 'Data fisiologis & preferensi' : undefined}
       />
       {!profile && (
         <p className="text-sm text-zinc-300">
-          Lengkapi data berikut untuk mengaktifkan zona detak jantung dan target latihan.
+          Lengkapi data berikut untuk mengaktifkan zona detak jantung dan analisis latihan.
         </p>
       )}
 
-      {/* Kartu 1: Data Diri & Target Lomba */}
+      {/* Kartu 1: Data Diri & Detak Jantung */}
       <form onSubmit={save} noValidate className="space-y-4 sport-card p-5" aria-labelledby="profil-data-judul">
-        <h2 id="profil-data-judul" className="font-display text-base font-bold text-white">1. Data Diri & Target Lomba</h2>
+        <h2 id="profil-data-judul" className="font-display text-base font-bold text-white">1. Data Diri &amp; Detak Jantung</h2>
 
         <div className="grid grid-cols-2 gap-3">
           <Field label="Usia" hint="Tahun" type="number" inputMode="numeric" value={age || ''} onChange={(e) => setAge(Number(e.target.value))} error={errs.age} />
           <Field label="Resting HR" term="bpm" type="number" inputMode="numeric" value={restingText} onChange={(e) => setRestingText(e.target.value)} error={errs.restingHr} />
         </div>
 
-        <label className="flex min-h-[44px] items-center gap-3 text-sm font-semibold text-zinc-200">
-          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} className="h-5 w-5 accent-[#BEF264]" />
-          Hitung Max HR otomatis (Tanaka)
+        <label className="flex min-h-[44px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#121216] px-3.5 text-sm font-semibold text-zinc-200">
+          <span>Hitung Max HR otomatis (Tanaka)</span>
+          <input
+            type="checkbox"
+            checked={auto}
+            onChange={(e) => setAuto(e.target.checked)}
+            className="h-5 w-5 rounded border border-white/20 bg-[#18181D] accent-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          />
         </label>
 
         <Field
@@ -324,44 +314,6 @@ export default function Profil({
           <option value="male">Pria</option>
           <option value="female">Wanita</option>
         </SelectField>
-
-        <div className="grid grid-cols-2 gap-3">
-          <SelectField label="Jarak Target" name="target" defaultValue={profile?.targetDistance ?? '10K'}>
-            {DISTANCES.map((d) => <option key={d} value={d}>{d}</option>)}
-            {profile?.targetDistance && !isStandardRaceDistance(profile.targetDistance) && (
-              <option key={profile.targetDistance} value={profile.targetDistance}>
-                {profile.targetDistance}
-              </option>
-            )}
-          </SelectField>
-          <Field
-            label="Tanggal Lomba"
-            name="raceDate"
-            type="date"
-            defaultValue={profile?.targetRaceDate ? new Date(profile.targetRaceDate).toISOString().slice(0, 10) : ''}
-          />
-        </div>
-
-        <div className="grid grid-cols-2 gap-3">
-          <Field
-            label="Target Waktu"
-            hint="HH:MM:SS"
-            name="targetTime"
-            placeholder="00:50:00"
-            autoComplete="off"
-            defaultValue={profile ? fmtHms(profile.targetTimeSec) : ''}
-            error={errs.targetTime}
-          />
-          <Field
-            label="Target Mingguan"
-            term="km"
-            name="weeklyTargetKm"
-            inputMode="decimal"
-            autoComplete="off"
-            defaultValue={profile?.weeklyTargetKm}
-            error={errs.weeklyTargetKm}
-          />
-        </div>
 
         {formMsg && <Notice msg={formMsg} />}
         <PrimaryButton type="submit">Simpan profil</PrimaryButton>
@@ -492,7 +444,7 @@ export default function Profil({
           <form onSubmit={handleAddShoe} noValidate className="space-y-3 rounded-2xl border border-white/[0.08] bg-[#18181D]/80 p-3.5">
             <Field
               label="Nama Sepatu"
-              placeholder="ASICS Gel-Cumulus 28"
+              placeholder="Nama sepatu lari"
               value={newShoeName}
               onChange={(e) => { setNewShoeName(e.target.value); setShoeMsg(null); }}
             />

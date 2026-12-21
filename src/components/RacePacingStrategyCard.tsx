@@ -1,11 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Calculator, RotateCcw, Sun, ThermometerSun } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import {
+  AlertTriangle,
+  Calculator,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  RotateCcw,
+  Sun,
+  ThermometerSun,
+} from 'lucide-react';
 import { calcWorkloadMetricsV2 } from '../analytics/engineV2';
 import { distanceToKm } from '../analytics/predictor';
+import { formatSignedClockDelta, formatSignedPaceDelta } from '../analytics/raceRoadmap';
 import type { RaceDistance, UserProfile, Workout } from '../analytics/types';
-import { tanakaMaxHr } from '../analytics/workload';
+import { safeDivide, tanakaMaxHr } from '../analytics/workload';
 import { parseDuration } from '../parsers/manual';
-import { resolveMaxHr } from '../plans/hrZones';
+import { DEFAULT_MAX_HR, DEFAULT_RESTING_HR, resolveMaxHr } from '../plans/hrZones';
 import {
   buildRacePacingStrategy,
   formatSplitClock,
@@ -17,10 +27,7 @@ import {
 } from '../plans/raceDay';
 import { fmtHms } from './format';
 import RacePacingReadinessBanner from './RacePacingReadinessBanner';
-import {
-  GarminWatchChecklistSection,
-  RacePacingPhasesAndSplits,
-} from './RacePacingPhasesAndSplits';
+import { RacePacingPhasesAndSplits } from './RacePacingPhasesAndSplits';
 
 export type DistanceOption = '5K' | '10K' | '21.1K' | '42.2K' | 'Custom';
 
@@ -30,11 +37,30 @@ export interface ExternalDistanceRequest {
   seq: number;
 }
 
+export interface SimulatorCardMeta {
+  diffTimeSec: number | null;
+  diffPaceSecPerKm: number | null;
+  predictedClockLabel: string | null;
+  targetSpeedKmh: number;
+  acwr: number | null;
+  onApplyToProfile?: () => void;
+  savingTarget?: boolean;
+  savedNotice?: string | null;
+  saveError?: string | null;
+}
+
+export interface RacePacingDetailsContext {
+  strategy: RacePacingStrategy;
+  expandedPhases: Record<TacticalPhaseId, boolean>;
+  onTogglePhase: (id: TacticalPhaseId) => void;
+  checkedMap: Record<string, boolean>;
+  onToggleCheck: (id: string) => void;
+}
+
 interface RacePacingStrategyCardProps {
   profile: UserProfile;
   workouts: ReadonlyArray<Workout>;
   checklistKey?: string;
-  showGarminChecklist?: boolean;
   checkedMap?: Record<string, boolean>;
   onToggleCheck?: (id: string) => void;
   externalDistanceRequest?: ExternalDistanceRequest | null;
@@ -42,6 +68,9 @@ interface RacePacingStrategyCardProps {
   onWeatherConditionChange?: (cond: RaceWeatherCondition) => void;
   onDistanceChange?: (distance: DistanceOption) => void;
   onStrategyChange?: (strategy: RacePacingStrategy) => void;
+  variant?: 'full' | 'simulator';
+  simulatorMeta?: SimulatorCardMeta;
+  renderDetails?: (ctx: RacePacingDetailsContext) => ReactNode;
   className?: string;
 }
 
@@ -84,6 +113,8 @@ const TIME_PRESETS_BY_DISTANCE: Partial<
   ],
 };
 
+const dec = (n: number, digits = 1) => n.toFixed(digits).replace('.', ',');
+
 function formatEditableDuration(totalSec: number): string {
   const safe = Number.isFinite(totalSec) && totalSec > 0 ? Math.round(totalSec) : 2390;
   if (safe < 3600) {
@@ -92,11 +123,21 @@ function formatEditableDuration(totalSec: number): string {
   return fmtHms(safe);
 }
 
+function readinessShortLabel(
+  status: NonNullable<RacePacingStrategy['readiness']>['status'] | undefined,
+  hasData: boolean,
+): string {
+  if (!hasData) return 'Perlu riwayat';
+  if (status === 'unrealistic_danger') return 'Sangat berat';
+  if (status === 'high_risk') return 'Berisiko';
+  if (status === 'stretch') return 'Menantang';
+  return 'Selaras';
+}
+
 export default function RacePacingStrategyCard({
   profile,
   workouts,
   checklistKey = 'calculator',
-  showGarminChecklist = true,
   checkedMap: externalCheckedMap,
   onToggleCheck: externalToggleCheck,
   externalDistanceRequest,
@@ -104,14 +145,17 @@ export default function RacePacingStrategyCard({
   onWeatherConditionChange,
   onDistanceChange,
   onStrategyChange,
+  variant = 'full',
+  simulatorMeta,
+  renderDetails,
   className = '',
 }: RacePacingStrategyCardProps) {
   const profileMaxHr = useMemo(() => {
     const resolved = resolveMaxHr(profile, [...workouts]);
-    return resolved ?? (profile.age > 0 ? tanakaMaxHr(profile.age) : 195);
+    return resolved ?? (profile.age > 0 ? tanakaMaxHr(profile.age) : DEFAULT_MAX_HR);
   }, [profile, workouts]);
 
-  const profileRestHr = profile.restingHr > 0 ? profile.restingHr : 58;
+  const profileRestHr = profile.restingHr > 0 ? profile.restingHr : DEFAULT_RESTING_HR;
   const rawDistance: RaceDistance = profile.targetDistance || '5K';
   const profileDistance: DistanceOption = STANDARD_DISTANCES.has(rawDistance as DistanceOption)
     ? (rawDistance as DistanceOption)
@@ -132,6 +176,7 @@ export default function RacePacingStrategyCard({
   );
   const [maxHrInput, setMaxHrInput] = useState<string>(String(profileMaxHr));
   const [restingHrInput, setRestingHrInput] = useState<string>(String(profileRestHr));
+  const [hrExpanded, setHrExpanded] = useState(false);
   const [localWeatherCondition, setLocalWeatherCondition] = useState<RaceWeatherCondition>('cool');
   const weatherCondition = externalWeatherCondition ?? localWeatherCondition;
   const setWeatherCondition = (cond: RaceWeatherCondition) => {
@@ -141,12 +186,12 @@ export default function RacePacingStrategyCard({
       setLocalWeatherCondition(cond);
     }
   };
-  const [expandedPhases, setExpandedPhases] = useState<Record<TacticalPhaseId, boolean>>({
-    hold_back: true,
+  const [expandedPhases, setExpandedPhases] = useState<Record<TacticalPhaseId, boolean>>(() => ({
+    hold_back: variant === 'full',
     lock_in: false,
     push_through: false,
     negative_kick: false,
-  });
+  }));
 
   const [localCheckedMap, setLocalCheckedMap] = useState<Record<string, boolean>>(() =>
     loadRaceChecklist(checklistKey),
@@ -285,6 +330,400 @@ export default function RacePacingStrategyCard({
   const togglePhaseDetail = (id: TacticalPhaseId) => {
     setExpandedPhases((prev) => ({ ...prev, [id]: !prev[id] }));
   };
+
+  if (variant === 'simulator') {
+    const targetSpeedKmh =
+      simulatorMeta?.targetSpeedKmh ??
+      Math.round(safeDivide(strategy.distanceKm, strategy.targetSeconds / 3600, 10) * 100) / 100;
+    const readiness = strategy.readiness;
+    const hasPredData = (readiness?.validSessionCount ?? 0) > 0;
+    const probPct = hasPredData ? (readiness?.targetSuccessProbabilityPct ?? null) : null;
+    const diffTimeSec = simulatorMeta?.diffTimeSec ?? null;
+    const diffPaceSecPerKm = simulatorMeta?.diffPaceSecPerKm ?? null;
+    const effectiveAcwr = simulatorMeta?.acwr ?? workloadV2.ewmaAcwr;
+
+    const isHeavyTarget =
+      hasPredData &&
+      readiness != null &&
+      (readiness.status === 'unrealistic_danger' ||
+        readiness.status === 'high_risk' ||
+        readiness.status === 'stretch');
+    const isHighAcwr = effectiveAcwr != null && effectiveAcwr > 1.3;
+    const showCompactWarning = isHeavyTarget || isHighAcwr;
+
+    let warningText = '';
+    if (isHeavyTarget && isHighAcwr && effectiveAcwr != null) {
+      warningText = `Target jauh di atas prediksi (${readiness?.predictedRaceFormatted ?? '–'}) & ACWR ${dec(effectiveAcwr, 2)} (> 1,30). Turunkan intensitas atau pilih target bertahap.`;
+    } else if (readiness?.status === 'unrealistic_danger' || readiness?.status === 'high_risk') {
+      warningText = `Target terlalu berat dibanding prediksi ${readiness?.predictedRaceFormatted ?? 'saat ini'} — risiko kelelahan tinggi.`;
+    } else if (readiness?.status === 'stretch') {
+      warningText = `Target menantang dibanding prediksi ${readiness?.predictedRaceFormatted ?? 'saat ini'} — jaga progresi dan pemulihan.`;
+    } else if (isHighAcwr && effectiveAcwr != null) {
+      warningText = `Beban latihan tinggi (ACWR ${dec(effectiveAcwr, 2)} > 1,30) — prioritaskan pemulihan sebelum fase cepat.`;
+    }
+
+    const warningTone =
+      readiness?.status === 'unrealistic_danger' || (effectiveAcwr != null && effectiveAcwr > 1.5)
+        ? 'border-rose-500/45 bg-rose-500/10 text-rose-200'
+        : 'border-amber-400/40 bg-amber-500/10 text-amber-200';
+
+    const probColor =
+      probPct == null
+        ? 'text-zinc-400'
+        : readiness?.status === 'unrealistic_danger' || readiness?.status === 'high_risk'
+          ? 'text-rose-400'
+          : readiness?.status === 'stretch'
+            ? 'text-amber-300'
+            : 'text-[#BEF264]';
+
+    const diffColor =
+      diffTimeSec == null
+        ? 'text-zinc-400'
+        : diffTimeSec >= -15
+          ? 'text-[#BEF264]'
+          : diffTimeSec >= -180
+            ? 'text-amber-300'
+            : 'text-rose-400';
+
+    return (
+      <div className={`space-y-3.5 ${className}`}>
+        <section
+          aria-label="Simulator target dan parameter kalkulator lomba"
+          className="sport-card space-y-3.5 p-4 sm:p-5"
+        >
+          {/* Baris Atas: Judul + Cuaca + Reset */}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Calculator size={16} className="text-[#BEF264]" aria-hidden />
+              <h2 className="font-display text-sm font-extrabold text-white sm:text-base">
+                Simulator Target &amp; Pacing
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <div
+                role="radiogroup"
+                aria-label="Kondisi cuaca lomba"
+                className="inline-flex rounded-xl border border-white/10 bg-[#111312] p-0.5"
+              >
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={weatherCondition === 'cool'}
+                  onClick={() => setWeatherCondition('cool')}
+                  className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                    weatherCondition === 'cool'
+                      ? 'bg-[#BEF264] text-[#09090B]'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <Sun size={12} aria-hidden />
+                  <span>Sejuk</span>
+                </button>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={weatherCondition === 'humid_hot'}
+                  onClick={() => setWeatherCondition('humid_hot')}
+                  className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                    weatherCondition === 'humid_hot'
+                      ? 'bg-amber-400 text-[#09090B]'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  <ThermometerSun size={12} aria-hidden />
+                  <span>Panas</span>
+                </button>
+              </div>
+
+              {isModified && (
+                <button
+                  type="button"
+                  onClick={handleResetToProfile}
+                  aria-label="Reset ke target profil"
+                  className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-[#BEF264]/40 bg-[#BEF264]/10 px-2.5 text-[11px] font-bold text-[#BEF264] transition hover:bg-[#BEF264]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                >
+                  <RotateCcw size={11} aria-hidden />
+                  <span>Reset</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Kontrol Parameter: Jarak + Target Waktu Finish */}
+          <div className="sport-subcard space-y-2.5 p-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <label className="block space-y-1">
+                <span className="block text-[11px] font-medium text-zinc-400">Jarak Lomba</span>
+                <select
+                  value={distancePreset}
+                  onChange={(e) => setDistancePreset(e.target.value as DistanceOption)}
+                  className="h-11 w-full rounded-xl border border-white/10 bg-[#111312] px-3 text-xs font-semibold text-white focus:border-[#BEF264] focus:outline-none"
+                >
+                  {DISTANCE_PRESETS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {distancePreset === 'Custom' ? (
+                <label className="block space-y-1">
+                  <span className="block text-[11px] font-medium text-zinc-400">
+                    Jarak Kustom (km)
+                  </span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    min={0.5}
+                    max={200}
+                    step={0.1}
+                    value={customKmInput}
+                    onChange={(e) => setCustomKmInput(e.target.value)}
+                    className="h-11 w-full rounded-xl border border-white/10 bg-[#111312] px-3 font-mono text-sm font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                  />
+                </label>
+              ) : (
+                <div className="flex items-end justify-between gap-2 rounded-xl border border-white/[0.06] bg-[#111312]/60 px-3 py-2">
+                  <div className="min-w-0">
+                    <span className="block text-[10px] text-zinc-400">Kalibrasi HR</span>
+                    <span className="font-mono text-xs font-semibold tabular-nums text-zinc-200">
+                      {strategy.restingHr}–{strategy.maxHr} bpm
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setHrExpanded((v) => !v)}
+                    aria-expanded={hrExpanded}
+                    className="inline-flex min-h-[32px] items-center gap-1 whitespace-nowrap text-[11px] font-bold text-[#BEF264] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  >
+                    <span>{hrExpanded ? 'Tutup' : 'Ubah HR'}</span>
+                    <ChevronDown
+                      size={12}
+                      className={`transition-transform ${hrExpanded ? 'rotate-180' : ''}`}
+                      aria-hidden
+                    />
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {hrExpanded && (
+              <div className="grid grid-cols-2 gap-2 border-t border-white/[0.06] pt-2">
+                <label className="block space-y-1">
+                  <span className="block text-[11px] font-medium text-zinc-400">HR Maks</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={120}
+                    max={230}
+                    value={maxHrInput}
+                    onChange={(e) => setMaxHrInput(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-white/10 bg-[#111312] px-2 text-center font-mono text-xs font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="block text-[11px] font-medium text-zinc-400">Resting HR</span>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min={30}
+                    max={120}
+                    value={restingHrInput}
+                    onChange={(e) => setRestingHrInput(e.target.value)}
+                    className="h-10 w-full rounded-xl border border-white/10 bg-[#111312] px-2 text-center font-mono text-xs font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                  />
+                </label>
+              </div>
+            )}
+
+            <div className="space-y-2 border-t border-white/[0.06] pt-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label
+                  htmlFor="race-target-time-input"
+                  className="text-[11px] font-medium text-zinc-400"
+                >
+                  Target Waktu Finish
+                </label>
+                {distancePreset === 'Custom' && (
+                  <button
+                    type="button"
+                    onClick={() => setHrExpanded((v) => !v)}
+                    className="text-[11px] font-bold text-[#BEF264] hover:underline"
+                  >
+                    {hrExpanded ? 'Tutup HR' : `HR ${strategy.restingHr}–${strategy.maxHr} bpm`}
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-[1fr_1.45fr_1fr] gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleAdjustTargetSeconds(-15)}
+                  aria-label="Kurangi target waktu 15 detik"
+                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 bg-[#111312] px-2 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                >
+                  - 15 dtk
+                </button>
+
+                <input
+                  id="race-target-time-input"
+                  type="text"
+                  inputMode="numeric"
+                  placeholder="39:50"
+                  value={targetTimeInput}
+                  onChange={(e) => setTargetTimeInput(e.target.value)}
+                  aria-invalid={durationInvalid}
+                  className={`h-11 w-full min-w-0 rounded-xl border bg-[#111312] px-2 text-center font-mono text-lg font-bold tracking-wider tabular-nums text-white focus:outline-none ${
+                    durationInvalid
+                      ? 'border-rose-500/70 focus:border-rose-400'
+                      : 'border-[#BEF264]/60 focus:border-[#BEF264]'
+                  }`}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => handleAdjustTargetSeconds(15)}
+                  aria-label="Tambah target waktu 15 detik"
+                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 bg-[#111312] px-2 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                >
+                  + 15 dtk
+                </button>
+              </div>
+
+              {timePresets.length > 0 && (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {timePresets.map((preset) => {
+                    const active = Math.abs(effectiveTargetSec - preset.seconds) <= 1;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => setTargetTimeInput(preset.label)}
+                        className={`inline-flex min-h-[40px] items-center justify-center whitespace-nowrap rounded-xl border px-1 font-mono text-xs tabular-nums transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                          active
+                            ? 'border-[#BEF264] bg-[#BEF264] font-semibold text-black'
+                            : 'border-white/10 bg-[#111312] font-medium text-zinc-300 hover:border-white/25 hover:text-white'
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {durationInvalid && (
+                <p className="text-[11px] text-rose-400">
+                  Gunakan format MM:SS atau HH:MM:SS minimal 1 menit (contoh: 39:50 atau 01:45:00).
+                </p>
+              )}
+            </div>
+          </div>
+
+          {/* 3 Kotak Ringkasan Inti Sejajar */}
+          <dl className="grid grid-cols-3 gap-2">
+            <div className="sport-subcard p-2.5 sm:p-3">
+              <dt className="truncate text-[10px] font-medium text-zinc-400 sm:text-[11px]">
+                Pace Target
+              </dt>
+              <dd className="mt-0.5 truncate font-mono text-sm font-extrabold tabular-nums text-[#BEF264] sm:text-base">
+                {strategy.avgPaceLabel}
+              </dd>
+              <div className="mt-0.5 truncate font-mono text-[10px] tabular-nums text-zinc-400 sm:text-[11px]">
+                {dec(targetSpeedKmh, 2)} km/jam
+              </div>
+            </div>
+
+            <div className="sport-subcard p-2.5 sm:p-3">
+              <dt className="truncate text-[10px] font-medium text-zinc-400 sm:text-[11px]">
+                Selisih vs Prediksi
+              </dt>
+              <dd
+                className={`mt-0.5 truncate font-mono text-sm font-extrabold tabular-nums sm:text-base ${diffColor}`}
+              >
+                {diffTimeSec != null ? formatSignedClockDelta(diffTimeSec) : '–'}
+              </dd>
+              <div className="mt-0.5 truncate font-mono text-[10px] tabular-nums text-zinc-400 sm:text-[11px]">
+                {diffPaceSecPerKm != null
+                  ? formatSignedPaceDelta(diffPaceSecPerKm)
+                  : 'Perlu riwayat'}
+              </div>
+            </div>
+
+            <div className="sport-subcard p-2.5 sm:p-3">
+              <dt className="truncate text-[10px] font-medium text-zinc-400 sm:text-[11px]">
+                Peluang Berhasil
+              </dt>
+              <dd
+                className={`mt-0.5 truncate font-mono text-sm font-extrabold tabular-nums sm:text-base ${probColor}`}
+              >
+                {probPct != null ? `${probPct}%` : '–'}
+              </dd>
+              <div className="mt-0.5 truncate text-[10px] font-medium text-zinc-400 sm:text-[11px]">
+                {readinessShortLabel(readiness?.status, hasPredData)}
+              </div>
+            </div>
+          </dl>
+
+          {/* 1 Peringatan Ringkas (maks 2 baris) bila target berat atau ACWR > 1,3 */}
+          {showCompactWarning && warningText && (
+            <div
+              role="status"
+              className={`flex items-start gap-2 rounded-xl border px-3 py-2 text-[11px] leading-snug ${warningTone}`}
+            >
+              <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden />
+              <p className="line-clamp-2 flex-1">{warningText}</p>
+            </div>
+          )}
+
+          {/* Tombol Terapkan ke Profil */}
+          {simulatorMeta?.onApplyToProfile && (
+            <div className="space-y-2 pt-0.5">
+              <button
+                type="button"
+                disabled={simulatorMeta.savingTarget}
+                onClick={simulatorMeta.onApplyToProfile}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-[#BEF264] px-4 font-display text-xs font-extrabold text-[#09090B] transition hover:bg-[#d2f98a] active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              >
+                <Check size={15} aria-hidden />
+                <span>{simulatorMeta.savingTarget ? 'Menyimpan…' : 'Terapkan ke Target Aktif'}</span>
+              </button>
+
+              {simulatorMeta.savedNotice && (
+                <p
+                  role="status"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-[#BEF264]"
+                >
+                  <CheckCircle2 size={14} className="shrink-0" aria-hidden />
+                  <span>{simulatorMeta.savedNotice}</span>
+                </p>
+              )}
+
+              {simulatorMeta.saveError && (
+                <p
+                  role="alert"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-rose-300"
+                >
+                  <AlertTriangle size={14} className="shrink-0" aria-hidden />
+                  <span>{simulatorMeta.saveError}</span>
+                </p>
+              )}
+            </div>
+          )}
+        </section>
+
+        {renderDetails?.({
+          strategy,
+          expandedPhases,
+          onTogglePhase: togglePhaseDetail,
+          checkedMap: activeCheckedMap,
+          onToggleCheck: handleToggleChecklist,
+        })}
+      </div>
+    );
+  }
 
   return (
     <div className={`space-y-4 ${className}`}>
@@ -528,14 +967,6 @@ export default function RacePacingStrategyCard({
           onTogglePhase={togglePhaseDetail}
         />
       </section>
-
-      {showGarminChecklist && (
-        <GarminWatchChecklistSection
-          items={strategy.garminSetupChecklist}
-          checkedMap={activeCheckedMap}
-          onToggleCheck={handleToggleChecklist}
-        />
-      )}
     </div>
   );
 }

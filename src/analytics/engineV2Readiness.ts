@@ -15,7 +15,10 @@ import {
   type SleepCondition,
   type WorkloadMetricsV2,
 } from './engineV2Types.ts';
-import { calcWorkloadMetricsV2 } from './engineV2Workload.ts';
+import {
+  calcWorkloadMetricsV2,
+  CHRONIC_BASELINE_MIN_TRIMP,
+} from './engineV2Workload.ts';
 
 function isValidSleepCondition(v: unknown): v is SleepCondition {
   return v === 'cukup' || v === 'kurang' || v === 'pendek';
@@ -58,10 +61,31 @@ export function saveDailySleepCondition(dateIso: IsoDate, condition: SleepCondit
   }
 }
 
+export function removeDailySleepCondition(dateIso: IsoDate): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    const raw = window.localStorage.getItem(DAILY_SLEEP_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return;
+    const next: Record<string, SleepCondition> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (k !== dateIso && isValidSleepCondition(v)) next[k] = v;
+    }
+    if (Object.keys(next).length > 0) {
+      window.localStorage.setItem(DAILY_SLEEP_STORAGE_KEY, JSON.stringify(next));
+    } else {
+      window.localStorage.removeItem(DAILY_SLEEP_STORAGE_KEY);
+    }
+  } catch {
+    // Abaikan jika penyimpanan lokal tidak tersedia
+  }
+}
+
 export function isSessionQualityOrHard(
   session: Pick<PlanSession, 'kind' | 'zone' | 'name'> | null | undefined,
 ): boolean {
-  if (!session) return false;
+  if (!session || session.kind === 'rest') return false;
   return (
     session.kind === 'speed' ||
     session.zone === 'interval' ||
@@ -97,9 +121,11 @@ export function calcDailyReadinessV2(input: {
   const sleepScore = input.sleepCondition ? sleepOption.sleepScore : 84;
 
   const ewmaAcwr = workload.ewmaAcwr;
+  const hasMatureChronic = workload.ewmaChronic >= CHRONIC_BASELINE_MIN_TRIMP;
   let acwrScore = 82;
   if (ewmaAcwr != null) {
-    if (ewmaAcwr >= ACWR_SWEET_SPOT_MIN && ewmaAcwr <= 1.25) acwrScore = 95;
+    if (!hasMatureChronic && ewmaAcwr > 1.3) acwrScore = 80;
+    else if (ewmaAcwr >= ACWR_SWEET_SPOT_MIN && ewmaAcwr <= 1.25) acwrScore = 95;
     else if (ewmaAcwr > 1.25 && ewmaAcwr <= 1.35) acwrScore = 72;
     else if (ewmaAcwr > 1.35) acwrScore = clampV2(Math.round(92 - (ewmaAcwr - 1.2) * 115), 20, 68);
     else acwrScore = 78;
@@ -115,7 +141,8 @@ export function calcDailyReadinessV2(input: {
         w.workoutType === 'long_run';
       const isHardRpe = w.rpe != null && w.rpe >= 7;
       const isHardHr =
-        w.avgHr != null && classifyHrZoneIndex(w.avgHr, hrBounds.restingHr, hrBounds.maxHr) >= 3;
+        w.avgHr != null &&
+        classifyHrZoneIndex(w.avgHr, hrBounds.restingHr, hrBounds.maxHr, hrBounds.hrMethod) >= 3;
       return isHardType || isHardRpe || isHardHr || w.durationSec >= 55 * 60;
     })
     .sort((a, b) => b.date - a.date);
@@ -140,7 +167,7 @@ export function calcDailyReadinessV2(input: {
   if (input.sleepCondition === 'pendek') {
     readinessScorePct = Math.min(readinessScorePct, 58);
   }
-  if (ewmaAcwr != null && ewmaAcwr > 1.35) {
+  if (hasMatureChronic && ewmaAcwr != null && ewmaAcwr > 1.35) {
     readinessScorePct = Math.min(readinessScorePct, 62);
   }
 
@@ -154,7 +181,7 @@ export function calcDailyReadinessV2(input: {
   if (input.sleepCondition === 'pendek') {
     downgradeReasons.push('Kondisi tidur pendek (< 5 jam)');
   }
-  if (ewmaAcwr != null && ewmaAcwr > 1.35) {
+  if (hasMatureChronic && ewmaAcwr != null && ewmaAcwr > 1.35) {
     downgradeReasons.push(
       `EWMA ACWR ${ewmaAcwr.toFixed(2).replace('.', ',')} (> 1,35, beban berlebih)`,
     );
@@ -171,6 +198,9 @@ export function calcDailyReadinessV2(input: {
   if (readinessScorePct < 60 || shouldDowngrade) {
     readinessLabel = 'Perlu Ringankan';
     readinessTone = 'bad';
+  } else if (todaySession?.kind === 'rest') {
+    readinessLabel = 'Hari Istirahat';
+    readinessTone = 'good';
   } else if (readinessScorePct < 78) {
     readinessLabel = 'Cukup Siap';
     readinessTone = 'warn';

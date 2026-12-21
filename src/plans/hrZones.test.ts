@@ -12,10 +12,10 @@ test('zoneRestingHr: hrr memakai Resting HR, hrmax mengembalikan null', () => {
 test('buildHrZoneTable: Karvonen 182/55 (cocok dengan preset yang sudah ada) vs % HRmaks', () => {
   const hrr = buildHrZoneTable(182, 55, 'hrr');
   assert.equal(hrr.length, 5);
-  assert.deepEqual([hrr[1].min, hrr[1].max, hrr[1].method], [131, 144, 'hrr']);
+  assert.deepEqual([hrr[1].min, hrr[1].max, hrr[1].method], [131, 143, 'hrr']);
   assert.equal(hrr[1].pctLabel, '60–70% HRR');
   const mx = buildHrZoneTable(182, 55, 'hrmax');
-  assert.deepEqual([mx[1].min, mx[1].max, mx[1].method], [109, 127, 'max']);
+  assert.deepEqual([mx[1].min, mx[1].max, mx[1].method], [109, 126, 'max']);
   assert.equal(mx[1].pctLabel, '60–70% HRmaks');
 });
 

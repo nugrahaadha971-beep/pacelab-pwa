@@ -9,6 +9,12 @@ import { normalizeStructuredSteps } from './workoutTypes.ts';
 import type { RepeatBlock, SingleStep, WorkoutBlock } from './workoutTypes.ts';
 import type { IsoDate } from './scheduleDates.ts';
 import {
+  pickDefinedGuidanceFields,
+  type ExecutionTip,
+  type PlanSessionPattern,
+  type PrimaryMetric,
+} from './sessionGuidance.ts';
+import {
   adaptBeginnerSessionBySleepScore,
   BEGINNER_80_20_TEMPLATE,
   type DaySessionTemplate,
@@ -48,11 +54,28 @@ export type ScheduleStatus =
   | 'skipped_safe'
   | 'rescheduled';
 
+export type SleepStatus = 'adequate' | 'low' | 'short';
+export type SleepAdaptationMode = 'normal' | 'light' | 'rest';
+
+export interface SleepAdaptationMeta {
+  mode: SleepAdaptationMode;
+  reason: string;
+  originalSnapshot: PlanSession;
+  source: 'auto' | 'manual_override';
+  appliedForDate: IsoDate;
+  appliedOnDate?: IsoDate;
+  swappedWithDate?: IsoDate;
+  swappedSessionId?: string;
+  previousAdaptation?: Omit<SleepAdaptationMeta, 'previousAdaptation'>;
+}
+
 export interface ScheduleSessionMeta {
   status?: ScheduleStatus;
   completedWorkoutId?: string;
   completedAt?: number;
   rescheduledFromDate?: IsoDate;
+  manualLocked?: boolean;
+  sleepAdaptation?: SleepAdaptationMeta;
 }
 
 export interface SleepBaselineSnapshot {
@@ -93,7 +116,24 @@ export interface PlanSession {
   completedWorkoutId?: string;
   completedAt?: number;
   rescheduledFromDate?: IsoDate;
+  // Pengunci edit manual & metadata adaptasi tidur (Skema B+C+D)
+  manualLocked?: boolean;
+  sleepAdaptation?: SleepAdaptationMeta;
+  // Integrasi checkpoint Time Trial / Gladi Resik (opsional, backward-compatible)
+  checkpointRole?: CheckpointRole;
+  checkpointContinuous?: boolean;
+  checkpointId?: string;
+  // Panduan sesi dinamis per pola latihan (opsional, backward-compatible)
+  sessionPattern?: PlanSessionPattern;
+  targetCadenceSpm?: [number, number];
+  targetRpe?: [number, number];
+  primaryMetric?: PrimaryMetric;
+  ignoreHr?: boolean;
+  formCues?: string[];
+  executionTips?: ExecutionTip[];
 }
+
+export type CheckpointRole = 'checkpoint_tt' | 'dress_rehearsal';
 
 export interface PlanWeek {
   weekNo: number;
@@ -155,6 +195,18 @@ export interface CustomSessionInput {
   steps?: string[];
   structuredSteps?: WorkoutBlock[];
   note?: string;
+  manualLocked?: boolean;
+  sleepAdaptation?: SleepAdaptationMeta;
+  checkpointRole?: CheckpointRole;
+  checkpointContinuous?: boolean;
+  checkpointId?: string;
+  sessionPattern?: PlanSessionPattern;
+  targetCadenceSpm?: [number, number];
+  targetRpe?: [number, number];
+  primaryMetric?: PrimaryMetric;
+  ignoreHr?: boolean;
+  formCues?: string[];
+  executionTips?: ExecutionTip[];
 }
 
 export type PresetTemplateId = 'base5k' | 'base10k' | 'beginner8020' | 'empty';
@@ -209,13 +261,17 @@ export function zoneForKind(kind: SessionKind): Zone {
 export function buildCustomSessionRecord(input: CustomSessionInput, fallbackId: string): PlanSession {
   const name = input.name.trim() || 'Sesi Latihan';
   const distanceKm =
-    typeof input.distanceKm === 'number' && Number.isFinite(input.distanceKm) && input.distanceKm > 0
-      ? Math.round(input.distanceKm * 10) / 10
-      : null;
+    input.kind === 'rest' && input.distanceKm === 0
+      ? 0
+      : typeof input.distanceKm === 'number' && Number.isFinite(input.distanceKm) && input.distanceKm > 0
+        ? Math.round(input.distanceKm * 10) / 10
+        : null;
   const durationMin =
-    typeof input.durationMin === 'number' && Number.isFinite(input.durationMin) && input.durationMin > 0
-      ? Math.round(input.durationMin)
-      : null;
+    input.kind === 'rest' && input.durationMin === 0
+      ? 0
+      : typeof input.durationMin === 'number' && Number.isFinite(input.durationMin) && input.durationMin > 0
+        ? Math.round(input.durationMin)
+        : null;
   const hr: [number, number] | null =
     input.hr &&
     Number.isFinite(input.hr[0]) &&
@@ -233,7 +289,10 @@ export function buildCustomSessionRecord(input: CustomSessionInput, fallbackId: 
       ? [Math.min(Math.round(input.pace[0]), Math.round(input.pace[1])), Math.max(Math.round(input.pace[0]), Math.round(input.pace[1]))]
       : null;
   const steps = (input.steps ?? []).map((s) => s.trim()).filter(Boolean);
-  const structuredSteps = normalizeStructuredSteps(input.structuredSteps);
+  const structuredSteps =
+    input.kind === 'rest' && Array.isArray(input.structuredSteps) && input.structuredSteps.length === 0
+      ? []
+      : normalizeStructuredSteps(input.structuredSteps);
   const note = input.note?.trim() ? input.note.trim() : undefined;
 
   return {
@@ -246,7 +305,7 @@ export function buildCustomSessionRecord(input: CustomSessionInput, fallbackId: 
     kind: input.kind,
     name,
     steps,
-    ...(structuredSteps ? { structuredSteps } : {}),
+    ...(structuredSteps !== undefined ? { structuredSteps } : {}),
     date: input.date,
     baseDate: input.date,
     distanceKm,
@@ -255,6 +314,14 @@ export function buildCustomSessionRecord(input: CustomSessionInput, fallbackId: 
     hr,
     ...(pace ? { pace } : {}),
     ...(note ? { note } : {}),
+    ...(input.manualLocked ? { manualLocked: true } : {}),
+    ...(input.sleepAdaptation ? { sleepAdaptation: input.sleepAdaptation } : {}),
+    ...(input.checkpointRole ? { checkpointRole: input.checkpointRole } : {}),
+    ...(input.checkpointRole && input.checkpointContinuous !== undefined
+      ? { checkpointContinuous: Boolean(input.checkpointContinuous) }
+      : {}),
+    ...(input.checkpointId?.trim() ? { checkpointId: input.checkpointId.trim() } : {}),
+    ...pickDefinedGuidanceFields(input),
   };
 }
 
@@ -363,7 +430,7 @@ export function sessionLoad(
   s: Pick<Session, 'kind' | 'name' | 'steps'>,
   easyPaceSec: number,
 ): { durationMin: number | null; distanceKm: number | null } {
-  if (s.kind === 'race') return { durationMin: null, distanceKm: null };
+  if (s.kind === 'race' || s.kind === 'rest') return { durationMin: null, distanceKm: null };
   if (s.kind === 'speed') return { durationMin: estimateSpeedMinutes(s.steps), distanceKm: null };
   const safeEasyPace = Number.isFinite(easyPaceSec) && easyPaceSec > 0 ? easyPaceSec : 360;
   const t = /^(\d+):(\d{2})/.exec(s.name);

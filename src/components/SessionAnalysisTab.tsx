@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Info,
   Mountain,
@@ -39,7 +40,9 @@ const PROGRAM_BADGE_LABEL: Record<CurriculumId, string> = {
 };
 import { fmtPace } from '../plans/pace';
 import { fmtDate, fmtHms } from './format';
+import GlossarySheet from './GlossarySheet';
 import { IntervalLapsAccordion } from './IntervalLapsAccordion';
+import Sheet from './Sheet';
 import { StatusPill, type Tone } from './ui';
 
 type StatusFilter = 'all' | 'optimal' | 'caution' | 'off_target';
@@ -214,11 +217,29 @@ function HrZoneBar({ range, avgHr, peakHr }: { range: [number, number]; avgHr: n
 export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; shoeName?: string | null }) {
   const { workout: w, metrics: m } = item;
   const [showCadence, setShowCadence] = useState(true);
+  const [cadenceSheetOpen, setCadenceSheetOpen] = useState(false);
+  const [glossaryTermId, setGlossaryTermId] = useState<string | null>(null);
+
+  const hasPartialLap = w.laps.some((l) => l.isPartial === true);
+  const totalLapDistKm =
+    w.laps.reduce((s, l) => s + (l.distM != null && l.distM > 0 ? l.distM : 1000), 0) / 1000;
+  const lapWeightedPaceSec = (() => {
+    const valid = w.laps.filter((l) => l.paceSec > 0 && Number.isFinite(l.paceSec));
+    if (valid.length === 0) return w.avgPaceSecPerKm;
+    let dSum = 0;
+    let tSum = 0;
+    for (const l of valid) {
+      const d = l.distM != null && l.distM > 0 ? l.distM : 1000;
+      dSum += d;
+      tSum += (l.paceSec * d) / 1000;
+    }
+    return dSum > 0 ? (tSum * 1000) / dSum : w.avgPaceSecPerKm;
+  })();
 
   const lapChart: LapChartPoint[] = w.laps
     .filter((l) => l.paceSec > 0 && Number.isFinite(l.paceSec))
     .map((l) => ({
-      km: `Km ${l.km}`,
+      km: l.isPartial && l.distM != null ? `Km ${l.km}*` : `Km ${l.km}`,
       pace: Math.round(l.paceSec),
       hr: l.avgHr != null && l.avgHr > 0 ? Math.round(l.avgHr) : null,
       cadence: l.avgCadence != null && l.avgCadence > 0 ? Math.round(l.avgCadence) : null,
@@ -247,7 +268,7 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
   const splitMeta = splitRatio != null ? splitStrategyMeta(splitRatio) : null;
 
   const hrSubText = [
-    m.peakHr != null ? `Maks ${Math.round(m.peakHr)} bpm` : null,
+    m.peakHr != null ? `Maks sesi ${Math.round(m.peakHr)} bpm` : null,
     m.avgHrPctLabel,
   ]
     .filter(Boolean)
@@ -263,7 +284,7 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
   const efSubText = [
     m.runEf != null ? `EF Lari ${dec2(m.runEf)}` : null,
     m.efDiffPct != null
-      ? `${m.efDiffPct > 0 ? '▲ +' : m.efDiffPct < 0 ? '▼ ' : ''}${dec1(m.efDiffPct)}% vs 28 hr`
+      ? `${m.efDiffPct > 0 ? '▲ +' : m.efDiffPct < 0 ? '▼ ' : ''}${dec1(m.efDiffPct)}% vs ${item.comparison.hasPrevious ? item.patternChipLabel : '28 hr'}`
       : null,
   ]
     .filter(Boolean)
@@ -271,22 +292,263 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
 
   const hasLapCadCol = w.laps.some((l) => l.avgCadence != null && l.avgCadence > 0);
   const hasLapStepCol = w.laps.some((l) => l.avgStepLengthM != null && l.avgStepLengthM > 0);
+  const showSplitCard = Boolean(splitMeta) && item.pattern !== 'interval' && item.pattern !== 'recovery';
+
+  const isWalkWorkout = w.workoutType === 'walk';
+  const isRunWalk = ((w.walkCount ?? 0) > 0 || (w.walkSec ?? 0) >= 15) && !isWalkWorkout;
+  const cadenceScopeBadge = isWalkWorkout ? 'JALAN' : isRunWalk ? 'TOTAL' : 'LARI';
+  const totalCadence =
+    w.avgCadence != null && Number.isFinite(w.avgCadence) && w.avgCadence > 0
+      ? Math.round(w.avgCadence)
+      : m.runAvgCadence;
+  const totalStepM =
+    w.avgStepLengthM != null && Number.isFinite(w.avgStepLengthM) && w.avgStepLengthM > 0
+      ? w.avgStepLengthM
+      : m.runAvgStepLengthM;
+  const runOnlyCadence =
+    w.runAvgCadence != null && Number.isFinite(w.runAvgCadence) && w.runAvgCadence > 0
+      ? Math.round(w.runAvgCadence)
+      : null;
+  const runOnlyStepM =
+    w.runAvgStepLengthM != null && Number.isFinite(w.runAvgStepLengthM) && w.runAvgStepLengthM > 0
+      ? w.runAvgStepLengthM
+      : null;
+  const walkOnlyCadence =
+    w.walkAvgCadence != null && Number.isFinite(w.walkAvgCadence) && w.walkAvgCadence > 0
+      ? Math.round(w.walkAvgCadence)
+      : null;
+  const walkOnlyStepM =
+    w.walkAvgStepLengthM != null && Number.isFinite(w.walkAvgStepLengthM) && w.walkAvgStepLengthM > 0
+      ? w.walkAvgStepLengthM
+      : null;
+  const runWalkSplitNote = isRunWalk ? 'Mencakup seluruh segmen aktif (lari & jalan).' : null;
+
+  const cmpToneCls =
+    item.comparison.tone === 'good'
+      ? 'text-[#BEF264]'
+      : item.comparison.tone === 'warn'
+        ? 'text-amber-300'
+        : 'text-zinc-400';
 
   return (
     <div className="space-y-4">
-      {/* Banner Evaluasi Target & Catatan Biomekanik */}
+      {/* Banner Evaluasi Target, Pola Sesi, & Komparasi */}
       <div className="sport-subcard p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <StatusPill tone={STATUS_PILL_TONE[item.status]}>{item.verdictLabel}</StatusPill>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <StatusPill tone={STATUS_PILL_TONE[item.status]}>{item.verdictLabel}</StatusPill>
+            <span className="rounded-lg border border-sky-400/30 bg-sky-400/10 px-2 py-0.5 text-[11px] font-bold text-sky-300">
+              {item.patternChipLabel}
+            </span>
+          </div>
           <span className="text-[11px] font-medium text-zinc-400">{item.targetZoneLabel}</span>
         </div>
         <p className="mt-2 text-xs leading-snug text-zinc-200">{item.summary}</p>
+        <p className={`mt-1.5 text-[11px] font-semibold ${cmpToneCls}`}>{item.comparison.headline}</p>
         {m.biomechanicalNote && (
           <p className="mt-2 border-t border-white/[0.06] pt-2 text-[11px] leading-snug text-amber-300/90">
             {m.biomechanicalNote}
           </p>
         )}
       </div>
+
+      {item.intervalFitNote && (
+        <div className="flex items-start gap-2 rounded-2xl border border-sky-400/25 bg-sky-400/[0.06] px-3.5 py-2.5 text-[11px] leading-snug text-sky-200">
+          <Info size={14} aria-hidden className="mt-0.5 shrink-0 text-sky-400" />
+          <span>{item.intervalFitNote}</span>
+        </div>
+      )}
+
+      {/* Breakdown Khusus Pola: Easy + Strides 2 Fase */}
+      {item.pattern === 'easy_strides' && item.easyStridesBreakdown?.hasStructuredLaps && (
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 text-xs">
+          {item.easyStridesBreakdown.easyPhase && (
+            <div className="sport-subcard p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">Fase 1 · Easy</div>
+              <div className="mt-1.5 font-mono text-sm font-extrabold tabular-nums text-white">
+                {item.easyStridesBreakdown.easyPhase.avgHr != null
+                  ? `${item.easyStridesBreakdown.easyPhase.avgHr} bpm`
+                  : '–'}{' '}
+                <span className="font-normal text-zinc-400">
+                  · {fmtPaceSafe(item.easyStridesBreakdown.easyPhase.avgPaceSec ?? 0)} /km
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] tabular-nums text-zinc-400">
+                {Math.round(item.easyStridesBreakdown.easyPhase.durationSec / 60)} mnt ·{' '}
+                {item.easyStridesBreakdown.easyPhase.distanceKm.toFixed(2)} km
+                {item.easyStridesBreakdown.easyPhase.ef != null ? ` · EF ${dec2(item.easyStridesBreakdown.easyPhase.ef)}` : ''}
+                {item.easyStridesBreakdown.easyPhase.avgCadence != null ? ` · ${item.easyStridesBreakdown.easyPhase.avgCadence} spm` : ''}
+              </div>
+            </div>
+          )}
+          {item.easyStridesBreakdown.stridesPhase && (
+            <div className="sport-subcard p-3">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-[#BEF264]">Fase 2 · Strides</div>
+              <div className="mt-1.5 font-mono text-sm font-extrabold tabular-nums text-white">
+                {item.easyStridesBreakdown.stridesPhase.repsHit}
+                {item.easyStridesBreakdown.stridesPhase.repsPlanned
+                  ? `/${item.easyStridesBreakdown.stridesPhase.repsPlanned}`
+                  : ''}{' '}
+                rep{' '}
+                <span className="font-normal text-amber-300">
+                  · {item.easyStridesBreakdown.stridesPhase.peakCadence != null
+                    ? `${item.easyStridesBreakdown.stridesPhase.peakCadence} spm`
+                    : '–'}
+                </span>
+              </div>
+              <div className="mt-1 text-[11px] tabular-nums text-zinc-400">
+                {item.easyStridesBreakdown.stridesPhase.avgDurationSec != null
+                  ? `~${item.easyStridesBreakdown.stridesPhase.avgDurationSec} dtk/rep`
+                  : '–'}
+                {item.easyStridesBreakdown.stridesPhase.avgStrideLengthM != null
+                  ? ` · langkah ${dec2(item.easyStridesBreakdown.stridesPhase.avgStrideLengthM)} m`
+                  : ''}
+                {item.easyStridesBreakdown.stridesPhase.fastestPaceSec != null
+                  ? ` · ${fmtPaceSafe(item.easyStridesBreakdown.stridesPhase.fastestPaceSec)} /km`
+                  : ''}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Breakdown Khusus Pola: Interval / VO2max */}
+      {item.pattern === 'interval' && item.intervalBreakdown?.hasStructuredLaps && (
+        <div className="sport-subcard grid grid-cols-2 gap-2.5 p-3.5 text-xs sm:grid-cols-4">
+          <div>
+            <div className="text-[11px] text-zinc-400">Repetisi Kerja</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-[#BEF264]">
+              {item.intervalBreakdown.repsHit}
+              {item.intervalBreakdown.repsPlanned ? `/${item.intervalBreakdown.repsPlanned}` : ''} rep
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">Pace &amp; Penurunan</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-white">
+              {fmtPaceSafe(item.intervalBreakdown.workAvgPaceSec ?? 0)} /km
+              {item.intervalBreakdown.fadePct != null ? ` (melambat ${dec1(item.intervalBreakdown.fadePct)}%)` : ''}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">HR Peak (rep) / Pulih</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-sky-400">
+              {item.intervalBreakdown.peakRepHr ?? '–'} bpm
+              {item.intervalBreakdown.avgHrRecoveryBpm != null
+                ? ` / ${
+                    item.intervalBreakdown.avgHrRecoveryBpm > 0
+                      ? `−${item.intervalBreakdown.avgHrRecoveryBpm}`
+                      : item.intervalBreakdown.avgHrRecoveryBpm < 0
+                        ? `+${Math.abs(item.intervalBreakdown.avgHrRecoveryBpm)}`
+                        : '0'
+                  }`
+                : ''}
+              {item.intervalBreakdown.hrRecoveryPairsTotal != null &&
+              item.intervalBreakdown.hrRecoveryPairsTotal > 0 &&
+              item.intervalBreakdown.hrRecoveryPairsUsed != null ? (
+                <span className="ml-1 text-[10px] font-normal text-zinc-400">
+                  ({item.intervalBreakdown.hrRecoveryPairsUsed}/{item.intervalBreakdown.hrRecoveryPairsTotal} rep)
+                </span>
+              ) : null}
+            </div>
+            <div className="mt-0.5 text-[10px] text-zinc-500">
+              Puncak lap kerja · perubahan ke rata-rata lap pulih berikutnya
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">Kadens Kerja</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-amber-300">
+              {item.intervalBreakdown.workAvgCadence != null ? `${item.intervalBreakdown.workAvgCadence} spm` : '–'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Breakdown Khusus Pola: Tempo */}
+      {item.pattern === 'tempo' && item.tempoBreakdown && (
+        <div className="sport-subcard grid grid-cols-2 gap-2.5 p-3.5 text-xs sm:grid-cols-4">
+          <div>
+            <div className="text-[11px] text-zinc-400">Pace Blok Inti</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-[#BEF264]">
+              {item.tempoBreakdown.corePaceSec != null ? `${fmtPaceSafe(item.tempoBreakdown.corePaceSec)} /km` : '–'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">HR Blok Inti</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-white">
+              {item.tempoBreakdown.coreAvgHr != null ? `${item.tempoBreakdown.coreAvgHr} bpm` : '–'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">Waktu Z3–Z4</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-emerald-400">
+              {item.tempoBreakdown.timeInZ3Z4Pct != null ? `${item.tempoBreakdown.timeInZ3Z4Pct}%` : '–'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">Split / Naik HR</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-sky-400">
+              {item.tempoBreakdown.coreStrategyLabel ?? '–'}
+              {item.tempoBreakdown.hrRiseBpm != null
+                ? ` (${item.tempoBreakdown.hrRiseBpm >= 0 ? '+' : ''}${item.tempoBreakdown.hrRiseBpm} bpm)`
+                : ''}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Breakdown Khusus Pola: Long Run */}
+      {item.pattern === 'long_run' && item.longRunBreakdown && (item.longRunBreakdown.finalQuarterAvgHr != null || item.longRunBreakdown.cadenceStartSpm != null) && (
+        <div className="sport-subcard grid grid-cols-2 gap-2.5 p-3.5 text-xs">
+          <div>
+            <div className="text-[11px] text-zinc-400">HR 25% Km Akhir</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-sky-400">
+              {item.longRunBreakdown.finalQuarterAvgHr != null ? `${item.longRunBreakdown.finalQuarterAvgHr} bpm` : '–'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">Kadens Awal → Akhir</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-amber-300">
+              {item.longRunBreakdown.cadenceStartSpm != null && item.longRunBreakdown.cadenceEndSpm != null
+                ? `${item.longRunBreakdown.cadenceStartSpm} → ${item.longRunBreakdown.cadenceEndSpm} spm`
+                : '–'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Breakdown Khusus Pola: Tes / Race */}
+      {item.pattern === 'race_test' && item.raceTestBreakdown && (
+        <div className="sport-subcard grid grid-cols-2 gap-2.5 p-3.5 text-xs sm:grid-cols-4">
+          <div>
+            <div className="text-[11px] text-zinc-400">Selisih vs Target</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-[#BEF264]">
+              {item.raceTestBreakdown.paceDeltaSecPerKm != null
+                ? `${item.raceTestBreakdown.paceDeltaSecPerKm > 0 ? '+' : ''}${item.raceTestBreakdown.paceDeltaSecPerKm} dtk/km`
+                : '–'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">Kick Km Akhir</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-white">
+              {item.raceTestBreakdown.lastKmKickSec != null
+                ? `${item.raceTestBreakdown.lastKmKickSec > 0 ? '+' : ''}${item.raceTestBreakdown.lastKmKickSec} dtk/km`
+                : '–'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">Kadens Km 4–5</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-amber-300">
+              {item.raceTestBreakdown.cadenceKm45Avg != null ? `${item.raceTestBreakdown.cadenceKm45Avg} spm` : '–'}
+            </div>
+          </div>
+          <div>
+            <div className="text-[11px] text-zinc-400">Estimasi VDOT</div>
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-sky-400">
+              {item.raceTestBreakdown.estimatedVdot != null ? dec1(item.raceTestBreakdown.estimatedVdot) : '–'}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Grid Metrik Inti 2x3 */}
       <div className="grid grid-cols-2 gap-2.5 text-xs sm:grid-cols-3">
@@ -307,16 +569,35 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
           <div className="mt-0.5 tabular-nums text-[11px] text-zinc-400">{paceSubText || '–'}</div>
         </div>
 
-        <div className="sport-subcard p-3">
-          <div className="font-medium text-zinc-400">Kadens & Langkah</div>
+        <button
+          type="button"
+          onClick={() => setCadenceSheetOpen(true)}
+          aria-haspopup="dialog"
+          aria-label="Kadens dan Langkah, ketuk untuk penjelasan cakupan metrik"
+          className="sport-subcard flex w-full flex-col items-start p-3 text-left transition hover:border-amber-400/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+        >
+          <div className="flex w-full items-center justify-between gap-1.5">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate font-medium text-zinc-400">Kadens & Langkah</span>
+              <span className="shrink-0 rounded border border-white/10 bg-[#121215] px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider text-zinc-300">
+                {cadenceScopeBadge}
+              </span>
+            </div>
+            <Info size={13} aria-hidden className="shrink-0 text-zinc-500" />
+          </div>
           <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-amber-400">
-            {m.runAvgCadence != null ? `${m.runAvgCadence} spm` : '–'}
+            {totalCadence != null ? `${totalCadence} spm` : '–'}
           </div>
           <div className="mt-0.5 tabular-nums text-[11px] text-zinc-400">
-            {m.runAvgStepLengthM != null ? `Langkah ${dec2(m.runAvgStepLengthM)} m` : 'Langkah –'}
-            {m.maxCadence != null ? ` (Maks ${m.maxCadence})` : ''}
+            {totalStepM != null ? `Langkah ${dec2(totalStepM)} m` : 'Langkah –'}
+            {m.maxCadence != null ? ` · Maks ${m.maxCadence}` : ''}
           </div>
-        </div>
+          {isRunWalk && runOnlyCadence != null && (
+            <div className="mt-1 font-mono text-[10px] font-semibold tabular-nums text-[#BEF264]">
+              Lari {runOnlyCadence} spm{runOnlyStepM != null ? ` · ${dec2(runOnlyStepM)} m` : ''}
+            </div>
+          )}
+        </button>
 
         <div className="sport-subcard p-3">
           <div className="font-medium text-zinc-400">Efisiensi (EF)</div>
@@ -391,9 +672,9 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
       )}
 
       {/* Strategi Pace & Distribusi Zona HR 1-5 */}
-      {(splitMeta || w.hrZonePct) && (
+      {(showSplitCard || w.hrZonePct) && (
         <div className="sport-subcard space-y-3 p-3.5">
-          {splitMeta && (
+          {showSplitCard && splitMeta && (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-zinc-300">Strategi Pace</span>
               <StatusPill tone={splitMeta.tone}>{splitMeta.label}</StatusPill>
@@ -401,7 +682,7 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
           )}
 
           {w.hrZonePct && (
-            <div className={splitMeta ? 'border-t border-white/[0.06] pt-3' : ''}>
+            <div className={showSplitCard ? 'border-t border-white/[0.06] pt-3' : ''}>
               <div className="mb-2 flex items-center justify-between text-xs">
                 <span className="font-semibold text-zinc-300">Zona Detak Jantung (Z1–Z5)</span>
               </div>
@@ -442,6 +723,9 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-bold text-zinc-200">
               Pace{hasLapHr ? ', HR' : ''}{hasLapCadence ? ' & Kadens' : ''} per Km
+              <span className="ml-2 font-mono text-[11px] font-normal text-zinc-400">
+                Avg {fmtPaceSafe(lapWeightedPaceSec)}/km
+              </span>
             </h3>
             <div className="flex flex-wrap items-center gap-3 text-[11px]">
               <span className="font-semibold text-[#BEF264]">● Pace</span>
@@ -511,7 +795,7 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
                 )}
                 <ReferenceLine
                   yAxisId="pace"
-                  y={w.avgPaceSecPerKm}
+                  y={lapWeightedPaceSec}
                   stroke="#BEF264"
                   strokeDasharray="4 4"
                   strokeOpacity={0.45}
@@ -571,17 +855,31 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
         ))}
       </ul>
 
+      <p className="px-1 text-[11px] leading-snug text-zinc-500">
+        Fokus pola <span className="font-semibold text-zinc-400">{item.patternLabel}</span>: {item.patternProfile.suppressedNote}
+      </p>
+
       {/* Split per Lap asli FIT di atas Split per km */}
-      <IntervalLapsAccordion key={w.id ?? w.date} workout={w} />
+      <IntervalLapsAccordion
+        key={`${w.id ?? w.date}-${item.pattern}`}
+        workout={w}
+        pattern={item.pattern}
+        note={runWalkSplitNote}
+      />
 
       {/* Tabel Split per Km */}
       {w.laps.length > 0 && (
         <details className="group rounded-2xl border border-white/[0.08] bg-[#18181D]/70">
           <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">
-            <span>Split per km ({w.laps.length} km)</span>
+            <span>
+              {hasPartialLap
+                ? `Split per km (${dec2(totalLapDistKm)} km · ${w.laps.length} split)`
+                : `Split per km (${w.laps.length} km)`}
+            </span>
             <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
           </summary>
           <div className="overflow-x-auto border-t border-white/[0.06] px-3.5 py-2.5">
+            {runWalkSplitNote && <p className="mb-2 text-[11px] text-zinc-400">{runWalkSplitNote}</p>}
             <table className="w-full text-xs">
               <thead className="text-left text-[11px] font-semibold text-zinc-400">
                 <tr>
@@ -595,7 +893,11 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
               <tbody className="divide-y divide-white/[0.06]">
                 {w.laps.map((l) => (
                   <tr key={l.km}>
-                    <td className="py-1.5 pr-2 font-semibold text-zinc-300">KM {l.km}</td>
+                    <td className="py-1.5 pr-2 font-semibold text-zinc-300">
+                      {l.isPartial && l.distM != null
+                        ? `KM ${l.km} (${(l.distM / 1000).toFixed(2).replace('.', ',')} km)`
+                        : `KM ${l.km}`}
+                    </td>
                     <td className="py-1.5 pr-2 font-mono font-bold tabular-nums text-[#BEF264]">{fmtPaceSafe(l.paceSec)} /km</td>
                     <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-sky-400">
                       {l.avgHr != null ? `${Math.round(l.avgHr)} bpm` : '–'}
@@ -617,6 +919,117 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
           </div>
         </details>
       )}
+
+      {cadenceSheetOpen && (
+        <Sheet
+          title="Penjelasan Kadens & Langkah"
+          titleId={`cadence-sheet-${w.id ?? w.date}`}
+          z="z-[60]"
+          onClose={() => setCadenceSheetOpen(false)}
+          footer={
+            <div className="flex flex-col gap-2 sm:flex-row sm:justify-between">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => setGlossaryTermId('cadence')}
+                  className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-400/10 px-3.5 text-xs font-bold text-sky-300 transition hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                >
+                  <span>Buka di Kamus</span>
+                  <ChevronRight size={14} aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGlossaryTermId('stride_length')}
+                  className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-white/10 bg-[#18181D] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                >
+                  <span>Panjang Langkah →</span>
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCadenceSheetOpen(false)}
+                className="min-h-[42px] rounded-xl bg-[#BEF264] px-4 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d2f88c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              >
+                Tutup
+              </button>
+            </div>
+          }
+        >
+          <div className="space-y-4 text-xs">
+            <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#18181D]">
+              <table className="w-full text-xs">
+                <thead className="border-b border-white/[0.08] bg-[#09090B]/70 text-left text-[11px] font-semibold text-zinc-400">
+                  <tr>
+                    <th className="px-3.5 py-2">Cakupan</th>
+                    <th className="px-3 py-2 text-right">Kadens</th>
+                    <th className="px-3.5 py-2 text-right">Langkah</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-white/[0.06] font-mono tabular-nums">
+                  <tr>
+                    <td className="px-3.5 py-2.5 font-sans font-semibold text-zinc-200">Keseluruhan</td>
+                    <td className="px-3 py-2.5 text-right font-bold text-amber-400">
+                      {w.avgCadence != null && w.avgCadence > 0 ? `${Math.round(w.avgCadence)} spm` : '–'}
+                    </td>
+                    <td className="px-3.5 py-2.5 text-right text-zinc-200">
+                      {w.avgStepLengthM != null && w.avgStepLengthM > 0 ? `${dec2(w.avgStepLengthM)} m` : '–'}
+                    </td>
+                  </tr>
+                  {!isWalkWorkout && (
+                    <tr>
+                      <td className="px-3.5 py-2.5 font-sans font-semibold text-[#BEF264]">Lari</td>
+                      <td className="px-3 py-2.5 text-right font-bold text-[#BEF264]">
+                        {runOnlyCadence != null ? `${runOnlyCadence} spm` : '–'}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right text-zinc-200">
+                        {runOnlyStepM != null ? `${dec2(runOnlyStepM)} m` : '–'}
+                      </td>
+                    </tr>
+                  )}
+                  {(isRunWalk || isWalkWorkout) && (
+                    <tr>
+                      <td className="px-3.5 py-2.5 font-sans font-semibold text-sky-400">Jalan</td>
+                      <td className="px-3 py-2.5 text-right font-bold text-sky-400">
+                        {walkOnlyCadence != null ? `${walkOnlyCadence} spm` : '–'}
+                      </td>
+                      <td className="px-3.5 py-2.5 text-right text-zinc-200">
+                        {walkOnlyStepM != null ? `${dec2(walkOnlyStepM)} m` : '–'}
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+              {(isRunWalk || isWalkWorkout) && walkOnlyCadence == null && walkOnlyStepM == null && (
+                <p className="border-t border-white/[0.06] px-3.5 py-2 text-[11px] text-zinc-400">
+                  Perlu impor ulang untuk data fase jalan.
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-2.5 rounded-2xl border border-white/[0.08] bg-[#18181D]/70 p-3.5 leading-snug text-zinc-300">
+              <p>
+                <strong className="text-white">Kadens Keseluruhan:</strong> rata-rata langkah per menit dari seluruh segmen aktif sesi (menggabungkan lari dan jalan bila ada).
+              </p>
+              <p>
+                <strong className="text-[#BEF264]">Kadens Lari:</strong> rata-rata berbobot waktu khusus segmen lari aktif (kecepatan ≥ 1,8 m/s atau kadens ≥ 135 spm).
+              </p>
+              <p>
+                <strong className="text-sky-400">Kadens Jalan:</strong> rata-rata berbobot waktu khusus segmen jalan aktif selama bergerak (tidak menghitung jeda berhenti).
+              </p>
+              <p>
+                <strong className="text-amber-300">Kadens vs Panjang Langkah:</strong> kadens mengukur seberapa cepat kaki berpijak (spm), sedangkan panjang langkah mengukur jarak tiap satu pijakan (m).
+              </p>
+            </div>
+          </div>
+        </Sheet>
+      )}
+
+      <GlossarySheet
+        open={glossaryTermId != null}
+        initialTermId={glossaryTermId}
+        z="z-[70]"
+        onClose={() => setGlossaryTermId(null)}
+      />
     </div>
   );
 }
@@ -638,6 +1051,9 @@ function SessionCard({ item, defaultOpen }: { item: SessionAnalysis; defaultOpen
             <span className="font-display text-sm font-bold text-white">{fmtDate(w.date)}</span>
             <span aria-hidden>·</span>
             <span className="font-semibold text-zinc-300">{TYPE_LABEL[w.workoutType]}</span>
+            <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+              {item.patternChipLabel}
+            </span>
           </div>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-zinc-300">
@@ -654,8 +1070,9 @@ function SessionCard({ item, defaultOpen }: { item: SessionAnalysis; defaultOpen
             )}
           </div>
 
-          <div className="mt-2.5">
+          <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <StatusPill tone={STATUS_PILL_TONE[item.status]}>{item.verdictLabel}</StatusPill>
+            <span className="truncate text-[11px] font-medium text-zinc-400">{item.comparison.headline}</span>
           </div>
         </div>
         <span className="mt-1 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#18181D] text-zinc-400">

@@ -297,12 +297,6 @@ describe('buildRacePacingStrategy', () => {
     assert.ok(strategy.splits[0].targetPaceSecPerKm > strategy.splits[1].targetPaceSecPerKm);
     assert.ok(strategy.splits[3].targetPaceSecPerKm < strategy.splits[2].targetPaceSecPerKm);
     assert.ok(strategy.splits[4].targetPaceSecPerKm < strategy.splits[3].targetPaceSecPerKm);
-
-    // Checklist Garmin
-    assert.equal(strategy.garminSetupChecklist.length, 4);
-    assert.ok(strategy.garminSetupChecklist.some((item) => item.title.includes('Auto Lap 1.00 km')));
-    assert.ok(strategy.garminSetupChecklist.some((item) => item.title.includes('Pace Alert')));
-    assert.ok(strategy.garminSetupChecklist.some((item) => item.title.includes('Cadence Alert')));
   });
 
   it('menggeser batas atas HR +5 bpm dan menampilkan catatan cardiac drift saat cuaca panas/lembap', () => {

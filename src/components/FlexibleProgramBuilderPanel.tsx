@@ -1,0 +1,594 @@
+import { useMemo, useState } from 'react';
+import { AlertTriangle, Check, ChevronDown, RefreshCw, Sparkles } from 'lucide-react';
+import type { UserProfile, Workout } from '../analytics/types';
+import {
+  buildDefaultGeneratorConfig,
+  buildFlexibleProgramPreview,
+  defaultConfigFromPreset,
+  FOCUS_META,
+  FOCUS_ORDER,
+  isHardPair,
+  PROGRAM_BUILDER_PRESETS,
+  type FocusId,
+  type ProgramGeneratorConfig,
+  type ProgramProgressionRate,
+} from '../plans/programBuilder';
+import type { CustomProgram } from '../plans/customProgramStore';
+
+interface FlexibleProgramBuilderPanelProps {
+  profile: UserProfile;
+  workouts: Workout[];
+  todayIso: string;
+  hasActiveProgram: boolean;
+  onApplyProgram: (program: CustomProgram, mode: 'replace' | 'remaining_weeks') => Promise<void>;
+}
+
+const PROGRESSION_OPTIONS: Array<{ id: ProgramProgressionRate; label: string }> = [
+  { id: 'conservative', label: 'Santai (+5%/mgg)' },
+  { id: 'normal', label: 'Normal (+8%/mgg)' },
+  { id: 'progressive', label: 'Progresif (+10%/mgg)' },
+];
+
+function DarkToggle({
+  label,
+  checked,
+  disabled = false,
+  onChange,
+  compact = false,
+}: {
+  label: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+  compact?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`flex w-full cursor-pointer items-center justify-between gap-2 border border-white/10 text-left text-zinc-200 transition hover:border-white/25 disabled:cursor-not-allowed disabled:opacity-45 ${
+        compact
+          ? 'rounded-lg bg-[#121215] px-2.5 py-2 text-[11px]'
+          : 'rounded-xl bg-[#18181D] px-3 py-2 text-xs'
+      }`}
+    >
+      <span className="min-w-0 leading-snug">{label}</span>
+      <span
+        aria-hidden
+        className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
+          checked
+            ? 'border-[#BEF264] bg-[#BEF264]'
+            : 'border-white/15 bg-[#09090B]'
+        }`}
+      >
+        <span
+          className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
+            checked
+              ? 'translate-x-[18px] bg-[#09090B]'
+              : 'translate-x-[3px] bg-zinc-400'
+          }`}
+        />
+      </span>
+    </button>
+  );
+}
+
+export default function FlexibleProgramBuilderPanel({
+  profile,
+  workouts,
+  todayIso,
+  hasActiveProgram,
+  onApplyProgram,
+}: FlexibleProgramBuilderPanelProps) {
+  const [config, setConfig] = useState<ProgramGeneratorConfig>(() =>
+    buildDefaultGeneratorConfig(profile, todayIso),
+  );
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [applying, setApplying] = useState(false);
+
+  const preview = useMemo(
+    () =>
+      buildFlexibleProgramPreview({
+        config,
+        profile,
+        workouts,
+        todayIso,
+      }),
+    [config, profile, workouts, todayIso],
+  );
+
+  const hardPair = isHardPair(config.focusPrimary, config.focusSecondary);
+  const isThreeDayHardPair = hardPair && config.daysPerWeek === 3;
+  const secondaryOptions = FOCUS_ORDER.filter((id) => id !== config.focusPrimary);
+
+  const updateConfig = (patch: Partial<ProgramGeneratorConfig>) => {
+    setActivePresetId(null);
+    setConfig((prev) => {
+      const next = { ...prev, ...patch };
+      if (next.focusSecondary === next.focusPrimary) {
+        next.focusSecondary = 'none';
+      }
+      if (next.mode === 'focus_block') {
+        next.autoCheckpoints = false;
+        if (![4, 6, 8].includes(next.weeks)) {
+          next.weeks = 6;
+        }
+      }
+      if (next.daysPerWeek === 3 && next.hardPairMode === 'two_quality') {
+        next.hardPairMode = 'alternate_2_1';
+      }
+      if (patch.daysPerWeek != null) {
+        next.trainingDays =
+          patch.daysPerWeek === 4
+            ? [2, 4, 5, 6]
+            : patch.daysPerWeek === 5
+              ? [2, 3, 4, 5, 6]
+              : [2, 5, 6];
+      }
+      return next;
+    });
+  };
+
+  const handleSelectPreset = (presetId: string) => {
+    setActivePresetId(presetId);
+    setConfig(defaultConfigFromPreset(presetId));
+  };
+
+  const handleSelectPrimaryFocus = (focusId: FocusId) => {
+    updateConfig({
+      focusPrimary: focusId,
+      focusSecondary: config.focusSecondary === focusId ? 'none' : config.focusSecondary,
+    });
+  };
+
+  const handleApply = async (mode: 'replace' | 'remaining_weeks') => {
+    setApplying(true);
+    try {
+      await onApplyProgram(preview.program, mode);
+    } finally {
+      setApplying(false);
+    }
+  };
+
+  return (
+    <div className="space-y-3 rounded-2xl border border-white/10 bg-[#121215] p-3.5 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="flex items-center gap-1.5 font-display text-sm font-extrabold text-white">
+            <Sparkles size={14} className="text-[#BEF264]" aria-hidden />
+            <span>Buat dari Preset Fleksibel</span>
+          </h3>
+          <p className="mt-0.5 text-[11px] text-zinc-400">
+            {config.mode === 'focus_block'
+              ? 'Blok fokus mandiri berbasis kondisi lari saat ini, tanpa lomba & tanpa taper.'
+              : 'Susun otomatis dari Target Aktif & volume latihan tanpa impor JSON.'}
+          </p>
+        </div>
+        {preview.rotationBadge && (
+          <span className="inline-flex items-center rounded-md border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-300">
+            {preview.rotationBadge}
+          </span>
+        )}
+      </div>
+
+      {/* 1. Preset Cepat */}
+      <div className="space-y-1.5">
+        <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+          Preset Cepat
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {PROGRAM_BUILDER_PRESETS.map((preset) => {
+            const active = activePresetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleSelectPreset(preset.id)}
+                className={`min-h-[34px] rounded-xl border px-2.5 text-xs font-semibold transition ${
+                  active
+                    ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                    : 'border-white/10 bg-[#18181D] text-zinc-200 hover:border-white/25 hover:text-white'
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 2. Tujuan */}
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+            Tujuan
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => updateConfig({ mode: 'target_race', autoCheckpoints: true })}
+              className={`min-h-[36px] flex-1 rounded-xl border px-2.5 text-xs font-bold transition ${
+                config.mode === 'target_race'
+                  ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                  : 'border-white/10 bg-[#18181D] text-zinc-300 hover:text-white'
+              }`}
+            >
+              Ikut Target Aktif
+            </button>
+            <button
+              type="button"
+              onClick={() => updateConfig({ mode: 'focus_block', autoCheckpoints: false })}
+              className={`min-h-[36px] flex-1 rounded-xl border px-2.5 text-xs font-bold transition ${
+                config.mode === 'focus_block'
+                  ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                  : 'border-white/10 bg-[#18181D] text-zinc-300 hover:text-white'
+              }`}
+            >
+              Blok Fokus Tanpa Lomba
+            </button>
+          </div>
+          {config.mode === 'focus_block' && (
+            <div className="flex items-center gap-1.5 pt-0.5">
+              <span className="text-[11px] text-zinc-400">Durasi:</span>
+              {([4, 6, 8] as const).map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  onClick={() => updateConfig({ weeks: w })}
+                  className={`min-h-[30px] rounded-lg border px-2.5 font-mono text-[11px] font-bold ${
+                    config.weeks === w
+                      ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                      : 'border-white/10 bg-[#18181D] text-zinc-300'
+                  }`}
+                >
+                  {w} mgg
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* 4. Hari Inti/Minggu + Opsional */}
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+            Hari Inti / Minggu
+          </div>
+          <div className="flex items-center gap-1.5">
+            {([3, 4, 5] as const).map((count) => (
+              <button
+                key={count}
+                type="button"
+                onClick={() => updateConfig({ daysPerWeek: count })}
+                className={`min-h-[36px] flex-1 rounded-xl border font-mono text-xs font-bold transition ${
+                  config.daysPerWeek === count
+                    ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                    : 'border-white/10 bg-[#18181D] text-zinc-300 hover:text-white'
+                }`}
+              >
+                {count} hari
+              </button>
+            ))}
+          </div>
+          <DarkToggle
+            label="+1 hari recovery ringan (opsional)"
+            checked={config.includeOptionalDay}
+            onChange={(next) => updateConfig({ includeOptionalDay: next })}
+          />
+        </div>
+      </div>
+
+      {/* 3. Dua baris chip Fokus */}
+      <div className="space-y-2.5">
+        <div className="space-y-1.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+            Fokus Utama (wajib 1)
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {FOCUS_ORDER.map((id) => {
+              const meta = FOCUS_META[id];
+              const active = config.focusPrimary === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleSelectPrimaryFocus(id)}
+                  className={`min-h-[34px] rounded-xl border px-2.5 text-xs font-semibold transition ${
+                    active
+                      ? 'border-[#BEF264] bg-[#BEF264] text-[#09090B]'
+                      : 'border-white/10 bg-[#18181D] text-zinc-200 hover:border-white/25'
+                  }`}
+                >
+                  {meta.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+              Fokus Pendamping
+            </span>
+            {isThreeDayHardPair && (
+              <span className="font-mono text-[10px] font-bold text-sky-300">
+                {config.hardPairMode === 'alternate_1_1' ? 'Rotasi 1:1' : 'Rotasi 2:1'} · ubah di Atur Lanjutan
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => updateConfig({ focusSecondary: 'none' })}
+              className={`min-h-[34px] rounded-xl border px-2.5 text-xs font-semibold transition ${
+                config.focusSecondary === 'none'
+                  ? 'border-white/40 bg-white/15 text-white'
+                  : 'border-white/10 bg-[#18181D] text-zinc-300 hover:text-white'
+              }`}
+            >
+              Tanpa Pendamping
+            </button>
+            {secondaryOptions.map((id) => {
+              const meta = FOCUS_META[id];
+              const active = config.focusSecondary === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => updateConfig({ focusSecondary: id })}
+                  className={`min-h-[34px] rounded-xl border px-2.5 text-xs font-semibold transition ${
+                    active
+                      ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
+                      : 'border-white/10 bg-[#18181D] text-zinc-200 hover:border-white/25'
+                  }`}
+                >
+                  {meta.shortLabel}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* 5. Akordeon Atur Lanjutan (default tertutup) */}
+      <div className="overflow-hidden rounded-xl border border-white/10 bg-[#18181D]">
+        <button
+          type="button"
+          onClick={() => setAdvancedOpen((v) => !v)}
+          aria-expanded={advancedOpen}
+          className="flex w-full items-center justify-between px-3 py-2.5 text-xs font-bold text-zinc-200 hover:text-white"
+        >
+          <span>Atur Lanjutan</span>
+          <ChevronDown
+            size={14}
+            className={`transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
+            aria-hidden
+          />
+        </button>
+
+        {advancedOpen && (
+          <div className="space-y-3 border-t border-white/[0.08] p-3 text-xs">
+            {hardPair && (
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold text-zinc-400">
+                  Pola 2 Fokus Berat
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => updateConfig({ hardPairMode: 'alternate_2_1' })}
+                    className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] font-bold ${
+                      config.hardPairMode === 'alternate_2_1'
+                        ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                        : 'border-white/10 bg-[#121215] text-zinc-300'
+                    }`}
+                  >
+                    Rotasi 2:1 (Default)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => updateConfig({ hardPairMode: 'alternate_1_1' })}
+                    className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] font-bold ${
+                      config.hardPairMode === 'alternate_1_1'
+                        ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                        : 'border-white/10 bg-[#121215] text-zinc-300'
+                    }`}
+                  >
+                    Rotasi 1:1
+                  </button>
+                  {config.daysPerWeek >= 4 && (
+                    <button
+                      type="button"
+                      onClick={() => updateConfig({ hardPairMode: 'two_quality' })}
+                      className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] font-bold ${
+                        config.hardPairMode === 'two_quality'
+                          ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                          : 'border-white/10 bg-[#121215] text-zinc-300'
+                      }`}
+                    >
+                      2 Sesi Kualitas / Mgg
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold text-zinc-400">
+                Laju Progresi Volume
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {PROGRESSION_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => updateConfig({ progression: opt.id })}
+                    className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] font-bold ${
+                      config.progression === opt.id
+                        ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                        : 'border-white/10 bg-[#121215] text-zinc-300'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <DarkToggle
+                compact
+                label="Panas (+3%)"
+                checked={config.heatAdjusted}
+                onChange={(next) => updateConfig({ heatAdjusted: next })}
+              />
+
+              <DarkToggle
+                compact
+                label="Penguatan & mobilitas ringan"
+                checked={config.standingDrillsOnly}
+                onChange={(next) => updateConfig({ standingDrillsOnly: next })}
+              />
+
+              <DarkToggle
+                compact
+                label="Checkpoint otomatis"
+                checked={config.mode === 'target_race' && config.autoCheckpoints}
+                disabled={config.mode !== 'target_race'}
+                onChange={(next) => updateConfig({ autoCheckpoints: next })}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Guardrail Keamanan */}
+      {preview.guardrail.level === 'warning' && preview.guardrail.message && (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2.5 text-xs text-amber-100"
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-2">
+            <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
+            <span>{preview.guardrail.message}</span>
+          </div>
+          {preview.guardrail.suggestedConfig && (
+            <button
+              type="button"
+              onClick={() => {
+                setActivePresetId(null);
+                setConfig(preview.guardrail.suggestedConfig!);
+              }}
+              className="min-h-[32px] shrink-0 rounded-lg border border-amber-300/50 bg-[#09090B] px-2.5 text-[11px] font-bold text-amber-200"
+            >
+              Pakai Mode Taper
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 6. Live Preview 1 Kartu */}
+      <div className="space-y-2 rounded-xl border border-white/10 bg-[#09090B] p-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0">
+            <span className="font-display font-bold text-white">
+              {preview.programName}
+            </span>
+            <div className="mt-0.5 text-[10px] text-zinc-400">
+              Acuan pace: <span className="font-semibold text-zinc-200">{preview.paceSourceLabel}</span>
+              {config.mode === 'focus_block'
+                ? ' · Tanpa lomba, checkpoint otomatis, atau taper'
+                : preview.taperWeeks > 0
+                  ? ` · Termasuk ${preview.taperWeeks} mgg taper`
+                  : ''}
+            </div>
+          </div>
+          <span className="shrink-0 font-mono text-[11px] font-bold tabular-nums text-[#BEF264]">
+            {preview.volumeStartKm.toFixed(1)} → {preview.volumePeakKm.toFixed(1)} km/mgg
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="space-y-1 rounded-lg border border-white/[0.06] bg-[#121215] p-2">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
+              {preview.weekAltSummary ? 'Minggu A (Fokus Utama)' : 'Contoh Minggu 1'}
+            </div>
+            {preview.week1Summary.map((item) => (
+              <div key={`${item.dayLabel}-${item.title}`} className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="truncate text-zinc-200">
+                  <strong className="text-white">{item.dayLabel}:</strong> {item.title}
+                </span>
+                <span className="shrink-0 font-mono tabular-nums text-zinc-400">
+                  {item.kindLabel}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {preview.weekAltSummary && (
+            <div className="space-y-1 rounded-lg border border-white/[0.06] bg-[#121215] p-2">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300">
+                Minggu B (Fokus Pendamping)
+              </div>
+              {preview.weekAltSummary.map((item) => (
+                <div key={`alt-${item.dayLabel}-${item.title}`} className="flex items-center justify-between gap-2 text-[11px]">
+                  <span className="truncate text-zinc-200">
+                    <strong className="text-white">{item.dayLabel}:</strong> {item.title}
+                  </span>
+                  <span className="shrink-0 font-mono tabular-nums text-zinc-400">
+                    {item.kindLabel}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {preview.checkpoints.length > 0 && (
+          <div className="space-y-1.5 pt-1 text-[11px] text-zinc-300">
+            <div className="font-semibold text-zinc-400">Checkpoint otomatis:</div>
+            <div className="flex flex-wrap gap-1.5">
+              {preview.checkpoints.map((cp) => (
+                <span
+                  key={`${cp.role}-${cp.title}`}
+                  className="inline-flex items-center rounded-md border border-sky-400/30 bg-sky-500/10 px-2 py-1 font-mono text-[10px] font-semibold leading-tight text-sky-300"
+                >
+                  {cp.title} · {cp.distanceKm.toFixed(1)} km
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 7. Aksi Terapkan / Ubah Sisa Minggu */}
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={applying}
+          onClick={() => void handleApply('replace')}
+          className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#BEF264] px-4 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d4fc82] disabled:opacity-60"
+        >
+          <Check size={14} strokeWidth={2.5} aria-hidden />
+          <span>{applying ? 'Menerapkan…' : 'Terapkan Program'}</span>
+        </button>
+
+        {hasActiveProgram && (
+          <button
+            type="button"
+            disabled={applying}
+            onClick={() => void handleApply('remaining_weeks')}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#18181D] px-3.5 text-xs font-bold text-zinc-200 transition hover:border-[#BEF264]/50 hover:text-white disabled:opacity-60"
+          >
+            <RefreshCw size={13} aria-hidden />
+            <span>Ubah Sisa Minggu</span>
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

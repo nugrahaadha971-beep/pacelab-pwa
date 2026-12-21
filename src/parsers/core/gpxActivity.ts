@@ -1,8 +1,18 @@
+import { PAUSE_GAP_SEC } from '../../analytics/activityInsightsTypes.ts';
+import {
+  MAX_VALID_CADENCE_SPM,
+  MAX_VALID_SPEED_MS,
+} from '../../analytics/thresholds.ts';
 import type { LapSplit } from '../../analytics/types.ts';
 import type { Activity, ActivityPoint, CadenceUnit, SportKind } from './activityModel.ts';
+import {
+  resolveSanitizedMaxCadence,
+  resolveSanitizedMaxHr,
+  sanitizeHrBpm,
+} from './sensorSanitize.ts';
 
 /**
- * ASUMSI (Item 3): Nilai bawaan ambang histeresis elevasi adalah 3 m (berasal dari data datar Pontianak).
+ * ASUMSI (Item 3): Nilai bawaan ambang histeresis elevasi adalah 3 m (untuk rute datar).
  * Nilai 3 m BELUM tervalidasi untuk rute berbukit (diperlukan uji minimal 5 berkas GPX berbukit
  * terhadap `total_ascent` perangkat dengan ambang 1 m, 2 m, 3 m, dan 5 m).
  * Disediakan sebagai parameter (`eleThresholdM`) agar mudah disetel atau dikalibrasi.
@@ -11,9 +21,11 @@ export const DEFAULT_ELE_THRESHOLD_M = 3;
 
 /**
  * ASUMSI (Item 6): Batas kecepatan tidak wajar (lonjakan GPS) & noise GPS saat berhenti.
+ * `DEFAULT_GPX_SEGMENT_GAP_SEC` memisahkan segmen `<trkseg>` panjang (300 dtk), sementara
+ * akumulasi lap per-km memakai `PAUSE_GAP_SEC` (30 dtk) agar lap tidak melintasi jeda panjang.
  */
 export const DEFAULT_GPX_SEGMENT_GAP_SEC = 300;
-export const DEFAULT_GPX_MAX_SPEED_MS = 9;
+export const DEFAULT_GPX_MAX_SPEED_MS = MAX_VALID_SPEED_MS;
 export const DEFAULT_MIN_MOVE_SPEED_MS = 0.5;
 export const DEFAULT_MIN_NOISE_STEP_M = 2;
 
@@ -257,25 +269,32 @@ export function gpxPointsToActivity(
   let elevGainM = 0;
   let hrSum = 0;
   let hrN = 0;
-  let hrMax: number | null = null;
   let cadSum = 0;
   let cadN = 0;
-  let cadMax: number | null = null;
   let stepSum = 0;
   let stepN = 0;
   let eleAnchor: number | null = pts[0].ele;
 
-  // Lap per km dengan interpolasi waktu linear di setiap batas 1.000 m (Item 9)
+  const sanitizeCad = (raw: number | null | undefined): number | null => {
+    if (raw == null || !Number.isFinite(raw) || raw <= 0) return null;
+    const spm = raw * cadFactor;
+    return spm > 0 && spm <= MAX_VALID_CADENCE_SPM ? spm : null;
+  };
+
+  // Lap per km dengan interpolasi waktu linear di setiap batas 1.000 m & bobot Δt (paritas FIT)
   const laps: LapSplit[] = [];
   let lapDistM = 0;
   let lapMovingSec = 0;
   let lapElapsedSec = 0;
-  let lapHrSum = 0;
-  let lapHrN = 0;
-  let lapCadSum = 0;
-  let lapCadN = 0;
-  let lapStepSum = 0;
-  let lapStepN = 0;
+  let lapHrWeightSum = 0;
+  let lapHrWeightDt = 0;
+  let lapCadWeightSum = 0;
+  let lapCadWeightDt = 0;
+  let lapStepWeightSum = 0;
+  let lapStepWeightDt = 0;
+
+  const firstHr = sanitizeHrBpm(pts[0].hr);
+  const firstCad = sanitizeCad(pts[0].cad);
 
   const activityPoints: ActivityPoint[] = [
     {
@@ -284,8 +303,8 @@ export function gpxPointsToActivity(
       ele: pts[0].ele,
       tMs: pts[0].t,
       distM: 0,
-      hr: pts[0].hr,
-      cadSpm: pts[0].cad != null ? pts[0].cad * cadFactor : null,
+      hr: firstHr,
+      cadSpm: firstCad,
       speedMs: null,
       seg: pts[0].seg ?? 0,
     },
@@ -300,24 +319,22 @@ export function gpxPointsToActivity(
     const dt = (b.t - a.t) / 1000;
     const rawSpeed = dt > 0 ? rawD / dt : 0;
 
+    const ptHr = sanitizeHrBpm(b.hr);
+    const ptCad = sanitizeCad(b.cad);
+
     const isExplicitSegChange = a.seg !== undefined && b.seg !== undefined && a.seg !== b.seg;
     const isGapOrSpike = dt <= 0 || dt > segmentGapSec || rawSpeed > maxSpeedMs;
 
     if (isExplicitSegChange || isGapOrSpike) {
       currentSeg += 1;
       if (b.ele != null) eleAnchor = b.ele;
-      if (b.hr != null) {
-        hrSum += b.hr;
+      if (ptHr != null) {
+        hrSum += ptHr;
         hrN++;
-        lapHrSum += b.hr;
-        lapHrN++;
-        hrMax = Math.max(hrMax ?? 0, b.hr);
       }
-      if (b.cad != null && b.cad > 0) {
-        const c = b.cad * cadFactor;
-        cadSum += c;
+      if (ptCad != null) {
+        cadSum += ptCad;
         cadN++;
-        cadMax = Math.max(cadMax ?? 0, c);
       }
       activityPoints.push({
         lat: b.lat,
@@ -325,19 +342,20 @@ export function gpxPointsToActivity(
         ele: b.ele,
         tMs: b.t,
         distM,
-        hr: b.hr,
-        cadSpm: b.cad != null ? b.cad * cadFactor : null,
+        hr: ptHr,
+        cadSpm: ptCad,
         speedMs: 0,
         seg: currentSeg,
       });
       continue;
     }
 
-    // Item 6: Abaikan noise pergeseran GPS saat berhenti (speed < 0.5 m/s dan jarak langkah < 2 m)
+    // Abaikan noise pergeseran GPS saat berhenti (speed < 0.5 m/s dan jarak langkah < 2 m)
     const isStopNoise = rawSpeed < minMoveSpeedMs && rawD < minNoiseStepM;
     const stepD = isStopNoise ? 0 : rawD;
     const stepSpeed = dt > 0 ? stepD / dt : 0;
-    const isMoving = dt > 0 && stepSpeed >= minMoveSpeedMs;
+    const isPauseGap = dt > PAUSE_GAP_SEC && stepSpeed < minMoveSpeedMs;
+    const isMoving = dt > 0 && !isPauseGap && stepSpeed >= minMoveSpeedMs;
 
     distM += stepD;
     if (isMoving) movingSec += dt;
@@ -353,34 +371,23 @@ export function gpxPointsToActivity(
       }
     }
 
-    if (b.hr != null) {
-      hrSum += b.hr;
+    if (ptHr != null) {
+      hrSum += ptHr;
       hrN++;
-      lapHrSum += b.hr;
-      lapHrN++;
-      hrMax = Math.max(hrMax ?? 0, b.hr);
     }
-    const cSpm = b.cad != null ? b.cad * cadFactor : null;
-    if (cSpm != null && cSpm > 0) {
-      cadSum += cSpm;
+    if (ptCad != null) {
+      cadSum += ptCad;
       cadN++;
-      cadMax = Math.max(cadMax ?? 0, cSpm);
-      if (isMoving) {
-        lapCadSum += cSpm;
-        lapCadN++;
-      }
     }
     const ptStepM =
-      isMoving && cSpm != null && cSpm > 30 && stepSpeed > 0.3
-        ? stepSpeed / (cSpm / 60)
+      isMoving && ptCad != null && ptCad > 30 && stepSpeed > 0.3
+        ? stepSpeed / (ptCad / 60)
         : null;
     const validPtStepM =
       ptStepM != null && ptStepM >= 0.3 && ptStepM <= 2.8 ? ptStepM : null;
     if (validPtStepM != null) {
       stepSum += validPtStepM;
       stepN++;
-      lapStepSum += validPtStepM;
-      lapStepN++;
     }
 
     activityPoints.push({
@@ -389,14 +396,19 @@ export function gpxPointsToActivity(
       ele: b.ele,
       tMs: b.t,
       distM,
-      hr: b.hr,
-      cadSpm: cSpm,
-      speedMs: stepSpeed,
+      hr: ptHr,
+      cadSpm: ptCad,
+      speedMs: isPauseGap ? 0 : stepSpeed,
       seg: currentSeg,
       ...(validPtStepM != null ? { stepLengthM: Math.round(validPtStepM * 1000) / 1000 } : {}),
     });
 
-    // Akumulasi lap dengan interpolasi linear pada batas tepat 1.000 m
+    // Jangan masukkan jeda > PAUSE_GAP_SEC ke akumulasi lap per-km agar pace & metrik lap tidak bias
+    if (isPauseGap) {
+      continue;
+    }
+
+    // Akumulasi lap dengan interpolasi linear pada batas tepat 1.000 m dan bobot Δt
     let remD = stepD;
     let remMove = isMoving ? dt : 0;
     let remElapsed = dt;
@@ -405,14 +417,26 @@ export function gpxPointsToActivity(
       const frac = need / remD;
       const sliceMove = remMove * frac;
       const sliceElapsed = remElapsed * frac;
+      const sliceHrW = ptHr != null ? sliceElapsed : 0;
+      const sliceCadW = isMoving && ptCad != null ? sliceElapsed : 0;
+      const sliceStepW = validPtStepM != null ? sliceElapsed : 0;
+
+      const curHrSum = lapHrWeightSum + (ptHr ?? 0) * sliceHrW;
+      const curHrDt = lapHrWeightDt + sliceHrW;
+      const curCadSum = lapCadWeightSum + (ptCad ?? 0) * sliceCadW;
+      const curCadDt = lapCadWeightDt + sliceCadW;
+      const curStepSum = lapStepWeightSum + (validPtStepM ?? 0) * sliceStepW;
+      const curStepDt = lapStepWeightDt + sliceStepW;
+
       const lapMoveTotal = lapMovingSec + sliceMove;
       const lapElapsedTotal = lapElapsedSec + sliceElapsed;
       laps.push({
         km: laps.length + 1,
         paceSec: lapMoveTotal > 0 ? lapMoveTotal : lapElapsedTotal,
-        avgHr: lapHrN ? Math.round(lapHrSum / lapHrN) : null,
-        ...(lapCadN > 0 ? { avgCadence: Math.round(lapCadSum / lapCadN) } : {}),
-        ...(lapStepN > 0 ? { avgStepLengthM: Math.round((lapStepSum / lapStepN) * 100) / 100 } : {}),
+        avgHr: curHrDt > 0 ? Math.round(curHrSum / curHrDt) : null,
+        distM: 1000,
+        ...(curCadDt > 0 ? { avgCadence: Math.round(curCadSum / curCadDt) } : {}),
+        ...(curStepDt > 0 ? { avgStepLengthM: Math.round((curStepSum / curStepDt) * 100) / 100 } : {}),
       });
       remD -= need;
       remMove -= sliceMove;
@@ -420,16 +444,46 @@ export function gpxPointsToActivity(
       lapDistM = 0;
       lapMovingSec = 0;
       lapElapsedSec = 0;
-      lapHrSum = 0;
-      lapHrN = 0;
-      lapCadSum = 0;
-      lapCadN = 0;
-      lapStepSum = 0;
-      lapStepN = 0;
+      lapHrWeightSum = 0;
+      lapHrWeightDt = 0;
+      lapCadWeightSum = 0;
+      lapCadWeightDt = 0;
+      lapStepWeightSum = 0;
+      lapStepWeightDt = 0;
     }
     lapDistM += remD;
     lapMovingSec += remMove;
     lapElapsedSec += remElapsed;
+    if (remElapsed > 0) {
+      if (ptHr != null) {
+        lapHrWeightSum += ptHr * remElapsed;
+        lapHrWeightDt += remElapsed;
+      }
+      if (isMoving && ptCad != null) {
+        lapCadWeightSum += ptCad * remElapsed;
+        lapCadWeightDt += remElapsed;
+      }
+      if (validPtStepM != null) {
+        lapStepWeightSum += validPtStepM * remElapsed;
+        lapStepWeightDt += remElapsed;
+      }
+    }
+  }
+
+  // Flush sisa km terakhir parsial (>= 100 m, atau split pertama bila total < 1 km) selaras FIT
+  if (lapDistM >= 100 || (laps.length === 0 && lapDistM > 0)) {
+    const lapTimeSec = lapMovingSec > 0 ? lapMovingSec : lapElapsedSec;
+    if (lapTimeSec > 0) {
+      laps.push({
+        km: laps.length + 1,
+        paceSec: (lapTimeSec * 1000) / lapDistM,
+        avgHr: lapHrWeightDt > 0 ? Math.round(lapHrWeightSum / lapHrWeightDt) : null,
+        distM: Math.round(lapDistM * 10) / 10,
+        isPartial: true,
+        ...(lapCadWeightDt > 0 ? { avgCadence: Math.round(lapCadWeightSum / lapCadWeightDt) } : {}),
+        ...(lapStepWeightDt > 0 ? { avgStepLengthM: Math.round((lapStepWeightSum / lapStepWeightDt) * 100) / 100 } : {}),
+      });
+    }
   }
 
   const elapsedSec = Math.max(0, (pts[pts.length - 1].t - pts[0].t) / 1000);
@@ -445,6 +499,9 @@ export function gpxPointsToActivity(
   const detectedType = rawType || 'running';
   const sportKind: SportKind = isWalkMeta ? 'walking' : 'running';
 
+  const sanitizedMaxHr = resolveSanitizedMaxHr(null, activityPoints);
+  const sanitizedMaxCad = resolveSanitizedMaxCadence(null, activityPoints);
+
   return {
     source: 'gpx',
     sport: detectedType,
@@ -456,9 +513,9 @@ export function gpxPointsToActivity(
     movingSec: finalMovingSec,
     elapsedSec,
     avgHr: hrN ? Math.round(hrSum / hrN) : null,
-    maxHr: hrMax,
+    maxHr: sanitizedMaxHr,
     avgCadenceSpm: cadN ? Math.round(cadSum / cadN) : null,
-    ...(cadMax != null ? { maxCadenceSpm: Math.round(cadMax) } : {}),
+    ...(sanitizedMaxCad != null ? { maxCadenceSpm: sanitizedMaxCad } : {}),
     ...(stepN > 0 ? { avgStepLengthM: Math.round((stepSum / stepN) * 100) / 100 } : {}),
     cadenceUnit,
     elevationGainM: pts.some((p) => p.ele != null) ? Math.round(elevGainM) : null,

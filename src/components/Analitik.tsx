@@ -1,13 +1,18 @@
 import { useMemo, useState } from 'react';
+import { Footprints } from 'lucide-react';
 import type { AchievementStatus } from '../analytics/achievements';
 import {
   CADENCE_TARGET_RANGE,
+  computeActiveTargetProjection,
   computeDevelopmentStatus30d,
   computeHeadToHeadComparison,
-  computeSub40Projection,
   type DevelopmentTone,
 } from '../analytics/progressionStats';
-import { ACWR_SWEET_SPOT_MAX, ACWR_SWEET_SPOT_MIN } from '../analytics/thresholds';
+import {
+  ACWR_SWEET_SPOT_MAX,
+  ACWR_SWEET_SPOT_MIN,
+  CURRENT_PARSER_VERSION,
+} from '../analytics/thresholds';
 import type { UserProfile, Workout } from '../analytics/types';
 import { fmtPace } from '../plans/pace';
 import { loadShoes } from '../plans/shoeStore';
@@ -52,12 +57,14 @@ export default function Analitik({
   workouts,
   embedded = false,
   onOpenGlossary,
+  onNavigateToTarget,
 }: {
   profile: UserProfile;
   workouts: Workout[];
   achievements?: ReadonlyArray<AchievementStatus>;
   embedded?: boolean;
   onOpenGlossary?: (termId?: string) => void;
+  onNavigateToTarget?: () => void;
 }) {
   const [localGlossaryOpen, setLocalGlossaryOpen] = useState(false);
   const [localGlossaryTermId, setLocalGlossaryTermId] = useState<string | null>(null);
@@ -80,8 +87,8 @@ export default function Analitik({
     () => computeHeadToHeadComparison(workouts, now),
     [workouts, now],
   );
-  const sub40 = useMemo(
-    () => computeSub40Projection(workouts, profile, now),
+  const activeTarget = useMemo(
+    () => computeActiveTargetProjection(workouts, profile, now),
     [workouts, profile, now],
   );
   const consistency14 = useMemo(
@@ -92,6 +99,16 @@ export default function Analitik({
     () => getActiveShoeSummary(workouts, loadShoes()),
     [workouts],
   );
+  const legacyCount30d = useMemo(() => {
+    const minDate = now - 30 * 86_400_000;
+    return workouts.filter(
+      (w) =>
+        Number.isFinite(w.date) &&
+        w.date >= minDate &&
+        w.date <= now &&
+        (w.parserVersion ?? 1) < CURRENT_PARSER_VERSION,
+    ).length;
+  }, [workouts, now]);
 
   const statusToneStyle = badgeStyleByTone(status30d.tone);
 
@@ -211,6 +228,11 @@ export default function Analitik({
         </div>
 
         <p className="text-[13px] leading-relaxed text-zinc-200">{status30d.summaryText}</p>
+        {legacyCount30d > 0 && (
+          <p className="text-[11px] text-zinc-400">
+            Catatan: {legacyCount30d} sesi dalam 30 hari terakhir berasal dari format impor lama; impor ulang berkas asli untuk akurasi split &amp; zona HR terbaru.
+          </p>
+        )}
 
         {/* Grid 3 Metrik Delta Utama */}
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
@@ -253,7 +275,17 @@ export default function Analitik({
 
           {/* 3. Konsistensi Kadens Lari */}
           <div className="rounded-xl border border-white/10 bg-[#09090B] p-3">
-            <p className="text-[11px] font-semibold text-zinc-400">Kadens Fase Lari</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11px] font-semibold text-zinc-400">Kadens Fase Lari</p>
+              <button
+                type="button"
+                onClick={() => openTerm('cadence')}
+                aria-label="Penjelasan Kadens di Kamus"
+                className="rounded text-[10px] font-semibold text-sky-400 transition hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              >
+                Kamus →
+              </button>
+            </div>
             <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-white">
               {status30d.cadence.currentSpm != null ? status30d.cadence.currentSpm : '–'}
               {status30d.cadence.currentSpm != null && (
@@ -286,7 +318,7 @@ export default function Analitik({
           </div>
           <span className="rounded-full border border-white/10 bg-[#1A1A20] px-2.5 py-0.5 font-mono text-[10px] font-bold text-zinc-200">
             {headToHead.workoutTypeLabel}
-            {headToHead.daysBetween != null ? ` · ${headToHead.daysBetween}H jarak` : ''}
+            {headToHead.daysBetween != null ? ` · selang ${headToHead.daysBetween} hari` : ''}
           </span>
         </div>
 
@@ -296,7 +328,7 @@ export default function Analitik({
             <div className="grid grid-cols-1 gap-2 border-b border-white/10 bg-[#09090B]/80 px-3.5 py-2.5 sm:grid-cols-2">
               <div className="min-w-0">
                 <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                  Baseline ({headToHead.baselineDateLabel})
+                  Patokan ({headToHead.baselineDateLabel})
                 </span>
                 <p className="truncate text-xs font-semibold text-zinc-300">
                   {headToHead.baselineTitle}
@@ -318,9 +350,9 @@ export default function Analitik({
             <div className="divide-y divide-white/10">
               <div className="grid grid-cols-[1.2fr_0.9fr_0.9fr_0.9fr] items-center gap-2 px-3.5 py-2 font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
                 <span>Metrik</span>
-                <span className="text-right">Baseline</span>
+                <span className="text-right">Patokan</span>
                 <span className="text-right">Terbaru</span>
-                <span className="text-right">Delta</span>
+                <span className="text-right">Selisih</span>
               </div>
 
               {headToHead.rows.map((row) => {
@@ -371,105 +403,173 @@ export default function Analitik({
         )}
       </section>
 
-      {/* 4. PROYEKSI TARGET 5K SUB-40:00 */}
+      {/* 4. PROYEKSI TARGET AKTIF PROFIL */}
       <section
-        aria-label="Proyeksi Target 5K Sub-40:00"
+        aria-label={
+          activeTarget.hasTarget
+            ? `Proyeksi Target ${activeTarget.distanceLabel}`
+            : 'Proyeksi Target Aktif'
+        }
         className="space-y-3 border-t border-white/10 pt-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display text-sm font-extrabold text-white">
-              Proyeksi Target 5K Sub-40:00
+              {activeTarget.hasTarget
+                ? `Proyeksi Target ${activeTarget.distanceLabel} ${activeTarget.targetFormatted}`
+                : 'Proyeksi Target Aktif'}
             </h2>
             <p className="text-[11px] text-zinc-400">
-              Estimasi Riegel 1,09 fase lari aktif (&lt; 10:00/km) 42 hari terakhir
+              {activeTarget.hasTarget
+                ? `Estimasi Riegel 1,09 fase lari aktif (< 10:00/km) ${activeTarget.windowDays} hari terakhir`
+                : 'Sinkron dengan jarak dan waktu target aktif Anda'}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {sub40.successProbabilityPct != null && (
-              <span className="rounded-full border border-sky-400/35 bg-sky-400/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums text-sky-300">
-                {sub40.successProbabilityPct}% Peluang Berhasil
+          {activeTarget.hasTarget && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {activeTarget.successProbabilityPct != null && (
+                <span className="rounded-full border border-sky-400/35 bg-sky-400/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums text-sky-300">
+                  {activeTarget.successProbabilityPct}% Peluang Berhasil
+                </span>
+              )}
+              <span className="rounded-full border border-[#BEF264]/30 bg-[#BEF264]/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#BEF264]">
+                Target {activeTarget.targetFormatted}
+                {activeTarget.targetPaceFormatted ? ` (${activeTarget.targetPaceFormatted})` : ''}
               </span>
-            )}
-            <span className="rounded-full border border-[#BEF264]/30 bg-[#BEF264]/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#BEF264]">
-              Target {sub40.targetFormatted} ({sub40.targetPaceFormatted})
-            </span>
-          </div>
+            </div>
+          )}
         </div>
 
         <div className="space-y-3 rounded-2xl border border-white/10 bg-[#121216] p-4">
-          {sub40.hasData && sub40.estimatedFormatted ? (
+          {!activeTarget.hasTarget ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5">
+                <p className="text-xs font-bold text-zinc-200">Belum ada target aktif</p>
+                <p className="text-xs leading-relaxed text-zinc-400">
+                  {activeTarget.statusMessage}
+                </p>
+              </div>
+              {onNavigateToTarget && (
+                <button
+                  type="button"
+                  onClick={onNavigateToTarget}
+                  className="shrink-0 rounded-lg border border-[#BEF264]/35 bg-[#BEF264]/10 px-3 py-1.5 text-xs font-bold text-[#BEF264] transition hover:bg-[#BEF264]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                >
+                  Atur Target →
+                </button>
+              )}
+            </div>
+          ) : activeTarget.hasData && activeTarget.estimatedFormatted ? (
             <>
               <div className="flex flex-wrap items-end justify-between gap-3">
                 <div>
                   <span className="text-[11px] font-semibold text-zinc-400">
-                    Estimasi Waktu 5K Saat Ini
+                    Estimasi Waktu {activeTarget.distanceLabel} Saat Ini
                   </span>
-                  <div className="mt-0.5 flex items-baseline gap-2">
+                  <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
                     <span className="font-mono text-3xl font-extrabold tabular-nums text-white">
-                      {sub40.estimatedFormatted}
+                      {activeTarget.estimatedFormatted}
                     </span>
-                    <span className="font-mono text-xs font-bold text-[#BEF264]">
-                      {sub40.estimatedPaceFormatted}
-                    </span>
+                    {activeTarget.estimatedPaceFormatted && (
+                      <span className="font-mono text-xs font-bold text-[#BEF264]">
+                        {activeTarget.estimatedPaceFormatted}
+                      </span>
+                    )}
+                    {activeTarget.gapSec != null && activeTarget.gapSec > 0 && (
+                      <span className="font-mono text-[11px] font-semibold tabular-nums text-amber-300">
+                        +{Math.floor(activeTarget.gapSec / 60)}:{String(activeTarget.gapSec % 60).padStart(2, '0')}
+                        {activeTarget.gapPaceSecPerKm != null && activeTarget.gapPaceSecPerKm > 0
+                          ? ` (+${activeTarget.gapPaceSecPerKm} dtk/km)`
+                          : ''}
+                      </span>
+                    )}
                   </div>
                 </div>
 
-                {sub40.vdotScore != null && (
+                {activeTarget.vdotScore != null && (
                   <div className="text-right">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
                       VDOT
                     </span>
                     <p className="font-mono text-lg font-extrabold tabular-nums text-sky-300">
-                      {dec(sub40.vdotScore, 1)}
+                      {dec(activeTarget.vdotScore, 1)}
                     </p>
                   </div>
                 )}
               </div>
 
-              {/* Progress Bar Menuju 40:00 (08:00/km) */}
+              {/* Progress Bar Dinamis Menuju Target Aktif */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
-                  <span>Baseline 60:00</span>
-                  <span className="font-bold text-white">{sub40.progressPct}%</span>
-                  <span className="font-bold text-[#BEF264]">Target 40:00</span>
+                  <span>Patokan {activeTarget.baselineFormatted}</span>
+                  <span className="font-bold text-white">{activeTarget.progressPct}%</span>
+                  <span className="font-bold text-[#BEF264]">
+                    Target {activeTarget.targetFormatted}
+                  </span>
                 </div>
                 <div
                   role="progressbar"
-                  aria-valuenow={sub40.progressPct}
+                  aria-valuenow={activeTarget.progressPct}
                   aria-valuemin={0}
                   aria-valuemax={100}
-                  aria-label="Progres menuju 5K Sub-40:00"
+                  aria-label={`Progres menuju ${activeTarget.distanceLabel} ${activeTarget.targetFormatted}`}
                   className="h-2.5 w-full overflow-hidden rounded-full bg-[#09090B]"
                 >
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
-                      sub40.achieved
+                      activeTarget.achieved
                         ? 'bg-[#BEF264]'
                         : 'bg-gradient-to-r from-[#38BDF8] to-[#BEF264]'
                     }`}
-                    style={{ width: `${sub40.progressPct}%` }}
+                    style={{ width: `${activeTarget.progressPct}%` }}
                   />
                 </div>
               </div>
 
               <p
                 className={`text-xs font-bold leading-relaxed ${
-                  sub40.achieved ? 'text-[#BEF264]' : 'text-zinc-200'
+                  activeTarget.achieved ? 'text-[#BEF264]' : 'text-zinc-200'
                 }`}
               >
-                {sub40.statusMessage}
+                {activeTarget.statusMessage}
               </p>
 
-              {sub40.basisLabel && (
-                <p className="font-mono text-[10px] text-zinc-400">
-                  Basis terbaik: {sub40.basisLabel} · {sub40.qualifyingSessions30d} sesi memenuhi
-                  syarat
+              {activeTarget.extrapolationWarning && (
+                <p className="text-[11px] leading-snug text-amber-300">
+                  {activeTarget.extrapolationWarning}
                 </p>
               )}
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                <p className="font-mono text-[10px] text-zinc-400">
+                  {activeTarget.basisLabel
+                    ? `Basis terbaik: ${activeTarget.basisLabel} · ${activeTarget.qualifyingSessions} sesi memenuhi syarat`
+                    : `${activeTarget.qualifyingSessions} sesi memenuhi syarat`}
+                </p>
+                {onNavigateToTarget && (
+                  <button
+                    type="button"
+                    onClick={onNavigateToTarget}
+                    className="rounded text-[11px] font-bold text-[#BEF264] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  >
+                    Detail &amp; Simulator →
+                  </button>
+                )}
+              </div>
             </>
           ) : (
-            <p className="text-xs leading-relaxed text-zinc-400">{sub40.statusMessage}</p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs leading-relaxed text-zinc-400">{activeTarget.statusMessage}</p>
+              {onNavigateToTarget && (
+                <button
+                  type="button"
+                  onClick={onNavigateToTarget}
+                  className="shrink-0 rounded text-[11px] font-bold text-[#BEF264] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                >
+                  Detail &amp; Simulator →
+                </button>
+              )}
+            </div>
           )}
         </div>
       </section>
@@ -548,7 +648,7 @@ export default function Analitik({
           <>
             <div className="flex items-center justify-between gap-2 text-xs">
               <div className="flex min-w-0 items-center gap-2">
-                <span aria-hidden>👟</span>
+                <Footprints size={14} className="shrink-0 text-[#BEF264]" aria-hidden />
                 <span className="truncate font-bold text-white">{activeShoe.name}</span>
               </div>
               <span
@@ -582,7 +682,7 @@ export default function Analitik({
         ) : (
           <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
             <span className="flex items-center gap-2">
-              <span aria-hidden>👟</span>
+              <Footprints size={14} className="shrink-0 text-zinc-500" aria-hidden />
               <span>Belum ada sepatu aktif terdaftar</span>
             </span>
             <span className="font-mono text-[11px] text-zinc-500">Atur di tab Profil</span>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ChevronDown } from 'lucide-react';
-import type { Workout } from '../analytics/types';
+import type { SessionPattern, Workout } from '../analytics/types';
 import {
   formatIntervalLapRows,
   shouldDefaultOpenIntervalLaps,
@@ -30,12 +30,14 @@ const PACE_CLS: Record<IntervalLapTone, string> = {
 
 interface IntervalLapsAccordionProps {
   workout: Pick<Workout, 'workoutType' | 'runSec' | 'walkSec' | 'intervalLaps'>;
+  pattern?: SessionPattern;
+  note?: string | null;
   className?: string;
 }
 
-export function IntervalLapsAccordion({ workout, className = '' }: IntervalLapsAccordionProps) {
+export function IntervalLapsAccordion({ workout, pattern, note, className = '' }: IntervalLapsAccordionProps) {
   const intervalLaps = workout.intervalLaps ?? [];
-  const [open, setOpen] = useState(() => shouldDefaultOpenIntervalLaps(workout));
+  const [open, setOpen] = useState(() => shouldDefaultOpenIntervalLaps(workout, pattern));
 
   if (intervalLaps.length === 0) return null;
 
@@ -62,6 +64,7 @@ export function IntervalLapsAccordion({ workout, className = '' }: IntervalLapsA
 
       {open && (
         <div className="overflow-x-auto border-t border-white/[0.06] px-3.5 py-2.5">
+          {note && <p className="mb-2 text-[11px] text-zinc-400">{note}</p>}
           <table className="w-full min-w-[430px] text-xs">
             <thead className="text-left text-[11px] font-semibold text-zinc-400">
               <tr>

@@ -1,4 +1,5 @@
-import type { IntervalLap, LapStepType, Workout } from './types.ts';
+import { RUN_MAX_PACE_SEC, RUN_MIN_CADENCE_SPM } from './thresholds.ts';
+import type { IntervalLap, LapStepType, SessionPattern, Workout } from './types.ts';
 
 export type IntervalLapTone = 'work' | 'recover' | 'warmup_cooldown' | 'neutral';
 
@@ -44,9 +45,11 @@ export function fmtLapHr(avgHr: number | null | undefined, maxHr: number | null 
 
 export function shouldDefaultOpenIntervalLaps(
   w: Pick<Workout, 'workoutType' | 'runSec' | 'walkSec' | 'intervalLaps'>,
+  pattern?: SessionPattern,
 ): boolean {
   const laps = w.intervalLaps ?? [];
   if (laps.length === 0) return false;
+  if (pattern === 'interval' || pattern === 'easy_strides' || pattern === 'tempo') return true;
   if (w.workoutType === 'interval' || w.workoutType === 'tempo') return true;
   if (w.runSec != null && w.walkSec != null && w.walkSec > 0) return true;
   // Jika FIT punya metadata langkah kerja/recovery eksplisit, buka juga secara default.
@@ -89,8 +92,8 @@ export function formatIntervalLapRows(laps: ReadonlyArray<IntervalLap>): Formatt
       tone = 'work';
     } else if (stepType === 'recover') {
       const isWalk =
-        (l.paceSec != null && Number.isFinite(l.paceSec) && l.paceSec >= 570) ||
-        (l.avgCadence != null && Number.isFinite(l.avgCadence) && l.avgCadence > 0 && l.avgCadence < 138);
+        (l.paceSec != null && Number.isFinite(l.paceSec) && l.paceSec >= RUN_MAX_PACE_SEC) ||
+        (l.avgCadence != null && Number.isFinite(l.avgCadence) && l.avgCadence > 0 && l.avgCadence < RUN_MIN_CADENCE_SPM);
       lapLabel = `Lap ${l.lap} • ${isWalk ? 'Jalan' : 'Istirahat'}`;
       tone = 'recover';
     }

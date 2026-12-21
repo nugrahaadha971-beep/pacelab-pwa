@@ -133,3 +133,34 @@ test('nextSession: konsisten saat pergantian hari Asia/Jakarta (UTC+7 pukul 01:3
     else process.env.TZ = prevTz;
   }
 });
+
+test('nextSession melewati sesi berjenis rest di hari ini dan menampilkan sesi lari aktif berikutnya', () => {
+  const tomorrow = isoFromLocal(NOW + DAY_MS);
+  let st = addCustomSession(DEFAULT_SCHEDULE_STATE, {
+    date: TODAY,
+    kind: 'rest',
+    name: 'Istirahat Penuh',
+    durationMin: null,
+    distanceKm: null,
+  });
+  st = addCustomSession(st, {
+    date: tomorrow,
+    kind: 'recovery',
+    name: 'Easy Besok',
+    durationMin: 30,
+    distanceKm: 4.5,
+  });
+  saveScheduleState({ ...st, customOnly: true });
+
+  const nStandalone = nextSession(profile(32, 0), [], NOW);
+  assert.ok(nStandalone);
+  assert.equal(nStandalone.session.kind, 'recovery');
+  assert.equal(nStandalone.session.name, 'Easy Besok');
+  assert.equal(nStandalone.session.date, tomorrow);
+
+  saveScheduleState(st);
+  const nRace = nextSession(profile(32), [], NOW);
+  assert.ok(nRace);
+  assert.notEqual(nRace.session.kind, 'rest');
+  assert.equal(nRace.session.date, tomorrow);
+});

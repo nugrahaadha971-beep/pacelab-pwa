@@ -23,10 +23,11 @@ interface GlossarySheetProps {
   open: boolean;
   initialTermId?: string | null;
   onClose: () => void;
+  z?: string;
 }
 
 /** Bottom sheet Kamus Istilah Lari dengan pencarian real-time, filter kategori, accordion, Escape, dan backdrop close. */
-export default function GlossarySheet({ open, initialTermId = null, onClose }: GlossarySheetProps) {
+export default function GlossarySheet({ open, initialTermId = null, onClose, z = 'z-50' }: GlossarySheetProps) {
   const titleId = useId();
   const searchInputId = useId();
   const dialogRef = useDialog<HTMLDivElement>(onClose, open);
@@ -83,7 +84,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose }: G
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
+      className={`fixed inset-0 ${z} flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4`}
       onClick={onClose}
     >
       <div

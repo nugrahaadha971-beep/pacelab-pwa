@@ -71,6 +71,10 @@ describe('gpxParser (analyzeGpxPoints)', () => {
     const t0 = Date.parse('2026-11-20T06:00:00Z');
     const pts: GpxPoint[] = [
       { lat: -6.2, lon: 106.8, ele: 10, t: t0, hr: 140, cad: 75 },
+      { lat: -6.2 + 30 / 111_195, lon: 106.8, ele: 10, t: t0 + 20_000, hr: 142, cad: 75 },
+      { lat: -6.2 + 60 / 111_195, lon: 106.8, ele: 10, t: t0 + 40_000, hr: 142, cad: 75 },
+      { lat: -6.2 + 90 / 111_195, lon: 106.8, ele: 10, t: t0 + 60_000, hr: 142, cad: 75 },
+      { lat: -6.2 + 120 / 111_195, lon: 106.8, ele: 10, t: t0 + 80_000, hr: 142, cad: 75 },
       { lat: -6.2 + 150 / 111_195, lon: 106.8, ele: 10, t: t0 + 100_000, hr: 142, cad: 75 }, // 1.5 m/s tapi cad*2=150
     ];
     const res = analyzeGpxPoints(pts, 190);
@@ -165,5 +169,32 @@ describe('gpxParser (analyzeGpxPoints)', () => {
     const rGap = analyzeGpxPoints(gapPts);
     assert.ok(Math.abs(rGap.distanceKm - 1.0) < 0.02, `gap distanceKm=${rGap.distanceKm}`);
     assert.equal(rGap.elevationGain, 0);
+  });
+
+  it('paritas FIT: sanitasi HR 0/245, maxCadence > 220, flush km parsial >= 100 m, bobot Δt, dan forward hrOpts', () => {
+    const t0 = Date.UTC(2026, 11, 15, 6, 0, 0);
+    const mPerDeg = 111_195;
+    const pts: GpxPoint[] = [
+      { lat: -6.2, lon: 106.8, ele: 10, t: t0, hr: 0, cad: 85 },
+      // 1000 m pertama dengan durasi kecil (10 dtk) di HR 140 lalu durasi besar (290 dtk) di HR 160 -> bobot Δt mendekati 160
+      { lat: -6.2 + 50 / mPerDeg, lon: 106.8, ele: 10, t: t0 + 10_000, hr: 140, cad: 118 }, // 118*2=236 -> ditolak
+      { lat: -6.2 + 1000 / mPerDeg, lon: 106.8, ele: 10, t: t0 + 300_000, hr: 160, cad: 85 },
+      // outlier HR 245 harus diabaikan
+      { lat: -6.2 + 1400 / mPerDeg, lon: 106.8, ele: 10, t: t0 + 450_000, hr: 245, cad: 86 },
+      { lat: -6.2 + 1500 / mPerDeg, lon: 106.8, ele: 10, t: t0 + 500_000, hr: 155, cad: 86 },
+    ];
+    const rHrr = analyzeGpxPoints(pts, 190, undefined, { restingHr: 60, hrMethod: 'hrr' });
+    const rMax = analyzeGpxPoints(pts, 190, undefined, { restingHr: 60, hrMethod: 'hrmax' });
+
+    assert.equal(rHrr.parserVersion, 2);
+    assert.ok((rHrr.maxHr ?? 0) <= 220 && (rHrr.maxHr ?? 0) >= 155);
+    assert.ok((rHrr.maxCadence ?? 0) <= 220);
+    assert.equal(rHrr.laps.length, 2);
+    assert.equal(rHrr.laps[0].distM, 1000);
+    assert.ok((rHrr.laps[0].avgHr ?? 0) >= 158, `bobot Δt seharusnya dekat 160, dapat ${rHrr.laps[0].avgHr}`);
+    assert.equal(rHrr.laps[1].isPartial, true);
+    assert.ok((rHrr.laps[1].distM ?? 0) >= 490 && (rHrr.laps[1].distM ?? 0) <= 510);
+    // forwarding hrOpts menghasilkan distribusi zona berbeda antara hrr dan hrmax
+    assert.notDeepEqual(rHrr.hrZonePct, rMax.hrZonePct);
   });
 });

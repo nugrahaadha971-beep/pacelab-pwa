@@ -29,7 +29,10 @@ import {
 import type { IsoDate, PlanSession, ScheduleState } from '../plans/schedule';
 import { formatDuration, kindToCategory } from '../plans/workoutTypes';
 import { loadK5 } from '../plans/k5Store';
-import { saveScheduleState } from '../plans/scheduleStore';
+import {
+  revertSingleSessionSleepAdaptationState,
+  saveScheduleState,
+} from '../plans/scheduleStore';
 import { parseDuration } from '../parsers/manual';
 import { fmtHms, todayStr } from './format';
 import WeekStrip from './WeekStrip';
@@ -41,6 +44,7 @@ const CATEGORY_BADGE_LABEL: Record<PlanSession['kind'], string> = {
   long: 'Long Run',
   speed: 'Quality 20%',
   race: 'Lomba',
+  rest: 'Istirahat',
 };
 
 const CATEGORY_BADGE_STYLE: Record<PlanSession['kind'], string> = {
@@ -48,6 +52,7 @@ const CATEGORY_BADGE_STYLE: Record<PlanSession['kind'], string> = {
   long: 'border-sky-400/35 bg-sky-400/10 text-sky-300',
   speed: 'border-rose-400/35 bg-rose-500/10 text-rose-300',
   race: 'border-amber-400/35 bg-amber-400/10 text-amber-300',
+  rest: 'border-white/15 bg-white/[0.06] text-zinc-300',
 };
 
 interface Props {
@@ -139,11 +144,13 @@ export default function TrainingPlan({
   const totalWeeks = plan ? plan.totalWeeks : 1;
 
   const weekEndIso = addDays(weekStartIso, 6);
-  const weekDots = flat.map((s) => ({
-    id: s.id,
-    date: s.date,
-    category: kindToCategory(s.kind),
-  }));
+  const weekDots = flat
+    .filter((s) => s.kind !== 'rest')
+    .map((s) => ({
+      id: s.id,
+      date: s.date,
+      category: kindToCategory(s.kind),
+    }));
 
   const weekRawSessions = flat.filter(
     (s) => dayNum(s.date) >= dayNum(weekStartIso) && dayNum(s.date) <= dayNum(weekEndIso),
@@ -273,7 +280,7 @@ export default function TrainingPlan({
           </div>
         ) : (
           visibleRawSessions.map((s) => {
-            const isDone = done.has(s.id);
+            const isDone = s.kind === 'rest' ? Boolean(st.done[s.id]) : done.has(s.id);
             const auto = autoCompleted(s, workoutDays, todayIso);
             const gp = goalPaceFor(s);
             const delta = s.paceDeltaSec ?? 0;
@@ -302,21 +309,23 @@ export default function TrainingPlan({
                 : null;
 
             const loadPrimary =
-              s.kind === 'race'
-                ? `${profile.targetDistance} · ${fmtHms(profile.targetTimeSec)}`
-                : exactTimeText
-                  ? exactTimeText
-                  : easy && km != null && min != null
-                    ? `${km.toFixed(1)} km · ${Math.round(min)} mnt`
-                    : easy && km != null
-                      ? `${km.toFixed(1)} km`
-                      : min != null
-                        ? s.distanceKm != null
-                          ? `${s.distanceKm.toFixed(1)} km · ${Math.round(min)} mnt`
-                          : `${Math.round(min)} mnt`
-                        : s.distanceKm != null
-                          ? `${s.distanceKm.toFixed(1)} km`
-                          : 'Sesuai langkah';
+              s.kind === 'rest'
+                ? 'Pemulihan Penuh'
+                : s.kind === 'race'
+                  ? `${profile.targetDistance} · ${fmtHms(profile.targetTimeSec)}`
+                  : exactTimeText
+                    ? exactTimeText
+                    : easy && km != null && min != null
+                      ? `${km.toFixed(1)} km · ${Math.round(min)} mnt`
+                      : easy && km != null
+                        ? `${km.toFixed(1)} km`
+                        : min != null
+                          ? s.distanceKm != null
+                            ? `${s.distanceKm.toFixed(1)} km · ${Math.round(min)} mnt`
+                            : `${Math.round(min)} mnt`
+                          : s.distanceKm != null
+                            ? `${s.distanceKm.toFixed(1)} km`
+                            : 'Sesuai langkah';
 
             const customPaceText = s.pace
               ? s.pace[0] === s.pace[1]
@@ -324,17 +333,20 @@ export default function TrainingPlan({
                 : `${fmtPace(s.pace[0])}–${fmtPace(s.pace[1])} /km`
               : null;
 
-            const targetHrDisplay = s.hr
-              ? (formatHrWithZone(s.hr, s.zone, maxHr, zoneRestingHr(profile)) ?? `${s.hr[0]}–${s.hr[1]} bpm`)
-              : customPaceText
-                ? customPaceText
-                : easy
-                  ? fmtRangeKm(easyPace + delta)
-                  : gp != null
-                    ? fmtKm(gp)
-                    : s.zone
-                      ? ZONE_LABEL[s.zone]
-                      : 'Target HR';
+            const targetHrDisplay =
+              s.kind === 'rest'
+                ? 'Tanpa beban lari'
+                : s.hr
+                  ? (formatHrWithZone(s.hr, s.zone, maxHr, zoneRestingHr(profile)) ?? `${s.hr[0]}–${s.hr[1]} bpm`)
+                  : customPaceText
+                    ? customPaceText
+                    : easy
+                      ? fmtRangeKm(easyPace + delta)
+                      : gp != null
+                        ? fmtKm(gp)
+                        : s.zone
+                          ? ZONE_LABEL[s.zone]
+                          : 'Target HR';
 
             const dateDisplay = s.date === todayIso ? 'Hari ini' : formatDateId(s.date);
             const remainingIfDeleted = flat.filter((item) => item.id !== s.id).length;
@@ -371,7 +383,13 @@ export default function TrainingPlan({
                       <span className="text-xs font-medium tabular-nums text-zinc-400">
                         {dateDisplay}
                       </span>
+                      {(s.checkpointId || s.checkpointRole) && (
+                        <span className="inline-flex items-center rounded-md border border-sky-400/35 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                          {s.checkpointRole === 'dress_rehearsal' ? 'Gladi Resik' : 'Checkpoint'}
+                        </span>
+                      )}
                       {!isDone &&
+                        s.kind !== 'rest' &&
                         (s.status === 'missed' ||
                           (s.status !== 'skipped_safe' && dayNum(s.date) < dayNum(todayIso))) && (
                           <span className="inline-flex items-center rounded-md border border-rose-500/35 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-400">
@@ -388,6 +406,24 @@ export default function TrainingPlan({
                           Dilewati Aman
                         </span>
                       )}
+                      {s.sleepAdaptation &&
+                        (s.sleepAdaptation.mode !== 'normal' ||
+                          Boolean(s.sleepAdaptation.swappedWithDate)) && (
+                          <span
+                            title={s.sleepAdaptation.reason}
+                            className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
+                              s.sleepAdaptation.swappedWithDate && s.sleepAdaptation.mode === 'normal'
+                                ? 'border-sky-400/35 bg-sky-500/10 text-sky-300'
+                                : 'border-amber-400/35 bg-amber-400/10 text-amber-300'
+                            }`}
+                          >
+                            {s.sleepAdaptation.swappedWithDate && s.sleepAdaptation.mode === 'normal'
+                              ? 'Swap Tidur'
+                              : s.sleepAdaptation.swappedWithDate
+                                ? 'Adaptasi Tidur · Swap'
+                                : 'Adaptasi Tidur'}
+                          </span>
+                        )}
                     </div>
 
                     <h3 className="mt-1.5 truncate font-display text-sm font-bold text-white sm:text-base">
@@ -402,6 +438,34 @@ export default function TrainingPlan({
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {s.sleepAdaptation &&
+                      (s.sleepAdaptation.mode !== 'normal' ||
+                        Boolean(s.sleepAdaptation.swappedWithDate)) &&
+                      !s.manualLocked &&
+                      s.status !== 'completed' &&
+                      !isDone && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const res = revertSingleSessionSleepAdaptationState(
+                              st,
+                              s.date,
+                              workouts,
+                            );
+                            if (res.changed) {
+                              update(res.state);
+                            }
+                          }}
+                          aria-label={`Pulihkan Asli: ${sessionTitle}`}
+                          title="Pulihkan Asli"
+                          className="inline-flex h-11 shrink-0 items-center gap-1 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-2.5 text-[11px] font-bold text-amber-200 transition hover:border-amber-400/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635]"
+                        >
+                          <RotateCcw size={13} aria-hidden />
+                          <span className="hidden sm:inline">Pulihkan Asli</span>
+                        </button>
+                      )}
+
                     <button
                       type="button"
                       onClick={(e) => {
@@ -422,7 +486,7 @@ export default function TrainingPlan({
                       disabled={auto}
                       onClick={(e) => {
                         e.stopPropagation();
-                        update(toggleDone(st, s.id));
+                        update(toggleDone(st, s.id, { preserveStatus: s.kind === 'rest' }));
                       }}
                       aria-label={`Tandai selesai: ${sessionTitle}`}
                       className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635] disabled:opacity-60 ${

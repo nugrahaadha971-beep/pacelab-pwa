@@ -250,3 +250,81 @@ export function stepHeightRatio(step: SingleStep): number {
   if (step.kind === 'run') return 0.75;
   return 0.42;
 }
+
+export function reorderArray<T>(items: T[], fromIndex: number, toIndex: number): T[] {
+  if (
+    !Number.isInteger(fromIndex) ||
+    !Number.isInteger(toIndex) ||
+    fromIndex === toIndex ||
+    fromIndex < 0 ||
+    toIndex < 0 ||
+    fromIndex >= items.length ||
+    toIndex >= items.length
+  ) {
+    return items;
+  }
+  const next = [...items];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
+}
+
+export function moveWorkoutBlock(
+  blocks: WorkoutBlock[],
+  blockId: string,
+  direction: -1 | 1,
+): WorkoutBlock[] {
+  const idx = blocks.findIndex((b) => b.id === blockId);
+  if (idx < 0) return blocks;
+  return reorderArray(blocks, idx, idx + direction);
+}
+
+export function reorderWorkoutBlocks(
+  blocks: WorkoutBlock[],
+  fromId: string,
+  toId: string,
+): WorkoutBlock[] {
+  if (fromId === toId) return blocks;
+  const fromIdx = blocks.findIndex((b) => b.id === fromId);
+  const toIdx = blocks.findIndex((b) => b.id === toId);
+  return reorderArray(blocks, fromIdx, toIdx);
+}
+
+export function moveStepInRepeat(
+  blocks: WorkoutBlock[],
+  repeatId: string,
+  stepId: string,
+  direction: -1 | 1,
+): WorkoutBlock[] {
+  const repeatIdx = blocks.findIndex((b) => b.id === repeatId && b.type === 'repeat');
+  if (repeatIdx < 0) return blocks;
+  const repeatBlock = blocks[repeatIdx];
+  if (repeatBlock.type !== 'repeat') return blocks;
+  const stepIdx = repeatBlock.steps.findIndex((s) => s.id === stepId);
+  if (stepIdx < 0) return blocks;
+  const nextSteps = reorderArray(repeatBlock.steps, stepIdx, stepIdx + direction);
+  if (nextSteps === repeatBlock.steps) return blocks;
+  return blocks.map((b, i) =>
+    i === repeatIdx && b.type === 'repeat' ? { ...b, steps: nextSteps } : b,
+  );
+}
+
+export function reorderStepsInRepeat(
+  blocks: WorkoutBlock[],
+  repeatId: string,
+  fromId: string,
+  toId: string,
+): WorkoutBlock[] {
+  if (fromId === toId) return blocks;
+  const repeatIdx = blocks.findIndex((b) => b.id === repeatId && b.type === 'repeat');
+  if (repeatIdx < 0) return blocks;
+  const repeatBlock = blocks[repeatIdx];
+  if (repeatBlock.type !== 'repeat') return blocks;
+  const fromIdx = repeatBlock.steps.findIndex((s) => s.id === fromId);
+  const toIdx = repeatBlock.steps.findIndex((s) => s.id === toId);
+  const nextSteps = reorderArray(repeatBlock.steps, fromIdx, toIdx);
+  if (nextSteps === repeatBlock.steps) return blocks;
+  return blocks.map((b, i) =>
+    i === repeatIdx && b.type === 'repeat' ? { ...b, steps: nextSteps } : b,
+  );
+}

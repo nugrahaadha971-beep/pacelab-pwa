@@ -2,20 +2,47 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calcDailyReadinessV2,
+  calcWorkloadMetricsV2,
+  estimatePlannedSessionTrimpV2,
+  projectEwmaAcwr7Days,
   SLEEP_CONDITION_OPTIONS,
 } from '../analytics/engineV2.ts';
 import type { UserProfile, Workout } from '../analytics/types.ts';
 import { DAY_MS } from '../analytics/workload.ts';
 import {
   addCustomSession,
+  addDays,
   DEFAULT_SCHEDULE_STATE,
   normalizeScheduleState,
+  setSleepHistoryEntry,
+  updateCustomSession,
   type PlanSession,
+  type ScheduleState,
 } from './schedule.ts';
 import {
+  calcScheduleAdherence,
+  resolveScheduleItems,
+  syncMissedSchedules,
+} from './scheduleAdherence.ts';
+import {
   adjustSessionForSleep,
+  applyAdaptiveSleepSchedule,
   applySleepAdjustmentToScheduleState,
+  buildSessionVariant,
+  computeSleepDebtStatus,
+  decideSleepAdaptationMode,
+  evaluateDualGuardAcwr,
+  evaluateKeySessionCompliance14d,
+  evaluateTargetRecalibration,
+  findKeySessionSwapSlot,
+  findRevertibleAdaptations,
+  inspectAdaptiveSleepContext,
+  isSessionProtectedFromSleepAdaptation,
   isSleepAdjustmentSynced,
+  projectAcwrForAdaptiveMode,
+  resolveAdaptationHrZones,
+  resolveAdaptationTargetDate,
+  revertSingleSessionSleepAdaptation,
   SLEEP_MODERATE_NOTE,
   SLEEP_PENDEK_NOTE,
 } from './sleepScheduleAdaptation.ts';
@@ -322,5 +349,2216 @@ describe('applySleepAdjustmentToScheduleState non-compounding & pemulihan 100%',
     assert.equal(stepCukup.state.deletedIds, undefined);
     assert.equal(stepCukup.state.customSessions, undefined);
     assert.equal(stepCukup.state.sleepBaselines, undefined);
+  });
+});
+
+// ───────────────────────── Skema B+C+D Tests ─────────────────────────
+
+function makeSession(overrides: Partial<PlanSession> & { id: string; date: string }): PlanSession {
+  return {
+    weekNo: 1,
+    phase: 'build',
+    kind: 'recovery',
+    name: 'Easy Run',
+    steps: ['30 menit lari santai'],
+    baseDate: overrides.date,
+    distanceKm: 4.0,
+    durationMin: 30,
+    zone: 'easy',
+    hr: [128, 144],
+    ...overrides,
+  };
+}
+
+describe('Skema B+C+D: Target Date, Guard Anti-Konflik, & Keep-Up', () => {
+  it('resolveAdaptationTargetDate memilih todayIso jika ada sesi aktif, atau melompat ke sesi berikutnya jika completed/rest/kosong', () => {
+    const activeToday = makeSession({ id: 's1', date: TODAY_ISO, kind: 'speed', name: 'Tempo 30m' });
+    const tomorrow = makeSession({ id: 's2', date: addDays(TODAY_ISO, 1), kind: 'recovery' });
+    assert.equal(resolveAdaptationTargetDate(TODAY_ISO, [activeToday, tomorrow]), TODAY_ISO);
+
+    const completedToday = { ...activeToday, status: 'completed' as const };
+    assert.equal(
+      resolveAdaptationTargetDate(TODAY_ISO, [completedToday, tomorrow]),
+      addDays(TODAY_ISO, 1),
+    );
+
+    const restToday = makeSession({ id: 'r0', date: TODAY_ISO, kind: 'rest', name: 'Istirahat', durationMin: 0, distanceKm: 0 });
+    assert.equal(
+      resolveAdaptationTargetDate(TODAY_ISO, [restToday, tomorrow]),
+      addDays(TODAY_ISO, 1),
+    );
+
+    assert.equal(resolveAdaptationTargetDate(TODAY_ISO, [tomorrow]), addDays(TODAY_ISO, 1));
+    assert.equal(resolveAdaptationTargetDate(TODAY_ISO, [completedToday]), null);
+  });
+
+  it('guard absolut melompati sesi completed, workout-linked, manualLocked, dan race (race warning only)', () => {
+    const completed = makeSession({ id: 'c1', date: TODAY_ISO, status: 'completed' });
+    assert.equal(isSessionProtectedFromSleepAdaptation(completed, []), true);
+
+    const linkedSession = makeSession({ id: 'l1', date: addDays(TODAY_ISO, 1) });
+    const linkedWorkout: Workout = {
+      ...WORKOUTS[0],
+      id: 999,
+      date: NOW + DAY_MS,
+      linkedScheduleId: 'l1',
+    };
+    assert.equal(isSessionProtectedFromSleepAdaptation(linkedSession, [linkedWorkout]), true);
+
+    const locked = makeSession({ id: 'm1', date: TODAY_ISO, manualLocked: true });
+    assert.equal(isSessionProtectedFromSleepAdaptation(locked, []), true);
+
+    const lockedRes = applyAdaptiveSleepSchedule({
+      state: { ...DEFAULT_SCHEDULE_STATE, customSessions: [locked] },
+      resolvedItems: [locked],
+      todayIso: TODAY_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: WORKOUTS,
+      now: NOW,
+    });
+    assert.equal(lockedRes.blockedByGuard, 'manual_locked');
+    assert.equal(lockedRes.state.customSessions?.[0].kind, 'recovery');
+
+    const raceSession = makeSession({
+      id: 'race',
+      date: TODAY_ISO,
+      kind: 'race',
+      phase: 'race',
+      name: '5K Hari Lomba',
+    });
+    const raceRes = applyAdaptiveSleepSchedule({
+      state: DEFAULT_SCHEDULE_STATE,
+      resolvedItems: [raceSession],
+      todayIso: TODAY_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: WORKOUTS,
+      now: NOW,
+    });
+    assert.equal(raceRes.blockedByGuard, 'race');
+    assert.equal(raceRes.mode, 'normal');
+    assert.ok(raceRes.reason?.includes('Hari Lomba'));
+  });
+
+  it('reversibility adequate -> short -> adequate mengembalikan originalSnapshot tanpa double-cut', () => {
+    const easyWithStrides = makeSession({
+      id: 'custom-easy-strides',
+      date: TODAY_ISO,
+      kind: 'recovery',
+      name: 'Easy Run + Strides',
+      distanceKm: 5.0,
+      durationMin: 35,
+      hr: [128, 145],
+      steps: ['25 menit lari santai', '4 × 20 dtk strides rileks'],
+    });
+    let st = addCustomSession(DEFAULT_SCHEDULE_STATE, {
+      id: easyWithStrides.id,
+      date: easyWithStrides.date,
+      kind: easyWithStrides.kind,
+      name: easyWithStrides.name,
+      distanceKm: easyWithStrides.distanceKm,
+      durationMin: easyWithStrides.durationMin,
+      hr: easyWithStrides.hr,
+      steps: easyWithStrides.steps,
+    });
+
+    const stepShort = applyAdaptiveSleepSchedule({
+      state: st,
+      resolvedItems: st.customSessions!,
+      todayIso: TODAY_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: WORKOUTS,
+      now: NOW,
+    });
+    assert.equal(stepShort.changed, true);
+    assert.equal(stepShort.mode, 'light');
+    assert.ok((stepShort.adaptedSession?.durationMin ?? 0) >= 15);
+    assert.ok(!/stride/i.test(stepShort.adaptedSession?.name ?? ''));
+    assert.ok(stepShort.adaptedSession?.steps.every((line) => !/stride/i.test(line)));
+
+    // Kembali ke adequate memulihkan 100% rencana asli
+    const stepAdequate = applyAdaptiveSleepSchedule({
+      state: stepShort.state,
+      resolvedItems: stepShort.state.customSessions!,
+      todayIso: TODAY_ISO,
+      sleepStatus: 'adequate',
+      profile: PROFILE,
+      workouts: WORKOUTS,
+      now: NOW,
+    });
+    assert.equal(stepAdequate.changed, true);
+    assert.equal(stepAdequate.mode, 'normal');
+    const restored = stepAdequate.state.customSessions?.[0];
+    assert.equal(restored?.name, 'Easy Run + Strides');
+    assert.equal(restored?.durationMin, 35);
+    assert.equal(restored?.distanceKm, 5.0);
+    assert.equal(restored?.sleepAdaptation, undefined);
+  });
+});
+
+describe('Skema B+C+D: Dual-Guard ACWR, Sleep Debt & Proyeksi Real-Time', () => {
+  it('Dual-Guard ACWR: peakAcwr > 1.5 dengan ewmaChronic < 30 & ramp <= 15% memicu cautionLowBaseline dan tidak memaksa rest', () => {
+    const dgCaution = evaluateDualGuardAcwr({
+      peakAcwr: 1.68,
+      ewmaChronic: 18,
+      weeklyRampPct: 10,
+    });
+    assert.equal(dgCaution.cautionLowBaseline, true);
+    assert.equal(dgCaution.isRealOverload, false);
+
+    const speedSession = makeSession({
+      id: 'spd-caution',
+      date: TODAY_ISO,
+      kind: 'speed',
+      zone: 'interval',
+      name: 'Interval 5×600m',
+      durationMin: 40,
+      distanceKm: 6.5,
+    });
+    const decision = decideSleepAdaptationMode({
+      sleepStatus: 'short',
+      targetSession: speedSession,
+      sleepDebt: { lowOrShortLast3Days: 1, shortLast7Days: 1, sleepDebtActive: false, chronicShortSleep: false },
+      dualGuard: dgCaution,
+    });
+    assert.equal(decision.mode, 'light');
+
+    // Jika ewmaChronic >= 30, isRealOverload = true; namun eskalasi bertahap tetap menyarankan light terlebih dulu bila ACWR <= 1.60, tidur adequate, atau sesi recovery
+    const dgChronic = evaluateDualGuardAcwr({ peakAcwr: 1.62, ewmaChronic: 35, weeklyRampPct: 5 });
+    assert.equal(dgChronic.isRealOverload, true);
+    assert.equal(dgChronic.cautionLowBaseline, false);
+
+    // Saat tidur adequate pada sesi speed dengan isRealOverload, tidak memaksa rest secara agresif -> pilih light
+    const decAdequate = decideSleepAdaptationMode({
+      sleepStatus: 'adequate',
+      targetSession: speedSession,
+      sleepDebt: { lowOrShortLast3Days: 0, shortLast7Days: 0, sleepDebtActive: false, chronicShortSleep: false },
+      dualGuard: dgChronic,
+    });
+    assert.equal(decAdequate.mode, 'light');
+
+    // Saat sesi berupa recovery dengan isRealOverload (selama tidak short+debt), tidak memaksa rest -> pilih light
+    const recoverySession = makeSession({
+      id: 'rec-caution',
+      date: TODAY_ISO,
+      kind: 'recovery',
+      zone: 'easy',
+      name: 'Easy Run 30m',
+      durationMin: 30,
+      distanceKm: 4.5,
+    });
+    const decRecovery = decideSleepAdaptationMode({
+      sleepStatus: 'low',
+      targetSession: recoverySession,
+      sleepDebt: { lowOrShortLast3Days: 1, shortLast7Days: 0, sleepDebtActive: false, chronicShortSleep: false },
+      dualGuard: dgChronic,
+    });
+    assert.equal(decRecovery.mode, 'light');
+
+    // Saat ACWR 1.30–1.60 dengan ewmaChronic >= 30 dan tidur low, eskalasi bertahap ke light dulu
+    const dgMidOverload = evaluateDualGuardAcwr({ peakAcwr: 1.56, ewmaChronic: 35, weeklyRampPct: 12 });
+    assert.equal(dgMidOverload.isRealOverload, true);
+    assert.equal(
+      decideSleepAdaptationMode({
+        sleepStatus: 'low',
+        targetSession: speedSession,
+        sleepDebt: { lowOrShortLast3Days: 1, shortLast7Days: 0, sleepDebtActive: false, chronicShortSleep: false },
+        dualGuard: dgMidOverload,
+      }).mode,
+      'light',
+    );
+
+    // Saat ewmaChronic < 30 dan weeklyRampPct > 15%, isRealOverload harus false (cautionLowBaseline = true)
+    const dgRampLowChronic = evaluateDualGuardAcwr({ peakAcwr: 1.58, ewmaChronic: 20, weeklyRampPct: 22 });
+    assert.equal(dgRampLowChronic.isRealOverload, false);
+    assert.equal(dgRampLowChronic.cautionLowBaseline, true);
+    assert.equal(
+      decideSleepAdaptationMode({
+        sleepStatus: 'low',
+        targetSession: speedSession,
+        sleepDebt: { lowOrShortLast3Days: 1, shortLast7Days: 0, sleepDebtActive: false, chronicShortSleep: false },
+        dualGuard: dgRampLowChronic,
+      }).mode,
+      'light',
+    );
+  });
+
+  it('sleepDebtActive (>=2 hari low/short dalam 3 hari) dan chronicShortSleep (>=3 hari short dalam 7 hari)', () => {
+    let st = DEFAULT_SCHEDULE_STATE;
+    st = setSleepHistoryEntry(st, addDays(TODAY_ISO, -2), 'low');
+    st = setSleepHistoryEntry(st, addDays(TODAY_ISO, -1), 'short');
+    const debt2 = computeSleepDebtStatus(st.sleepHistory, TODAY_ISO, 'adequate');
+    assert.equal(debt2.lowOrShortLast3Days, 2);
+    assert.equal(debt2.sleepDebtActive, true);
+    assert.equal(debt2.chronicShortSleep, false);
+
+    st = setSleepHistoryEntry(st, addDays(TODAY_ISO, -5), 'short');
+    st = setSleepHistoryEntry(st, addDays(TODAY_ISO, -3), 'short');
+    const debtChronic = computeSleepDebtStatus(st.sleepHistory, TODAY_ISO, 'short');
+    assert.equal(debtChronic.shortLast7Days, 4);
+    assert.equal(debtChronic.chronicShortSleep, true);
+  });
+
+  it('mode rest menyetel TRIMP=0, memotong proyeksi ACWR 7 hari real-time, dan tidak dihitung missed', () => {
+    const historyWorkouts: Workout[] = Array.from({ length: 14 }, (_, idx) => ({
+      date: NOW - (14 - idx) * DAY_MS,
+      source: 'fit',
+      workoutType: idx % 3 === 0 ? 'tempo' : 'easy',
+      distanceKm: 6,
+      durationSec: 2200,
+      avgPaceSecPerKm: 365,
+      avgHr: 150,
+      maxHr: 168,
+      avgCadence: 168,
+      elevationGain: 15,
+      rpe: 6,
+      laps: [],
+    }));
+
+    const hrZones = resolveAdaptationHrZones(PROFILE, historyWorkouts);
+    const todaySpeed = makeSession({
+      id: 'spd-today',
+      date: TODAY_ISO,
+      kind: 'speed',
+      zone: 'interval',
+      name: 'Tempo 45 Menit',
+      durationMin: 45,
+      distanceKm: 7.5,
+      hr: [158, 172],
+    });
+    const restVariant = buildSessionVariant({
+      original: todaySpeed,
+      mode: 'rest',
+      hrZones,
+    });
+    assert.equal(restVariant.kind, 'rest');
+    assert.equal(restVariant.name, 'Rest (Istirahat)');
+    assert.equal(restVariant.durationMin, 0);
+    assert.equal(restVariant.distanceKm, 0);
+    assert.deepEqual(restVariant.structuredSteps, []);
+    assert.equal(
+      estimatePlannedSessionTrimpV2(restVariant, { restingHr: 58, maxHr: 186 }),
+      0,
+    );
+
+    const projBefore = projectEwmaAcwr7Days({
+      sessions: [todaySpeed],
+      workouts: historyWorkouts,
+      profile: PROFILE,
+      todayIso: TODAY_ISO,
+      now: NOW,
+    });
+    const projAfter = projectEwmaAcwr7Days({
+      sessions: [restVariant],
+      workouts: historyWorkouts,
+      profile: PROFILE,
+      todayIso: TODAY_ISO,
+      now: NOW,
+    });
+    assert.ok(projBefore && projAfter);
+    assert.ok(projAfter.projectedEndAcwr < projBefore.projectedEndAcwr);
+
+    // Pastikan sesi rest tidak pernah ditandai missed dan tidak masuk pembilang kepatuhan
+    const pastRest = { ...restVariant, date: addDays(TODAY_ISO, -1) };
+    const synced = syncMissedSchedules([pastRest], TODAY_ISO, [], {});
+    assert.equal(synced[0].status, 'upcoming');
+    const adherence = calcScheduleAdherence(synced, { todayIso: TODAY_ISO });
+    assert.equal(adherence.missedCount, 0);
+    assert.equal(adherence.totalProgramSessions, 0);
+  });
+});
+
+describe('Skema B+C+D: Swap Sesi Kunci (+1..+3, >=48j, <=H-4, Anti-Overload) & Rekalibrasi', () => {
+  const LIGHT_HISTORY: Workout[] = Array.from({ length: 12 }, (_, idx) => ({
+    date: NOW - (12 - idx) * DAY_MS,
+    source: 'fit',
+    workoutType: 'easy',
+    distanceKm: 5,
+    durationSec: 1800,
+    avgPaceSecPerKm: 360,
+    avgHr: 140,
+    maxHr: 155,
+    avgCadence: 165,
+    elevationGain: 10,
+    rpe: 4,
+    laps: [],
+  }));
+
+  it('memindahkan sesi Speed ke slot recovery aman (+1..+3 hari, >=48j dari sesi keras lain) dan mengembalikan partner saat Urungkan', () => {
+    const sSpeedToday = makeSession({
+      id: 'spd-tue',
+      date: TODAY_ISO,
+      kind: 'speed',
+      zone: 'interval',
+      name: 'Interval 5×600m',
+      durationMin: 36,
+      distanceKm: 5.5,
+      hr: [158, 172],
+    });
+    const sEasyWed = makeSession({
+      id: 'rec-wed',
+      date: addDays(TODAY_ISO, 1),
+      kind: 'recovery',
+      name: 'Easy Run 4km',
+      durationMin: 28,
+      distanceKm: 4.0,
+    });
+    const sLongSun = makeSession({
+      id: 'lng-sun',
+      date: addDays(TODAY_ISO, 5),
+      kind: 'long',
+      name: 'Long Run',
+      durationMin: 60,
+      distanceKm: 9.0,
+    });
+
+    const initialState: ScheduleState = {
+      ...DEFAULT_SCHEDULE_STATE,
+      customSessions: [sSpeedToday, sEasyWed, sLongSun],
+    };
+
+    const res = applyAdaptiveSleepSchedule({
+      state: initialState,
+      resolvedItems: initialState.customSessions!,
+      todayIso: TODAY_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY,
+      raceIso: addDays(TODAY_ISO, 30),
+      now: NOW,
+    });
+
+    assert.equal(res.changed, true);
+    assert.equal(res.mode, 'rest');
+    assert.equal(res.swappedWithDate, addDays(TODAY_ISO, 1));
+    const todayUpdated = res.state.customSessions?.find((s) => s.date === TODAY_ISO);
+    const wedUpdated = res.state.customSessions?.find((s) => s.date === addDays(TODAY_ISO, 1));
+    assert.equal(todayUpdated?.kind, 'rest');
+    assert.equal(wedUpdated?.kind, 'speed');
+    assert.equal(wedUpdated?.name, 'Interval 5×600m');
+    assert.equal(res.state.customSessions?.length, 3); // tidak menumpuk 2 sesi di 1 hari
+
+    // Urungkan (undo) memulihkan sesi hari ini & partner swap
+    const undoRes = applyAdaptiveSleepSchedule({
+      state: res.state,
+      resolvedItems: res.state.customSessions!,
+      todayIso: TODAY_ISO,
+      undo: true,
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY,
+      raceIso: addDays(TODAY_ISO, 30),
+      now: NOW,
+    });
+    assert.equal(undoRes.changed, true);
+    const restoredToday = undoRes.state.customSessions?.find((s) => s.date === TODAY_ISO);
+    const restoredWed = undoRes.state.customSessions?.find((s) => s.date === addDays(TODAY_ISO, 1));
+    assert.equal(restoredToday?.kind, 'speed');
+    assert.equal(restoredWed?.kind, 'recovery');
+    assert.equal(restoredToday?.sleepAdaptation, undefined);
+    assert.equal(restoredWed?.sleepAdaptation, undefined);
+  });
+
+  it('menghormati aturan >=48j dan hard stop <= H-4 sebelum lomba serta anti-overload pasca-swap', () => {
+    const hrZones = resolveAdaptationHrZones(PROFILE, LIGHT_HISTORY);
+    const sSpeedToday = makeSession({
+      id: 'spd-0',
+      date: TODAY_ISO,
+      kind: 'speed',
+      zone: 'interval',
+      name: 'Tempo 35m',
+      durationMin: 35,
+      distanceKm: 5.5,
+    });
+    const sRec1 = makeSession({ id: 'rec-1', date: addDays(TODAY_ISO, 1), kind: 'recovery' });
+    const sLong2 = makeSession({ id: 'lng-2', date: addDays(TODAY_ISO, 2), kind: 'long', durationMin: 60 });
+    const sRec3 = makeSession({ id: 'rec-3', date: addDays(TODAY_ISO, 3), kind: 'recovery' });
+
+    // Slot +1 (bersebelahan Long +2) dan +3 (bersebelahan Long +2) berjarak < 48j dari Long +2 -> semua ditolak!
+    const blocked48h = findKeySessionSwapSlot({
+      targetSession: sSpeedToday,
+      allSessions: [sSpeedToday, sRec1, sLong2, sRec3],
+      workouts: LIGHT_HISTORY,
+      profile: PROFILE,
+      todayIso: TODAY_ISO,
+      raceIso: addDays(TODAY_ISO, 25),
+      hrZones,
+      now: NOW,
+    });
+    assert.equal(blocked48h, null);
+
+    // Hard stop <= H-4 sebelum lomba (lomba pada +5 hari -> +1 berjarak H-4 -> ditolak)
+    const blockedRaceH4 = findKeySessionSwapSlot({
+      targetSession: sSpeedToday,
+      allSessions: [sSpeedToday, sRec1],
+      workouts: LIGHT_HISTORY,
+      profile: PROFILE,
+      todayIso: TODAY_ISO,
+      raceIso: addDays(TODAY_ISO, 5),
+      hrZones,
+      now: NOW,
+    });
+    assert.equal(blockedRaceH4, null);
+
+    // Easy/recovery tidak memindahkan hutang km ke hari berikutnya
+    const sEasyToday = makeSession({ id: 'rec-today', date: TODAY_ISO, kind: 'recovery', durationMin: 30, distanceKm: 4.5 });
+    let debtState = setSleepHistoryEntry(DEFAULT_SCHEDULE_STATE, addDays(TODAY_ISO, -1), 'short');
+    debtState = { ...debtState, customSessions: [sEasyToday, sRec1] };
+    const easyShortRes = applyAdaptiveSleepSchedule({
+      state: debtState,
+      resolvedItems: debtState.customSessions!,
+      todayIso: TODAY_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY,
+      now: NOW,
+    });
+    assert.equal(easyShortRes.mode, 'rest');
+    const nextDayAfterEasy = easyShortRes.state.customSessions?.find((s) => s.date === addDays(TODAY_ISO, 1));
+    assert.equal(nextDayAfterEasy?.distanceKm, 4.0); // tidak ditambah hutang km
+    assert.equal(nextDayAfterEasy?.durationMin, 30);
+  });
+
+  it('trigger rekalibrasi aktif jika chronicShortSleep atau kepatuhan sesi kunci 14h < 70%, kecuali <=14 hari jelang lomba', () => {
+    const key1Done = makeSession({ id: 'k1', date: addDays(TODAY_ISO, -10), kind: 'speed', status: 'completed' });
+    const key2Missed = makeSession({ id: 'k2', date: addDays(TODAY_ISO, -7), kind: 'long', status: 'missed' });
+    const key3Cancelled = makeSession({
+      id: 'k3',
+      date: addDays(TODAY_ISO, -3),
+      kind: 'rest',
+      durationMin: 0,
+      distanceKm: 0,
+      sleepAdaptation: {
+        mode: 'rest',
+        reason: 'Tidur pendek',
+        source: 'auto',
+        appliedForDate: addDays(TODAY_ISO, -3),
+        originalSnapshot: makeSession({ id: 'k3', date: addDays(TODAY_ISO, -3), kind: 'speed', durationMin: 35 }),
+      },
+    });
+
+    const compliance = evaluateKeySessionCompliance14d([key1Done, key2Missed, key3Cancelled], TODAY_ISO);
+    assert.equal(compliance.totalKeySessions, 3);
+    assert.equal(compliance.completedKeySessions, 1);
+    assert.equal(compliance.compliancePct, 33);
+    assert.equal(compliance.belowThreshold, true);
+
+    const recalFar = evaluateTargetRecalibration({
+      sessions: [key1Done, key2Missed, key3Cancelled],
+      todayIso: TODAY_ISO,
+      chronicShortSleep: false,
+      raceIso: addDays(TODAY_ISO, 35),
+    });
+    assert.equal(recalFar.suggested, true);
+    assert.ok(recalFar.options.some((o) => o.id === 'maintenance_week'));
+    assert.ok(recalFar.options.some((o) => o.id === 'repeat_block_week'));
+
+    const recalMid = evaluateTargetRecalibration({
+      sessions: [key1Done],
+      todayIso: TODAY_ISO,
+      chronicShortSleep: true,
+      raceIso: addDays(TODAY_ISO, 21),
+    });
+    assert.equal(recalMid.suggested, true);
+    assert.ok(recalMid.options.some((o) => o.id === 'adjust_target_pace'));
+
+    // Dikecualikan jika <= 14 hari sebelum hari lomba
+    const recalTaper = evaluateTargetRecalibration({
+      sessions: [key1Done, key2Missed, key3Cancelled],
+      todayIso: TODAY_ISO,
+      chronicShortSleep: true,
+      raceIso: addDays(TODAY_ISO, 10),
+    });
+    assert.equal(recalTaper.suggested, false);
+    assert.equal(recalTaper.suppressedByTaper, true);
+  });
+});
+
+describe('Regresi: Target Rest Hari Ini, Swap Partner, Legacy Cleanup & Manual Lock', () => {
+  const THU_ISO = '2026-12-17';
+  const FRI_ISO = '2026-12-18';
+  const SAT_ISO = '2026-12-19';
+  const THU_NOW = Date.UTC(2026, 11, 17, 7, 0, 0);
+
+  const LIGHT_HISTORY_THU: Workout[] = Array.from({ length: 12 }, (_, idx) => ({
+    date: THU_NOW - (12 - idx) * DAY_MS,
+    source: 'fit',
+    workoutType: 'easy',
+    distanceKm: 5,
+    durationSec: 1800,
+    avgPaceSecPerKm: 360,
+    avgHr: 140,
+    maxHr: 155,
+    avgCadence: 165,
+    elevationGain: 10,
+    rpe: 4,
+    laps: [],
+  }));
+
+  it('1) Kamis rest/kosong + Jumat Long + Sabtu Long: klik short 2x hanya mengubah Jumat, tidak pernah double Rest, dan Undo/Cukup memulihkan penuh', () => {
+    const friLong = makeSession({
+      id: 'fri-long',
+      date: FRI_ISO,
+      kind: 'long',
+      name: 'Long Run',
+      durationMin: 60,
+      distanceKm: 9.0,
+    });
+    const satLong = makeSession({
+      id: 'sat-long',
+      date: SAT_ISO,
+      kind: 'long',
+      name: 'Long Run Sabtu',
+      durationMin: 70,
+      distanceKm: 10.5,
+    });
+    const thuRest = makeSession({
+      id: 'thu-rest',
+      date: THU_ISO,
+      kind: 'rest',
+      name: 'Rest',
+      durationMin: 0,
+      distanceKm: 0,
+    });
+
+    // Buat sleep debt aktif agar mode Rest terpicu untuk Jumat
+    const st0: ScheduleState = {
+      ...setSleepHistoryEntry(DEFAULT_SCHEDULE_STATE, addDays(THU_ISO, -1), 'short'),
+      customSessions: [thuRest, friLong, satLong],
+    };
+
+    const first = applyAdaptiveSleepSchedule({
+      state: st0,
+      resolvedItems: st0.customSessions!,
+      todayIso: THU_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    assert.equal(first.targetDate, FRI_ISO);
+    assert.equal(first.mode, 'rest');
+
+    // Klik short kedua kali pada hari Kamis tetap mengunci target ke Jumat, bukan merembet ke Sabtu
+    const second = applyAdaptiveSleepSchedule({
+      state: first.state,
+      resolvedItems: first.state.customSessions!,
+      todayIso: THU_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    assert.equal(second.targetDate, FRI_ISO);
+    const friAfter2 = second.state.customSessions?.find((s) => s.date === FRI_ISO);
+    const satAfter2 = second.state.customSessions?.find((s) => s.date === SAT_ISO);
+    assert.equal(friAfter2?.kind, 'rest');
+    assert.equal(friAfter2?.sleepAdaptation?.appliedOnDate, THU_ISO);
+    assert.equal(satAfter2?.kind, 'long');
+    assert.equal(satAfter2?.sleepAdaptation, undefined);
+
+    // Undo menghapus sleepHistory Kamis dan memulihkan Jumat ke originalSnapshot
+    const undone = applyAdaptiveSleepSchedule({
+      state: second.state,
+      resolvedItems: second.state.customSessions!,
+      todayIso: THU_ISO,
+      undo: true,
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    assert.equal(undone.changed, true);
+    assert.equal(undone.state.sleepHistory?.[THU_ISO], undefined);
+    const friRestored = undone.state.customSessions?.find((s) => s.date === FRI_ISO);
+    assert.equal(friRestored?.kind, 'long');
+    assert.equal(friRestored?.name, 'Long Run');
+    assert.equal(friRestored?.sleepAdaptation, undefined);
+
+    // Terapkan lagi lalu klik adequate ("Cukup") juga memulihkan Jumat
+    const third = applyAdaptiveSleepSchedule({
+      state: st0,
+      resolvedItems: st0.customSessions!,
+      todayIso: THU_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    const backAdequate = applyAdaptiveSleepSchedule({
+      state: third.state,
+      resolvedItems: third.state.customSessions!,
+      todayIso: THU_ISO,
+      sleepStatus: 'adequate',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    assert.equal(backAdequate.changed, true);
+    const friAdequate = backAdequate.state.customSessions?.find((s) => s.date === FRI_ISO);
+    assert.equal(friAdequate?.kind, 'long');
+    assert.equal(friAdequate?.sleepAdaptation, undefined);
+  });
+
+  it('2) Kamis rest + Jumat Speed + Sabtu Recovery: klik short 2x tidak menghilangkan sesi Speed hasil swap, dan Undo memulihkan Jumat Speed + Sabtu Recovery', () => {
+    const thuRest = makeSession({
+      id: 'thu-rest',
+      date: THU_ISO,
+      kind: 'rest',
+      name: 'Rest',
+      durationMin: 0,
+      distanceKm: 0,
+    });
+    const friSpeed = makeSession({
+      id: 'fri-speed',
+      date: FRI_ISO,
+      kind: 'speed',
+      zone: 'interval',
+      name: 'Interval 6×400m',
+      durationMin: 40,
+      distanceKm: 6.0,
+      hr: [158, 172],
+    });
+    const satRecovery = makeSession({
+      id: 'sat-rec',
+      date: SAT_ISO,
+      kind: 'recovery',
+      name: 'Easy Recovery',
+      durationMin: 30,
+      distanceKm: 4.5,
+    });
+
+    const st0: ScheduleState = {
+      ...DEFAULT_SCHEDULE_STATE,
+      customSessions: [thuRest, friSpeed, satRecovery],
+    };
+
+    const first = applyAdaptiveSleepSchedule({
+      state: st0,
+      resolvedItems: st0.customSessions!,
+      todayIso: THU_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      raceIso: addDays(THU_ISO, 30),
+      now: THU_NOW,
+    });
+    assert.equal(first.targetDate, FRI_ISO);
+    assert.equal(first.swappedWithDate, SAT_ISO);
+
+    const second = applyAdaptiveSleepSchedule({
+      state: first.state,
+      resolvedItems: first.state.customSessions!,
+      todayIso: THU_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      raceIso: addDays(THU_ISO, 30),
+      now: THU_NOW,
+    });
+    assert.equal(second.targetDate, FRI_ISO);
+    const friAfter2 = second.state.customSessions?.find((s) => s.date === FRI_ISO);
+    const satAfter2 = second.state.customSessions?.find((s) => s.date === SAT_ISO);
+    assert.equal(friAfter2?.kind, 'rest');
+    assert.equal(satAfter2?.kind, 'speed');
+    assert.equal(satAfter2?.name, 'Interval 6×400m');
+
+    const undone = applyAdaptiveSleepSchedule({
+      state: second.state,
+      resolvedItems: second.state.customSessions!,
+      todayIso: THU_ISO,
+      undo: true,
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      raceIso: addDays(THU_ISO, 30),
+      now: THU_NOW,
+    });
+    const friRestored = undone.state.customSessions?.find((s) => s.date === FRI_ISO);
+    const satRestored = undone.state.customSessions?.find((s) => s.date === SAT_ISO);
+    assert.equal(friRestored?.kind, 'speed');
+    assert.equal(friRestored?.sleepAdaptation, undefined);
+    assert.equal(satRestored?.kind, 'recovery');
+    assert.equal(satRestored?.sleepAdaptation, undefined);
+  });
+
+  it('3) Data korup lama tanpa appliedOnDate (double Rest Jumat & Sabtu): Undo memulihkan keduanya & revertSingleSessionSleepAdaptation memulihkan per sesi', () => {
+    const origFri = makeSession({
+      id: 'fri-orig',
+      date: FRI_ISO,
+      kind: 'long',
+      name: 'Long Run Jumat',
+      durationMin: 60,
+      distanceKm: 9.0,
+    });
+    const origSat = makeSession({
+      id: 'sat-orig',
+      date: SAT_ISO,
+      kind: 'speed',
+      name: 'Tempo Sabtu',
+      durationMin: 40,
+      distanceKm: 6.5,
+    });
+    const legacyDoubleRest: ScheduleState = {
+      ...DEFAULT_SCHEDULE_STATE,
+      customSessions: [
+        makeSession({
+          id: 'fri-orig',
+          date: FRI_ISO,
+          kind: 'rest',
+          name: 'Rest (Istirahat)',
+          durationMin: 0,
+          distanceKm: 0,
+          sleepAdaptation: {
+            mode: 'rest',
+            reason: 'Legacy Rest 1',
+            source: 'auto',
+            appliedForDate: FRI_ISO,
+            originalSnapshot: origFri,
+          },
+        }),
+        makeSession({
+          id: 'sat-orig',
+          date: SAT_ISO,
+          kind: 'rest',
+          name: 'Rest (Istirahat)',
+          durationMin: 0,
+          distanceKm: 0,
+          sleepAdaptation: {
+            mode: 'rest',
+            reason: 'Legacy Rest 2',
+            source: 'auto',
+            appliedForDate: SAT_ISO,
+            originalSnapshot: origSat,
+          },
+        }),
+      ],
+    };
+
+    const singleRevert = revertSingleSessionSleepAdaptation(
+      legacyDoubleRest,
+      SAT_ISO,
+      LIGHT_HISTORY_THU,
+    );
+    assert.equal(singleRevert.changed, true);
+    assert.equal(
+      singleRevert.state.customSessions?.find((s) => s.date === SAT_ISO)?.kind,
+      'speed',
+    );
+    assert.equal(
+      singleRevert.state.customSessions?.find((s) => s.date === FRI_ISO)?.kind,
+      'rest',
+    );
+
+    assert.equal(
+      findRevertibleAdaptations(legacyDoubleRest, THU_ISO, LIGHT_HISTORY_THU, {
+        includeLegacyFutureFallback: true,
+      }).length,
+      2,
+    );
+
+    const fullUndo = applyAdaptiveSleepSchedule({
+      state: legacyDoubleRest,
+      resolvedItems: legacyDoubleRest.customSessions!,
+      todayIso: THU_ISO,
+      undo: true,
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    assert.equal(fullUndo.changed, true);
+    assert.equal(
+      fullUndo.state.customSessions?.find((s) => s.date === FRI_ISO)?.kind,
+      'long',
+    );
+    assert.equal(
+      fullUndo.state.customSessions?.find((s) => s.date === SAT_ISO)?.kind,
+      'speed',
+    );
+  });
+
+  it('4) updateCustomSession dengan manualLocked: true pada salah satu sisi swap membersihkan tautan swap partner', () => {
+    const friSpeed = makeSession({
+      id: 'fri-spd',
+      date: FRI_ISO,
+      kind: 'speed',
+      name: 'Interval 4×800m',
+      durationMin: 40,
+      distanceKm: 6.0,
+    });
+    const satRec = makeSession({
+      id: 'sat-rec',
+      date: SAT_ISO,
+      kind: 'recovery',
+      name: 'Easy Run',
+      durationMin: 30,
+      distanceKm: 4.5,
+    });
+    const swapped = applyAdaptiveSleepSchedule({
+      state: { ...DEFAULT_SCHEDULE_STATE, customSessions: [friSpeed, satRec] },
+      resolvedItems: [friSpeed, satRec],
+      todayIso: THU_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      raceIso: addDays(THU_ISO, 30),
+      now: THU_NOW,
+    });
+    const friSwapped = swapped.state.customSessions!.find((s) => s.date === FRI_ISO)!;
+    const satSwapped = swapped.state.customSessions!.find((s) => s.date === SAT_ISO)!;
+    assert.ok(friSwapped.sleepAdaptation?.swappedWithDate);
+    assert.ok(satSwapped.sleepAdaptation?.swappedWithDate);
+
+    // Edit manual pada partner Sabtu memutuskan tautan swap di Jumat juga
+    const lockedSatState = updateCustomSession(swapped.state, satSwapped.id, {
+      name: 'Speed Edit Manual',
+      manualLocked: true,
+    });
+    const friAfterLock = lockedSatState.customSessions!.find((s) => s.id === friSwapped.id)!;
+    const satAfterLock = lockedSatState.customSessions!.find((s) => s.id === satSwapped.id)!;
+    assert.equal(satAfterLock.sleepAdaptation, undefined);
+    assert.equal(friAfterLock.sleepAdaptation?.swappedWithDate, undefined);
+    assert.equal(friAfterLock.sleepAdaptation?.swappedSessionId, undefined);
+    assert.equal(friAfterLock.sleepAdaptation?.mode, 'rest');
+
+    // Undo pada Jumat hanya memulihkan Jumat dan tidak menimpa Sabtu yang sudah manualLocked
+    const undoFri = applyAdaptiveSleepSchedule({
+      state: lockedSatState,
+      resolvedItems: lockedSatState.customSessions!,
+      todayIso: THU_ISO,
+      undo: true,
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    assert.equal(undoFri.state.customSessions!.find((s) => s.date === FRI_ISO)?.kind, 'speed');
+    assert.equal(
+      undoFri.state.customSessions!.find((s) => s.date === SAT_ISO)?.name,
+      'Speed Edit Manual',
+    );
+  });
+
+  it('5) Kamis short (Speed Jumat swap ke Sabtu), lalu di hari Sabtu input short kemudian adequate: Speed kembali utuh di Sabtu (bukan Recovery)', () => {
+    const friSpeed = makeSession({
+      id: 'fri-spd',
+      date: FRI_ISO,
+      kind: 'speed',
+      zone: 'interval',
+      name: 'Interval 5×600m',
+      durationMin: 38,
+      distanceKm: 5.5,
+      hr: [158, 172],
+    });
+    const satRec = makeSession({
+      id: 'sat-rec',
+      date: SAT_ISO,
+      kind: 'recovery',
+      name: 'Easy Run',
+      durationMin: 30,
+      distanceKm: 4.5,
+    });
+
+    const thuRes = applyAdaptiveSleepSchedule({
+      state: { ...DEFAULT_SCHEDULE_STATE, customSessions: [friSpeed, satRec] },
+      resolvedItems: [friSpeed, satRec],
+      todayIso: THU_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      raceIso: addDays(THU_ISO, 30),
+      now: THU_NOW,
+    });
+    assert.equal(thuRes.swappedWithDate, SAT_ISO);
+
+    // Di hari Sabtu (hari ke-2), sesi Speed berada di Sabtu dan masih membawa previousAdaptation swap
+    const satNow = THU_NOW + 2 * DAY_MS;
+    const satShort = applyAdaptiveSleepSchedule({
+      state: thuRes.state,
+      resolvedItems: thuRes.state.customSessions!,
+      todayIso: SAT_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      raceIso: addDays(SAT_ISO, 28),
+      now: satNow,
+    });
+    assert.equal(satShort.targetDate, SAT_ISO);
+    const satAfterShort = satShort.state.customSessions!.find((s) => s.date === SAT_ISO);
+    assert.ok(satAfterShort?.sleepAdaptation?.previousAdaptation);
+
+    // Klik adequate pada hari Sabtu memulihkan Speed hasil swap di Sabtu, bukan Recovery asli sebelum swap
+    const satAdequate = applyAdaptiveSleepSchedule({
+      state: satShort.state,
+      resolvedItems: satShort.state.customSessions!,
+      todayIso: SAT_ISO,
+      sleepStatus: 'adequate',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      raceIso: addDays(SAT_ISO, 28),
+      now: satNow,
+    });
+    const satRestored = satAdequate.state.customSessions!.find((s) => s.date === SAT_ISO);
+    assert.equal(satRestored?.kind, 'speed');
+    assert.equal(satRestored?.name, 'Interval 5×600m');
+    assert.equal(satRestored?.sleepAdaptation?.swappedWithDate, FRI_ISO);
+  });
+
+  it('6) Kamis input short untuk sesi Jumat, lalu di hari Jumat input adequate / Urungkan: sesi Jumat kembali ke rencana asli', () => {
+    const friLong = makeSession({
+      id: 'fri-long-next',
+      date: FRI_ISO,
+      kind: 'long',
+      name: 'Long Run 9km',
+      durationMin: 60,
+      distanceKm: 9.0,
+    });
+    const thuRest = makeSession({
+      id: 'thu-rest-only',
+      date: THU_ISO,
+      kind: 'rest',
+      name: 'Rest',
+      durationMin: 0,
+      distanceKm: 0,
+    });
+
+    const thuRes = applyAdaptiveSleepSchedule({
+      state: { ...DEFAULT_SCHEDULE_STATE, customSessions: [thuRest, friLong] },
+      resolvedItems: [thuRest, friLong],
+      todayIso: THU_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    assert.equal(thuRes.targetDate, FRI_ISO);
+
+    const friCtx = inspectAdaptiveSleepContext({
+      state: thuRes.state,
+      resolvedItems: thuRes.state.customSessions!,
+      sleepStatus: null,
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      todayIso: FRI_ISO,
+      now: THU_NOW + DAY_MS,
+    });
+    assert.equal(friCtx.targetDate, FRI_ISO);
+    assert.ok(friCtx.activeAdaptation);
+
+    const friAdequate = applyAdaptiveSleepSchedule({
+      state: thuRes.state,
+      resolvedItems: thuRes.state.customSessions!,
+      todayIso: FRI_ISO,
+      sleepStatus: 'adequate',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW + DAY_MS,
+    });
+    assert.equal(friAdequate.changed, true);
+    const friRestored = friAdequate.state.customSessions!.find((s) => s.date === FRI_ISO);
+    assert.equal(friRestored?.kind, 'long');
+    assert.equal(friRestored?.name, 'Long Run 9km');
+    assert.equal(friRestored?.sleepAdaptation, undefined);
+  });
+
+  it('7) Sesi rest yang dicentang selesai di done[id] tetap tidak memblokir Undo atau ganti mode tidur', () => {
+    const friLong = makeSession({
+      id: 'fri-long-rest-checked',
+      date: FRI_ISO,
+      kind: 'long',
+      name: 'Long Run',
+      durationMin: 60,
+      distanceKm: 9.0,
+    });
+    const thuRest = makeSession({
+      id: 'thu-rest-checked',
+      date: THU_ISO,
+      kind: 'rest',
+      name: 'Rest',
+      durationMin: 0,
+      distanceKm: 0,
+    });
+
+    // Buat sleep debt aktif agar mode Rest terpicu pada hari Jumat
+    const st0: ScheduleState = {
+      ...setSleepHistoryEntry(DEFAULT_SCHEDULE_STATE, addDays(THU_ISO, -1), 'short'),
+      customSessions: [thuRest, friLong],
+    };
+    const adapted = applyAdaptiveSleepSchedule({
+      state: st0,
+      resolvedItems: st0.customSessions!,
+      todayIso: THU_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    assert.equal(adapted.mode, 'rest');
+
+    const friAdaptedRest = adapted.state.customSessions!.find((s) => s.id === 'fri-long-rest-checked')!;
+    assert.equal(friAdaptedRest.kind, 'rest');
+
+    // Simulasikan pengguna mencentang kartu Istirahat di tab Jadwal (done[id] = true)
+    const stateWithCheckedRest: ScheduleState = {
+      ...adapted.state,
+      done: {
+        ...adapted.state.done,
+        [friAdaptedRest.id]: true,
+      },
+    };
+
+    // Guard proteksi tidak boleh menganggap sesi rest tercentang sebagai sesi selesai/terproteksi
+    assert.equal(
+      isSessionProtectedFromSleepAdaptation(friAdaptedRest, LIGHT_HISTORY_THU, stateWithCheckedRest.done),
+      false,
+    );
+
+    // Undo harus tetap berjalan dan memulihkan sesi Long Run asli serta membersihkan done[id] rest
+    const undone = applyAdaptiveSleepSchedule({
+      state: stateWithCheckedRest,
+      resolvedItems: stateWithCheckedRest.customSessions!,
+      todayIso: THU_ISO,
+      undo: true,
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    assert.equal(undone.changed, true);
+    const restoredAfterUndo = undone.state.customSessions!.find((s) => s.id === 'fri-long-rest-checked');
+    assert.equal(restoredAfterUndo?.kind, 'long');
+    assert.equal(restoredAfterUndo?.name, 'Long Run');
+    assert.equal(undone.state.done['fri-long-rest-checked'], undefined);
+
+    // Ganti mode dari 'rest' ke 'adequate' saat kartu rest tercentang juga harus memulihkan penuh
+    const switchedAdequate = applyAdaptiveSleepSchedule({
+      state: stateWithCheckedRest,
+      resolvedItems: stateWithCheckedRest.customSessions!,
+      todayIso: THU_ISO,
+      sleepStatus: 'adequate',
+      profile: PROFILE,
+      workouts: LIGHT_HISTORY_THU,
+      now: THU_NOW,
+    });
+    assert.equal(switchedAdequate.changed, true);
+    const restoredAfterAdequate = switchedAdequate.state.customSessions!.find(
+      (s) => s.id === 'fri-long-rest-checked',
+    );
+    assert.equal(restoredAfterAdequate?.kind, 'long');
+    assert.equal(restoredAfterAdequate?.sleepAdaptation, undefined);
+    assert.equal(switchedAdequate.state.done['fri-long-rest-checked'], undefined);
+  });
+});
+
+describe('Proyeksi ACWR 7 Hari Dinamis per Mode (Normal / Ringan / Rest)', () => {
+  const PROJ_TODAY = '2026-12-17';
+  const PROJ_NOW = Date.UTC(2026, 11, 17, 7, 0, 0);
+
+  // Buat riwayat 28 hari dengan 3 hari terakhir berintensitas tinggi agar ACWR awal >= 1.50
+  const HIGH_LOAD_WORKOUTS: Workout[] = [
+    ...Array.from({ length: 24 }, (_, idx) => ({
+      date: PROJ_NOW - (27 - idx) * DAY_MS,
+      source: 'fit' as const,
+      workoutType: 'easy' as const,
+      distanceKm: idx % 2 === 0 ? 4 : 0.1,
+      durationSec: idx % 2 === 0 ? 1500 : 1200,
+      avgPaceSecPerKm: 375,
+      avgHr: 138,
+      maxHr: 152,
+      avgCadence: 165,
+      elevationGain: 10,
+      rpe: 4,
+      laps: [],
+    })),
+    ...[3, 2, 1].map((dAgo) => ({
+      date: PROJ_NOW - dAgo * DAY_MS,
+      source: 'fit' as const,
+      workoutType: 'interval' as const,
+      distanceKm: 10,
+      durationSec: 3600,
+      avgPaceSecPerKm: 300,
+      avgHr: 174,
+      maxHr: 185,
+      avgCadence: 180,
+      elevationGain: 25,
+      rpe: 8,
+      laps: [],
+    })),
+  ];
+
+  it('menghasilkan projectedAcwr berbeda & menurun monoton: Normal > Ringan > Rest (TRIMP = 0)', () => {
+    const targetSession = makeSession({
+      id: 'today-speed',
+      date: PROJ_TODAY,
+      kind: 'speed',
+      name: 'Tempo 40m',
+      durationMin: 40,
+      distanceKm: 7.0,
+    });
+    const nextEasy = makeSession({
+      id: 'tom-easy',
+      date: addDays(PROJ_TODAY, 1),
+      kind: 'recovery',
+      name: 'Easy 30m',
+      durationMin: 30,
+      distanceKm: 4.5,
+    });
+
+    const workloadV2 = calcWorkloadMetricsV2(HIGH_LOAD_WORKOUTS, PROFILE, PROJ_NOW);
+    assert.ok(workloadV2.ewmaAcwr != null && workloadV2.ewmaAcwr >= 1.3);
+
+    const normalProj = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [targetSession, nextEasy],
+      targetDate: PROJ_TODAY,
+      targetSession,
+      mode: 'normal',
+      workouts: HIGH_LOAD_WORKOUTS,
+      profile: PROFILE,
+      todayIso: PROJ_TODAY,
+      now: PROJ_NOW,
+    })!;
+    const lightProj = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [targetSession, nextEasy],
+      targetDate: PROJ_TODAY,
+      targetSession,
+      mode: 'light',
+      workouts: HIGH_LOAD_WORKOUTS,
+      profile: PROFILE,
+      todayIso: PROJ_TODAY,
+      now: PROJ_NOW,
+    })!;
+    const restProj = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [targetSession, nextEasy],
+      targetDate: PROJ_TODAY,
+      targetSession,
+      mode: 'rest',
+      workouts: HIGH_LOAD_WORKOUTS,
+      profile: PROFILE,
+      todayIso: PROJ_TODAY,
+      now: PROJ_NOW,
+    })!;
+
+    assert.equal(restProj.targetDayTrimp, 0);
+    assert.ok(normalProj.targetDayTrimp > lightProj.targetDayTrimp);
+    assert.ok(lightProj.targetDayTrimp > restProj.targetDayTrimp);
+    assert.ok(
+      normalProj.projectedAcwr > lightProj.projectedAcwr,
+      `Expected normal (${normalProj.projectedAcwr}) > light (${lightProj.projectedAcwr})`,
+    );
+    assert.ok(
+      lightProj.projectedAcwr > restProj.projectedAcwr,
+      `Expected light (${lightProj.projectedAcwr}) > rest (${restProj.projectedAcwr})`,
+    );
+  });
+
+  it('tetap membedakan Normal > Ringan > Rest meski sesi asli 15 menit atau ada jalan kaki tercatat hari ini', () => {
+    const walkToday: Workout = {
+      date: PROJ_NOW - 60 * 60 * 1000,
+      source: 'manual',
+      workoutType: 'walk',
+      distanceKm: 2,
+      durationSec: 1200,
+      avgPaceSecPerKm: 600,
+      avgHr: 105,
+      maxHr: 118,
+      avgCadence: 112,
+      elevationGain: 0,
+      rpe: 2,
+      laps: [],
+    };
+    const workoutsWithWalk = [...HIGH_LOAD_WORKOUTS, walkToday];
+    const shortEasy = makeSession({
+      id: 'today-15m',
+      date: PROJ_TODAY,
+      kind: 'recovery',
+      name: 'Easy 15m',
+      durationMin: 15,
+      distanceKm: 2.2,
+    });
+    const workloadV2 = calcWorkloadMetricsV2(workoutsWithWalk, PROFILE, PROJ_NOW);
+
+    const pNormal = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [shortEasy],
+      targetDate: PROJ_TODAY,
+      targetSession: shortEasy,
+      mode: 'normal',
+      workouts: workoutsWithWalk,
+      profile: PROFILE,
+      todayIso: PROJ_TODAY,
+      now: PROJ_NOW,
+    })!;
+    const pLight = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [shortEasy],
+      targetDate: PROJ_TODAY,
+      targetSession: shortEasy,
+      mode: 'light',
+      severeRecovery: true,
+      workouts: workoutsWithWalk,
+      profile: PROFILE,
+      todayIso: PROJ_TODAY,
+      now: PROJ_NOW,
+    })!;
+    const pRest = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [shortEasy],
+      targetDate: PROJ_TODAY,
+      targetSession: shortEasy,
+      mode: 'rest',
+      workouts: workoutsWithWalk,
+      profile: PROFILE,
+      todayIso: PROJ_TODAY,
+      now: PROJ_NOW,
+    })!;
+
+    assert.equal(pRest.targetDayTrimp, 0);
+    assert.ok(pNormal.projectedAcwr > pLight.projectedAcwr);
+    assert.ok(pLight.projectedAcwr > pRest.projectedAcwr);
+    assert.ok(pRest.projectedAcwr <= pLight.projectedAcwr && pLight.projectedAcwr <= pNormal.projectedAcwr);
+  });
+
+  it('puncak proyeksi Long Run hari ke-+4/+5 tidak memaksa sesi hari ini menjadi Rest saat ACWR hari ini masih aman', () => {
+    // Riwayat stabil dengan chronic >= 30 dan ACWR saat ini ~1.05
+    const steadyMature: Workout[] = Array.from({ length: 28 }, (_, idx) => ({
+      date: PROJ_NOW - (28 - idx) * DAY_MS,
+      source: 'fit' as const,
+      workoutType: 'easy' as const,
+      distanceKm: idx % 2 === 0 ? 6 : 0.1,
+      durationSec: idx % 2 === 0 ? 2400 : 1800,
+      avgPaceSecPerKm: 400,
+      avgHr: 146,
+      maxHr: 160,
+      avgCadence: 168,
+      elevationGain: 15,
+      rpe: 5,
+      laps: [],
+    }));
+
+    const todayEasy = makeSession({
+      id: 'today-easy-safe',
+      date: PROJ_TODAY,
+      kind: 'recovery',
+      name: 'Easy Run 25m',
+      durationMin: 25,
+      distanceKm: 3.5,
+    });
+    const futureHugeLong = makeSession({
+      id: 'day4-long-huge',
+      date: addDays(PROJ_TODAY, 4),
+      kind: 'long',
+      name: 'Long Run Ekstra 180m',
+      durationMin: 180,
+      distanceKm: 24,
+    });
+
+    const res = applyAdaptiveSleepSchedule({
+      state: { ...DEFAULT_SCHEDULE_STATE, customSessions: [todayEasy, futureHugeLong] },
+      resolvedItems: [todayEasy, futureHugeLong],
+      todayIso: PROJ_TODAY,
+      sleepStatus: 'adequate',
+      profile: PROFILE,
+      workouts: steadyMature,
+      now: PROJ_NOW,
+    });
+
+    assert.equal(res.mode, 'normal');
+    assert.equal(res.adaptedSession?.kind, 'recovery');
+  });
+});
+
+describe('Preservasi Detail Panduan Sesi pada Mode Adaptasi (Normal / Ringan / Rest)', () => {
+  const GUIDE_TODAY = '2026-12-17';
+  const GUIDE_NOW = Date.UTC(2026, 11, 17, 7, 0, 0);
+  const HRR_PROFILE: UserProfile = {
+    ...PROFILE,
+    restingHr: 59,
+    maxHr: 195,
+    hrMethod: 'hrr',
+  };
+
+  it("mode = 'light' mempertahankan Pemanasan -> Inti -> Pendinginan, menyesuaikan repetisi/HR dinamis, catatan teknik, & ringkasan perubahan", () => {
+    const hrZones = resolveAdaptationHrZones(HRR_PROFILE, []);
+    const intervalSession: PlanSession = {
+      id: 'int-guide-1',
+      weekNo: 4,
+      phase: 'build',
+      kind: 'speed',
+      zone: 'interval',
+      name: 'Interval 6×400m',
+      date: GUIDE_TODAY,
+      baseDate: GUIDE_TODAY,
+      distanceKm: 6.0,
+      durationMin: 40,
+      hr: [168, 181],
+      steps: [
+        'Pemanasan: 10:00 · Zona 1',
+        '6× [Lari 2:00 (168–181 bpm) + Jalan 2:00 (Z1)]',
+        'Pendinginan: 6:00 · Zona 1',
+      ],
+      note: 'Kadens & Postur: Jaga kadens 174 spm dan mendarat halus untuk melindungi shin-splints.',
+      structuredSteps: [
+        {
+          id: 'w1',
+          type: 'step',
+          kind: 'warmup',
+          durationType: 'time',
+          durationValue: 600,
+          targetType: 'hr_zone',
+          hrZone: 1,
+          note: 'Jog ringan bertahap + aktivasi engkel berdiri',
+        },
+        {
+          id: 'rep1',
+          type: 'repeat',
+          count: 6,
+          steps: [
+            {
+              id: 'run1',
+              type: 'step',
+              kind: 'run',
+              durationType: 'time',
+              durationValue: 120,
+              targetType: 'custom_hr',
+              hrRange: [168, 181],
+              note: 'Langkah lincah tanpa memanjang di depan pinggul',
+            },
+            {
+              id: 'rec1',
+              type: 'step',
+              kind: 'recover',
+              durationType: 'time',
+              durationValue: 120,
+              targetType: 'hr_zone',
+              hrZone: 1,
+            },
+          ],
+        },
+        {
+          id: 'c1',
+          type: 'step',
+          kind: 'cooldown',
+          durationType: 'time',
+          durationValue: 360,
+          targetType: 'hr_zone',
+          hrZone: 1,
+          note: 'Jalan santai + calf stretch berdiri',
+        },
+      ],
+    };
+
+    const light = buildSessionVariant({
+      original: intervalSession,
+      mode: 'light',
+      hrZones,
+      severeRecovery: false,
+    });
+
+    assert.ok(light.steps.length >= 3);
+    assert.ok(light.steps.some((s) => /Pemanasan/i.test(s)));
+    assert.ok(light.steps.some((s) => /Pendinginan/i.test(s)));
+    assert.ok(light.structuredSteps && light.structuredSteps.some((b) => b.type === 'step' && b.kind === 'warmup'));
+    assert.ok(light.structuredSteps && light.structuredSteps.some((b) => b.type === 'step' && b.kind === 'cooldown'));
+
+    assert.equal(light.structuredSteps?.some((b) => b.type === 'repeat'), false);
+    assert.equal(light.sessionPattern, 'easy');
+    assert.deepEqual(light.hr, hrZones.z2Range);
+    assert.ok((light.targetRpe?.[1] ?? 99) <= 4);
+    assert.ok(!/6×400|interval/i.test(light.name));
+
+    assert.ok(light.note?.includes('Penyesuaian Ringan'));
+    assert.ok(light.note?.includes('Dialihkan penuh ke Easy Run Z2'));
+    assert.ok(light.note?.includes('HR dijaga di Z2'));
+    assert.ok(!light.note?.includes('shin-splints'));
+    assert.ok((light.durationMin ?? 99) < 40);
+
+    // Easy + Strides mempertahankan tahapan Easy + catatan teknik tanpa menyisakan strides
+    const easyStrides: PlanSession = {
+      id: 'easy-strides-guide',
+      weekNo: 4,
+      phase: 'build',
+      kind: 'recovery',
+      zone: 'easy',
+      name: 'Easy Run + Strides',
+      date: GUIDE_TODAY,
+      baseDate: GUIDE_TODAY,
+      distanceKm: 5.0,
+      durationMin: 35,
+      hr: hrZones.z1z2Range,
+      steps: ['25 menit easy run', '4 × 20 dtk strides rileks'],
+      note: 'Teknik Napas: Pola 3:4 nyaman & jaga kadens 166 spm.',
+      structuredSteps: [
+        {
+          id: 'ew',
+          type: 'step',
+          kind: 'warmup',
+          durationType: 'time',
+          durationValue: 300,
+          targetType: 'hr_zone',
+          hrZone: 1,
+        },
+        {
+          id: 'em',
+          type: 'step',
+          kind: 'run',
+          durationType: 'time',
+          durationValue: 1500,
+          targetType: 'hr_zone',
+          hrZone: 2,
+        },
+        {
+          id: 'es',
+          type: 'repeat',
+          count: 4,
+          steps: [
+            {
+              id: 'esr',
+              type: 'step',
+              kind: 'run',
+              durationType: 'time',
+              durationValue: 20,
+              targetType: 'none',
+              note: 'Strides akselerasi halus',
+            },
+            {
+              id: 'esc',
+              type: 'step',
+              kind: 'recover',
+              durationType: 'time',
+              durationValue: 40,
+              targetType: 'none',
+            },
+          ],
+        },
+        {
+          id: 'ec',
+          type: 'step',
+          kind: 'cooldown',
+          durationType: 'time',
+          durationValue: 300,
+          targetType: 'hr_zone',
+          hrZone: 1,
+        },
+      ],
+    };
+
+    const lightEasy = buildSessionVariant({
+      original: easyStrides,
+      mode: 'light',
+      hrZones,
+    });
+    assert.ok(!/stride/i.test(lightEasy.name));
+    assert.ok(lightEasy.steps.every((line) => !/stride/i.test(line)));
+    assert.ok(lightEasy.steps.some((s) => /Pemanasan/i.test(s)));
+    assert.ok(lightEasy.steps.some((s) => /Pendinginan/i.test(s)));
+    assert.ok(lightEasy.note?.includes('Strides dihilangkan'));
+    assert.ok(lightEasy.note?.includes('kadens 166 spm'));
+  });
+
+  it("mode = 'rest' menyediakan panduan pemulihan aktif terstruktur sambil menjaga TRIMP=0 dan structuredSteps=[]", () => {
+    const hrZones = resolveAdaptationHrZones(HRR_PROFILE, []);
+    const orig = makeSession({
+      id: 'spd-rest-guide',
+      date: GUIDE_TODAY,
+      kind: 'speed',
+      name: 'Tempo 40m',
+      durationMin: 40,
+      distanceKm: 6.5,
+      hr: [155, 170],
+    });
+
+    const rest = buildSessionVariant({
+      original: orig,
+      mode: 'rest',
+      hrZones,
+    });
+
+    assert.equal(rest.kind, 'rest');
+    assert.equal(rest.durationMin, 0);
+    assert.equal(rest.distanceKm, 0);
+    assert.deepEqual(rest.structuredSteps, []);
+    assert.equal(estimatePlannedSessionTrimpV2(rest, { restingHr: 59, maxHr: 195 }), 0);
+    assert.ok(rest.steps.length >= 3);
+    assert.ok(rest.steps.some((s) => /tidur|hidrasi/i.test(s)));
+    assert.ok(rest.steps.some((s) => /shin-splints|mobilitas|peregangan/i.test(s)));
+    assert.ok(rest.steps.some((s) => /jalan santai/i.test(s)));
+    assert.ok(rest.note?.includes('Pemulihan:') && rest.note?.includes('Hidrasi:') && rest.note?.includes('Latihan Berdiri:'));
+  });
+
+  it("mode = 'normal' dan Undo memulihkan panduan, blok Garmin, catatan teknik, HR, & pace 100% identik dengan sesi asli", () => {
+    const originalSession: PlanSession = {
+      id: 'tempo-normal-restore',
+      weekNo: 3,
+      phase: 'build',
+      kind: 'speed',
+      zone: 'interval',
+      name: 'Tempo Terkontrol 38m',
+      date: GUIDE_TODAY,
+      baseDate: GUIDE_TODAY,
+      distanceKm: 6.2,
+      durationMin: 38,
+      hr: [158, 172],
+      pace: [315, 330],
+      steps: ['10 menit pemanasan', '18 menit tempo Z3–Z4', '10 menit pendinginan'],
+      note: 'Eksekusi: Jaga postur tegak & kadens 172 spm.',
+      structuredSteps: [
+        { id: 'tw', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 600, targetType: 'hr_zone', hrZone: 1 },
+        { id: 'tm', type: 'step', kind: 'run', durationType: 'time', durationValue: 1080, targetType: 'custom_hr', hrRange: [158, 172], note: 'Stabil Z3–Z4' },
+        { id: 'tc', type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 600, targetType: 'hr_zone', hrZone: 1 },
+      ],
+    };
+
+    const st0: ScheduleState = {
+      ...DEFAULT_SCHEDULE_STATE,
+      customSessions: [originalSession],
+    };
+
+    const toLight = applyAdaptiveSleepSchedule({
+      state: st0,
+      resolvedItems: st0.customSessions!,
+      todayIso: GUIDE_TODAY,
+      modeOverride: 'light',
+      profile: HRR_PROFILE,
+      workouts: WORKOUTS,
+      now: GUIDE_NOW,
+    });
+    assert.equal(toLight.mode, 'light');
+    assert.equal(toLight.adaptedSession?.sessionPattern, 'easy');
+    assert.ok(toLight.adaptedSession?.note?.includes('Dialihkan penuh ke Easy Run Z2'));
+    assert.ok(!toLight.adaptedSession?.note?.includes('Jaga postur tegak'));
+
+    const toRest = applyAdaptiveSleepSchedule({
+      state: toLight.state,
+      resolvedItems: toLight.state.customSessions!,
+      todayIso: GUIDE_TODAY,
+      modeOverride: 'rest',
+      profile: HRR_PROFILE,
+      workouts: WORKOUTS,
+      now: GUIDE_NOW,
+    });
+    assert.equal(toRest.mode, 'rest');
+    assert.ok((toRest.adaptedSession?.steps.length ?? 0) >= 3);
+
+    const backNormal = applyAdaptiveSleepSchedule({
+      state: toRest.state,
+      resolvedItems: toRest.state.customSessions!,
+      todayIso: GUIDE_TODAY,
+      modeOverride: 'normal',
+      profile: HRR_PROFILE,
+      workouts: WORKOUTS,
+      now: GUIDE_NOW,
+    });
+    assert.equal(backNormal.mode, 'normal');
+    const restored = backNormal.state.customSessions?.find((s) => s.id === originalSession.id);
+    assert.deepEqual(restored, originalSession);
+  });
+});
+
+describe('Sinkronisasi Sesi Hari Ini & Anti Double-Count ACWR', () => {
+  const SYNC_TODAY = '2026-12-19';
+  const SYNC_NEXT = '2026-12-21';
+  const SYNC_LOCAL_NOW = new Date(2026, 11, 19, 9, 0, 0).getTime();
+  const SYNC_LOCAL_RUN_TS = new Date(2026, 11, 19, 6, 15, 0).getTime();
+  const HRR_PROFILE: UserProfile = {
+    ...PROFILE,
+    restingHr: 59,
+    maxHr: 195,
+    hrMethod: 'hrr',
+    targetRaceDate: 0,
+  };
+
+  it('sesi lari tercatat pada tanggal lokal hari ini saat mode Ringan aktif → status completed, terlindungi, dan Beranda tidak menganggap belum selesai', () => {
+    const todayLong: PlanSession = {
+      id: 'sat-long-19',
+      weekNo: 4,
+      phase: 'build',
+      kind: 'long',
+      zone: 'easy',
+      name: 'Long Run-Walk Aerobik Z2',
+      date: SYNC_TODAY,
+      baseDate: SYNC_TODAY,
+      distanceKm: 10,
+      durationMin: 75,
+      hr: [141, 154],
+      steps: ['Pemanasan 10 mnt', 'Inti 55 mnt Z2', 'Pendinginan 10 mnt'],
+    };
+    const monEasy: PlanSession = {
+      id: 'mon-easy-21',
+      weekNo: 5,
+      phase: 'build',
+      kind: 'recovery',
+      zone: 'easy',
+      name: 'Easy Run Pemulihan',
+      date: SYNC_NEXT,
+      baseDate: SYNC_NEXT,
+      distanceKm: 5,
+      durationMin: 35,
+      hr: [127, 148],
+      steps: ['Easy Run santai 35 mnt'],
+    };
+
+    const initialState: ScheduleState = {
+      ...DEFAULT_SCHEDULE_STATE,
+      customOnly: true,
+      customSessions: [todayLong, monEasy],
+    };
+
+    const lightApplied = applyAdaptiveSleepSchedule({
+      state: initialState,
+      resolvedItems: initialState.customSessions!,
+      todayIso: SYNC_TODAY,
+      modeOverride: 'light',
+      profile: HRR_PROFILE,
+      workouts: [],
+      now: SYNC_LOCAL_NOW,
+    });
+    assert.equal(lightApplied.mode, 'light');
+    assert.equal(lightApplied.targetDate, SYNC_TODAY);
+
+    const todayRun: Workout = {
+      id: 901,
+      date: SYNC_LOCAL_RUN_TS,
+      source: 'fit',
+      workoutType: 'long_run',
+      distanceKm: 7.2,
+      durationSec: 3200,
+      avgPaceSecPerKm: 444,
+      avgHr: 147,
+      maxHr: 162,
+      avgCadence: 158,
+      elevationGain: 20,
+      rpe: 5,
+      laps: [],
+      linkedScheduleId: null,
+    };
+
+    const resolved = syncMissedSchedules(
+      resolveScheduleItems(HRR_PROFILE, [todayRun], lightApplied.state, SYNC_TODAY, SYNC_LOCAL_NOW),
+      SYNC_TODAY,
+      [todayRun],
+      lightApplied.state.done,
+    );
+    const resolvedToday = resolved.find((s) => s.id === todayLong.id)!;
+    assert.equal(resolvedToday.status, 'completed');
+    assert.equal(resolvedToday.completedWorkoutId, '901');
+    assert.equal(
+      isSessionProtectedFromSleepAdaptation(resolvedToday, [todayRun], lightApplied.state.done),
+      true,
+    );
+
+    // inspectAdaptiveSleepContext tidak boleh mempertahankan sesi hari ini yang sudah selesai sebagai target aktif
+    const ctx = inspectAdaptiveSleepContext({
+      state: lightApplied.state,
+      resolvedItems: resolved,
+      sleepStatus: null,
+      profile: HRR_PROFILE,
+      workouts: [todayRun],
+      todayIso: SYNC_TODAY,
+      nextActiveSession: monEasy,
+      now: SYNC_LOCAL_NOW,
+    });
+    assert.equal(ctx.targetDate, SYNC_NEXT);
+    assert.equal(ctx.targetSession?.id, monEasy.id);
+    assert.equal(resolveAdaptationTargetDate(SYNC_TODAY, lightApplied.state.customSessions!, null, [todayRun]), SYNC_NEXT);
+  });
+
+  it('projectAcwrForAdaptiveMode tidak menghitung ganda beban rencana hari ini saat workout lari hari ini sudah tercatat', () => {
+    const history: Workout[] = Array.from({ length: 14 }, (_, idx) => ({
+      date: SYNC_LOCAL_NOW - (14 - idx) * DAY_MS,
+      source: 'fit' as const,
+      workoutType: 'easy' as const,
+      distanceKm: idx % 2 === 0 ? 5.5 : 4.0,
+      durationSec: idx % 2 === 0 ? 2200 : 1700,
+      avgPaceSecPerKm: 410,
+      avgHr: 146,
+      maxHr: 159,
+      avgCadence: 166,
+      elevationGain: 10,
+      rpe: 5,
+      laps: [],
+    }));
+    const todayRun: Workout = {
+      id: 902,
+      date: SYNC_LOCAL_RUN_TS,
+      source: 'fit',
+      workoutType: 'long_run',
+      distanceKm: 8.0,
+      durationSec: 3400,
+      avgPaceSecPerKm: 425,
+      avgHr: 149,
+      maxHr: 165,
+      avgCadence: 160,
+      elevationGain: 15,
+      rpe: 6,
+      laps: [],
+      linkedScheduleId: null,
+    };
+    const workoutsWithToday = [...history, todayRun];
+
+    const todayLong: PlanSession = {
+      id: 'sat-long-acwr',
+      weekNo: 4,
+      phase: 'build',
+      kind: 'long',
+      zone: 'easy',
+      name: 'Long Run-Walk Aerobik Z2',
+      date: SYNC_TODAY,
+      baseDate: SYNC_TODAY,
+      distanceKm: 10,
+      durationMin: 75,
+      hr: [141, 154],
+      steps: ['Long Run 75 mnt'],
+    };
+
+    const workloadV2 = calcWorkloadMetricsV2(workoutsWithToday, HRR_PROFILE, SYNC_LOCAL_NOW);
+    const baseline = projectEwmaAcwr7Days({
+      workloadV2,
+      sessions: [todayLong],
+      workouts: workoutsWithToday,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      targetDate: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+
+    const pNormal = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [todayLong],
+      targetDate: SYNC_TODAY,
+      targetSession: todayLong,
+      mode: 'normal',
+      workouts: workoutsWithToday,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+    const pLight = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [todayLong],
+      targetDate: SYNC_TODAY,
+      targetSession: todayLong,
+      mode: 'light',
+      workouts: workoutsWithToday,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+    const pRest = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [todayLong],
+      targetDate: SYNC_TODAY,
+      targetSession: todayLong,
+      mode: 'rest',
+      workouts: workoutsWithToday,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+
+    assert.equal(pNormal.targetDayTrimp, 0);
+    assert.equal(pLight.targetDayTrimp, 0);
+    assert.equal(pRest.targetDayTrimp, 0);
+    assert.equal(pNormal.projectedAcwr, baseline.projectedTargetAcwr);
+    assert.equal(pLight.projectedAcwr, baseline.projectedTargetAcwr);
+    assert.equal(pRest.projectedAcwr, baseline.projectedTargetAcwr);
+  });
+
+  it('menjamin urutan Rest <= Ringan <= Normal termasuk sesi tanpa durasi/jarak (normalTrimp === 0)', () => {
+    const emptySession = makeSession({
+      id: 'empty-target',
+      date: SYNC_TODAY,
+      kind: 'recovery',
+      name: 'Easy Fleksibel',
+      durationMin: null,
+      adjDurationMin: undefined,
+      distanceKm: null,
+    });
+    const preTodayHistory: Workout[] = Array.from({ length: 24 }, (_, idx) => ({
+      date: SYNC_LOCAL_NOW - (27 - idx) * DAY_MS,
+      source: 'fit' as const,
+      workoutType: 'easy' as const,
+      distanceKm: idx % 2 === 0 ? 5 : 4,
+      durationSec: idx % 2 === 0 ? 2100 : 1800,
+      avgPaceSecPerKm: 420,
+      avgHr: 145,
+      maxHr: 158,
+      avgCadence: 162,
+      elevationGain: 10,
+      rpe: 4,
+      laps: [],
+    }));
+    const workloadV2 = calcWorkloadMetricsV2(preTodayHistory, HRR_PROFILE, SYNC_LOCAL_NOW);
+
+    const pNormal = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [emptySession],
+      targetDate: SYNC_TODAY,
+      targetSession: emptySession,
+      mode: 'normal',
+      workouts: preTodayHistory,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+    const pLight = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [emptySession],
+      targetDate: SYNC_TODAY,
+      targetSession: emptySession,
+      mode: 'light',
+      workouts: preTodayHistory,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+    const pRest = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [emptySession],
+      targetDate: SYNC_TODAY,
+      targetSession: emptySession,
+      mode: 'rest',
+      workouts: preTodayHistory,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+
+    assert.equal(pRest.targetDayTrimp, 0);
+    assert.ok(pRest.targetDayTrimp <= pLight.targetDayTrimp);
+    assert.ok(pLight.targetDayTrimp <= pNormal.targetDayTrimp);
+    assert.ok(pRest.projectedAcwr <= pLight.projectedAcwr);
+    assert.ok(pLight.projectedAcwr <= pNormal.projectedAcwr);
+
+    // Kasus normalTrimp === 0 (sesi rest tanpa durasi/jarak) tidak pernah membuat mode Ringan > Normal
+    const restSession = makeSession({
+      id: 'zero-target',
+      date: SYNC_TODAY,
+      kind: 'rest',
+      name: 'Istirahat',
+      durationMin: null,
+      adjDurationMin: undefined,
+      distanceKm: null,
+    });
+    const zNormal = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [restSession],
+      targetDate: SYNC_TODAY,
+      targetSession: restSession,
+      mode: 'normal',
+      workouts: preTodayHistory,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+    const zLight = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [restSession],
+      targetDate: SYNC_TODAY,
+      targetSession: restSession,
+      mode: 'light',
+      workouts: preTodayHistory,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+    const zRest = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [restSession],
+      targetDate: SYNC_TODAY,
+      targetSession: restSession,
+      mode: 'rest',
+      workouts: preTodayHistory,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+    assert.equal(zNormal.targetDayTrimp, 0);
+    assert.equal(zLight.targetDayTrimp, 0);
+    assert.equal(zRest.targetDayTrimp, 0);
+    assert.ok(zRest.projectedAcwr <= zLight.projectedAcwr);
+    assert.ok(zLight.projectedAcwr <= zNormal.projectedAcwr);
+
+    // Sesi normal berdurasi pendek juga harus tetap memenuhi Rest <= Ringan <= Normal
+    const shortSession = makeSession({
+      id: 'short-target',
+      date: SYNC_TODAY,
+      kind: 'recovery',
+      name: 'Easy 10m',
+      durationMin: 10,
+      distanceKm: 1.5,
+    });
+    const sNormal = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [shortSession],
+      targetDate: SYNC_TODAY,
+      targetSession: shortSession,
+      mode: 'normal',
+      workouts: preTodayHistory,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+    const sLight = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [shortSession],
+      targetDate: SYNC_TODAY,
+      targetSession: shortSession,
+      mode: 'light',
+      workouts: preTodayHistory,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+    const sRest = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [shortSession],
+      targetDate: SYNC_TODAY,
+      targetSession: shortSession,
+      mode: 'rest',
+      workouts: preTodayHistory,
+      profile: HRR_PROFILE,
+      todayIso: SYNC_TODAY,
+      now: SYNC_LOCAL_NOW,
+    })!;
+    assert.ok(sRest.targetDayTrimp <= sLight.targetDayTrimp);
+    assert.ok(sLight.targetDayTrimp <= sNormal.targetDayTrimp);
+    assert.ok(sRest.projectedAcwr <= sLight.projectedAcwr);
+    assert.ok(sLight.projectedAcwr <= sNormal.projectedAcwr);
+  });
+});
+
+describe('Regresi Mode Ringan: Konversi Fisiologis Penuh & Kebersihan Metadata', () => {
+  const LIGHT_TODAY = '2026-12-21';
+  const HRR_PROFILE: UserProfile = {
+    ...PROFILE,
+    restingHr: 59,
+    maxHr: 195,
+    hrMethod: 'hrr',
+    targetRaceDate: 0,
+  };
+
+  it('mode = light pada vo2max mengonversi penuh ke easy Z2 tanpa sisa 4×2m / RPE 8–9 / Rep 1 terkontrol dan menyinkronkan jarak', () => {
+    const hrZones = resolveAdaptationHrZones(HRR_PROFILE, []);
+    const vo2Session: PlanSession = {
+      id: 'vo2-test-1',
+      weekNo: 3,
+      phase: 'build',
+      kind: 'speed',
+      zone: 'interval',
+      name: 'VO2max 4×2m',
+      date: LIGHT_TODAY,
+      baseDate: LIGHT_TODAY,
+      distanceKm: 4.0,
+      durationMin: 32,
+      hr: [173, 188],
+      pace: [449, 469], // 7:29–7:49 /km
+      sessionPattern: 'vo2max',
+      targetRpe: [8, 9],
+      targetCadenceSpm: [168, 174],
+      primaryMetric: 'pace',
+      ignoreHr: true,
+      formCues: ['Napas cepat 2:2 selama kerja berat', 'Jaga dorongan pinggul kuat'],
+      executionTips: [
+        { title: 'Rep 1 terkontrol', body: 'Masuk RPE 8–9 secara bertahap pada rep 2–4.' },
+      ],
+      steps: ['WU 8m Z2', '4×2m cepat (7:29–7:49 /km) + 2m jalan', 'CD 8m Z1'],
+      note: 'WU 8m Z2 · 4×2m cepat RPE 8–9 · napas cepat 2:2.',
+      structuredSteps: [
+        { id: 'vw', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 480, targetType: 'hr_zone', hrZone: 2 },
+        {
+          id: 'vr',
+          type: 'repeat',
+          count: 4,
+          steps: [
+            {
+              id: 'vwork',
+              type: 'step',
+              kind: 'run',
+              durationType: 'time',
+              durationValue: 120,
+              targetType: 'pace',
+              paceRange: [449, 469],
+              rpeRange: [8, 9],
+              cadenceRange: [168, 174],
+              ignoreHr: true,
+              note: 'Rep 1 terkontrol',
+            },
+            { id: 'vrec', type: 'step', kind: 'recover', durationType: 'time', durationValue: 120, targetType: 'hr_zone', hrZone: 1 },
+          ],
+        },
+        { id: 'vc', type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 480, targetType: 'hr_zone', hrZone: 1 },
+      ],
+    };
+
+    const light = buildSessionVariant({ original: vo2Session, mode: 'light', hrZones });
+    assert.equal(light.kind, 'recovery');
+    assert.equal(light.sessionPattern, 'easy');
+    assert.equal(light.primaryMetric, 'hr');
+    assert.equal(light.ignoreHr, undefined);
+    assert.ok((light.targetRpe?.[1] ?? 99) <= 4);
+    assert.deepEqual(light.hr, hrZones.z2Range);
+    assert.deepEqual(light.targetCadenceSpm, [162, 166]);
+    assert.ok(light.pace && light.pace[0] > vo2Session.pace![1]);
+    assert.equal(light.structuredSteps?.some((b) => b.type === 'repeat'), false);
+
+    const allText = JSON.stringify({
+      name: light.name,
+      steps: light.steps,
+      note: light.note,
+      formCues: light.formCues,
+      executionTips: light.executionTips,
+      structuredSteps: light.structuredSteps,
+    });
+    assert.ok(!/vo2max/i.test(allText));
+    assert.ok(!/4×2m|4x2m/i.test(allText));
+    assert.ok(!/WU 8m Z2/i.test(allText));
+    assert.ok(!/RPE 8–9|RPE 8-9/i.test(allText));
+    assert.ok(!/Rep 1 terkontrol/i.test(allText));
+    assert.ok(!/napas cepat 2:2/i.test(allText));
+
+    assert.ok(light.distanceKm != null);
+    const expectedKmText = `${light.distanceKm.toFixed(1).replace('.', ',')} km`;
+    assert.ok(light.note?.includes(expectedKmText), `note "${light.note}" harus memuat ${expectedKmText}`);
+  });
+
+  it('mode = light pada tempo & race_pace menurunkan pace ke Easy Z2 dan menghapus RPE berat', () => {
+    const hrZones = resolveAdaptationHrZones(HRR_PROFILE, []);
+    const tempoSession: PlanSession = {
+      id: 'tempo-reg-1',
+      weekNo: 3,
+      phase: 'build',
+      kind: 'speed',
+      zone: 'interval',
+      name: 'Tempo 2×8 mnt',
+      date: LIGHT_TODAY,
+      baseDate: LIGHT_TODAY,
+      distanceKm: 5.2,
+      durationMin: 36,
+      hr: [160, 173],
+      pace: [525, 551],
+      sessionPattern: 'tempo',
+      targetRpe: [6, 8],
+      targetCadenceSpm: [165, 170],
+      primaryMetric: 'pace',
+      steps: ['2×8 mnt tempo'],
+      note: 'Blok tempo 2×8 mnt pada RPE 6–8.',
+    };
+    const racePaceSession: PlanSession = {
+      ...tempoSession,
+      id: 'rp-reg-1',
+      name: 'Race Pace 3×6 mnt',
+      pace: [495, 515],
+      sessionPattern: 'race_pace',
+      targetRpe: [7, 8],
+      targetCadenceSpm: [164, 168],
+      note: 'Blok race pace RPE 7–8.',
+    };
+
+    for (const orig of [tempoSession, racePaceSession]) {
+      const light = buildSessionVariant({ original: orig, mode: 'light', hrZones });
+      assert.equal(light.sessionPattern, 'easy');
+      assert.ok((light.targetRpe?.[1] ?? 99) <= 4);
+      assert.ok(light.pace && light.pace[0] > orig.pace![1]);
+      assert.ok(!/tempo|race pace|RPE 6–8|RPE 7–8/i.test(`${light.name} ${light.note ?? ''}`));
+      assert.equal(light.ignoreHr, undefined);
+    }
+  });
+
+  it('mode = light pada easy_strides menghapus blok strides, ignoreHr, dan kadens strides (+12..+20)', () => {
+    const hrZones = resolveAdaptationHrZones(HRR_PROFILE, []);
+    const easyStrides: PlanSession = {
+      id: 'es-reg-1',
+      weekNo: 2,
+      phase: 'base',
+      kind: 'recovery',
+      zone: 'easy',
+      name: 'Easy Run + Strides',
+      date: LIGHT_TODAY,
+      baseDate: LIGHT_TODAY,
+      distanceKm: 4.5,
+      durationMin: 35,
+      hr: hrZones.z1z2Range,
+      sessionPattern: 'easy_strides',
+      targetCadenceSpm: [174, 182],
+      targetRpe: [7, 8],
+      primaryMetric: 'form',
+      ignoreHr: true,
+      steps: ['Easy 25 mnt', '4×20 dtk strides'],
+      note: 'Akselerasi strides 4×20 dtk.\nJaga langkah ringan.',
+      structuredSteps: [
+        { id: 'ew', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 300, targetType: 'hr_zone', hrZone: 1 },
+        { id: 'em', type: 'step', kind: 'run', durationType: 'time', durationValue: 1500, targetType: 'hr_zone', hrZone: 2, cadenceRange: [174, 182], ignoreHr: true },
+        {
+          id: 'es',
+          type: 'repeat',
+          count: 4,
+          steps: [
+            { id: 'esr', type: 'step', kind: 'run', durationType: 'time', durationValue: 20, targetType: 'none', ignoreHr: true, note: 'Strides' },
+            { id: 'esc', type: 'step', kind: 'recover', durationType: 'time', durationValue: 60, targetType: 'none' },
+          ],
+        },
+        { id: 'ec', type: 'step', kind: 'cooldown', durationType: 'time', durationValue: 300, targetType: 'hr_zone', hrZone: 1 },
+      ],
+    };
+
+    const light = buildSessionVariant({ original: easyStrides, mode: 'light', hrZones });
+    assert.equal(light.sessionPattern, 'easy');
+    assert.equal(light.ignoreHr, undefined);
+    assert.ok((light.targetRpe?.[1] ?? 99) <= 4);
+    assert.deepEqual(light.targetCadenceSpm, [162, 166]);
+    assert.equal(light.structuredSteps?.some((b) => b.type === 'repeat'), false);
+    assert.ok(light.note?.includes('Strides dihilangkan'));
+    assert.ok(light.note?.includes('Jaga langkah ringan.'));
+    assert.ok(!/akselerasi strides/i.test(light.note ?? ''));
+  });
+
+  it('mode = light pada long menyinkronkan durasi/jarak dan mengganti teks hidrasi lama; mode = rest menghapus metadata lama', () => {
+    const hrZones = resolveAdaptationHrZones(HRR_PROFILE, []);
+    const longSess: PlanSession = {
+      id: 'long-reg-1',
+      weekNo: 4,
+      phase: 'build',
+      kind: 'long',
+      zone: 'easy',
+      name: 'Long Run Aerobik',
+      date: LIGHT_TODAY,
+      baseDate: LIGHT_TODAY,
+      distanceKm: 10.0,
+      durationMin: 80,
+      hr: hrZones.z1z2Range,
+      sessionPattern: 'long',
+      steps: ['Long Run 80 mnt'],
+      note: 'Hidrasi wajib 600 ml untuk 10 km.',
+    };
+    const lightLong = buildSessionVariant({ original: longSess, mode: 'light', hrZones });
+    assert.ok((lightLong.durationMin ?? 999) < 80);
+    assert.ok((lightLong.distanceKm ?? 99) < 10);
+    assert.ok(!/600 ml/i.test(lightLong.note ?? ''));
+    const kmTxt = `${lightLong.distanceKm!.toFixed(1).replace('.', ',')} km`;
+    assert.ok(lightLong.note?.includes(kmTxt));
+
+    const vo2ForRest: PlanSession = {
+      ...longSess,
+      id: 'vo2-rest-clean',
+      kind: 'speed',
+      sessionPattern: 'vo2max',
+      pace: [449, 469],
+      targetRpe: [8, 9],
+      targetCadenceSpm: [168, 174],
+      primaryMetric: 'pace',
+      ignoreHr: true,
+      formCues: ['Napas cepat 2:2'],
+      executionTips: [{ title: 'Rep 1', body: 'RPE 8–9' }],
+    };
+    const rest = buildSessionVariant({ original: vo2ForRest, mode: 'rest', hrZones });
+    assert.equal(rest.kind, 'rest');
+    assert.equal(rest.sessionPattern, undefined);
+    assert.equal(rest.targetRpe, undefined);
+    assert.equal(rest.targetCadenceSpm, undefined);
+    assert.equal(rest.primaryMetric, undefined);
+    assert.equal(rest.ignoreHr, undefined);
+    assert.equal(rest.formCues, undefined);
+    assert.equal(rest.executionTips, undefined);
+    assert.equal(rest.pace, undefined);
   });
 });

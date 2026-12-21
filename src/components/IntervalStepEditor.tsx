@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { X } from 'lucide-react';
+import { ArrowDown, ArrowUp, GripVertical, X } from 'lucide-react';
+import { DEFAULT_MAX_HR, DEFAULT_RESTING_HR } from '../plans/hrZones';
 import {
   formatDuration,
   formatTarget,
+  getDisplayZoneBpm,
   getZoneBpm,
   type DurationType,
   type SingleStep,
@@ -73,10 +75,73 @@ export function WorkoutProfileBar({ blocks }: { blocks: WorkoutBlock[] }) {
   );
 }
 
+const fmtPaceMmSs = (sec: number) =>
+  `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
+
+function formatPreviewStepLabel(step: SingleStep): string {
+  if (step.kind === 'run' && step.ignoreHr && step.cadenceRange) {
+    return 'Run · Stride';
+  }
+  if (step.kind === 'run' && step.cadenceRange && step.rpeRange && step.rpeRange[1] <= 5) {
+    return 'Run · Kadens';
+  }
+  return KIND_STYLE[step.kind].label;
+}
+
+function formatPreviewTarget(
+  step: SingleStep,
+  maxHr: number,
+  restingHr: number | null,
+): string {
+  if (step.ignoreHr) {
+    return 'HR diabaikan';
+  }
+  if (step.targetType === 'hr_zone' && step.hrZone) {
+    const [min, max] = getDisplayZoneBpm(step.hrZone, maxHr, restingHr);
+    return `Z${step.hrZone} · ${min}–${max} bpm`;
+  }
+  if (step.targetType === 'custom_hr' && step.hrRange) {
+    if (step.kind === 'recover') {
+      const [z1Lo] = getZoneBpm(1, maxHr, restingHr);
+      const [, z2Hi] = getZoneBpm(2, maxHr, restingHr);
+      if (Math.abs(step.hrRange[0] - z1Lo) <= 2 && Math.abs(step.hrRange[1] - z2Hi) <= 2) {
+        return `Z1–Z2 (jalan aktif/turun HR) · ${step.hrRange[0]}–${step.hrRange[1]} bpm`;
+      }
+    }
+    return `${step.hrRange[0]}–${step.hrRange[1]} bpm`;
+  }
+  if (step.targetType === 'pace' && step.paceRange) {
+    return `${fmtPaceMmSs(step.paceRange[0])}–${fmtPaceMmSs(step.paceRange[1])} /km`;
+  }
+  return formatTarget(step, maxHr, restingHr);
+}
+
+function previewStepExtras(step: SingleStep): string[] {
+  const extras: string[] = [];
+  if (step.paceRange && step.targetType !== 'pace') {
+    extras.push(
+      step.paceRange[0] === step.paceRange[1]
+        ? `${fmtPaceMmSs(step.paceRange[0])} /km`
+        : `${fmtPaceMmSs(step.paceRange[0])}–${fmtPaceMmSs(step.paceRange[1])} /km`,
+    );
+  }
+  if (step.cadenceRange) {
+    extras.push(`${step.cadenceRange[0]}–${step.cadenceRange[1]} spm`);
+  }
+  if (step.rpeRange) {
+    extras.push(
+      step.rpeRange[0] === step.rpeRange[1]
+        ? `RPE ${step.rpeRange[0]}`
+        : `RPE ${step.rpeRange[0]}–${step.rpeRange[1]}`,
+    );
+  }
+  return extras;
+}
+
 export function StructuredWorkoutPreview({
   blocks,
-  maxHr = 195,
-  restingHr = 58,
+  maxHr = DEFAULT_MAX_HR,
+  restingHr = DEFAULT_RESTING_HR,
 }: {
   blocks: WorkoutBlock[];
   maxHr?: number;
@@ -84,27 +149,53 @@ export function StructuredWorkoutPreview({
 }) {
   if (!blocks.length) return null;
 
+  const renderStepRow = (step: SingleStep, compact: boolean) => {
+    const extras = previewStepExtras(step);
+    return (
+      <div
+        key={step.id}
+        className={
+          compact
+            ? 'space-y-1 rounded-lg border border-white/[0.08] bg-[#121215] px-2.5 py-1.5 text-[11px]'
+            : 'space-y-1 rounded-xl border border-white/[0.08] bg-[#121215] px-3 py-2 text-xs'
+        }
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-200">
+            <span
+              className={`${compact ? 'h-1.5 w-1.5' : 'h-2 w-2'} rounded-full ${KIND_STYLE[step.kind].dot}`}
+              aria-hidden
+            />
+            {formatPreviewStepLabel(step)}
+          </span>
+          <span className="font-mono tabular-nums text-zinc-400">
+            {formatDuration(step.durationType, step.durationValue)} ·{' '}
+            <span className={`font-semibold ${step.ignoreHr ? 'text-amber-300' : 'text-[#BEF264]'}`}>
+              {formatPreviewTarget(step, maxHr, restingHr)}
+            </span>
+          </span>
+        </div>
+        {(extras.length > 0 || step.instruction) && (
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] leading-snug text-zinc-400">
+            {extras.length > 0 && (
+              <span className="font-mono text-zinc-300 tabular-nums">
+                {extras.join(' · ')}
+              </span>
+            )}
+            {step.instruction && <span>{step.instruction}</span>}
+          </div>
+        )}
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-1.5">
       <WorkoutProfileBar blocks={blocks} />
       <div className="space-y-1.5">
         {blocks.map((block) =>
           block.type === 'step' ? (
-            <div
-              key={block.id}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#121215] px-3 py-2 text-xs"
-            >
-              <span className="inline-flex items-center gap-2 font-semibold text-zinc-200">
-                <span className={`h-2 w-2 rounded-full ${KIND_STYLE[block.kind].dot}`} aria-hidden />
-                {KIND_STYLE[block.kind].label}
-              </span>
-              <span className="font-mono tabular-nums text-zinc-400">
-                {formatDuration(block.durationType, block.durationValue)} ·{' '}
-                <span className="font-semibold text-[#BEF264]">
-                  {formatTarget(block, maxHr, restingHr)}
-                </span>
-              </span>
-            </div>
+            renderStepRow(block, false)
           ) : (
             <div
               key={block.id}
@@ -114,23 +205,7 @@ export function StructuredWorkoutPreview({
                 Repeat {block.count}×
               </div>
               <div className="space-y-1">
-                {block.steps.map((sub) => (
-                  <div
-                    key={sub.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-[#121215] px-2.5 py-1.5 text-[11px]"
-                  >
-                    <span className="inline-flex items-center gap-1.5 font-semibold text-zinc-200">
-                      <span className={`h-1.5 w-1.5 rounded-full ${KIND_STYLE[sub.kind].dot}`} aria-hidden />
-                      {KIND_STYLE[sub.kind].label}
-                    </span>
-                    <span className="font-mono tabular-nums text-zinc-400">
-                      {formatDuration(sub.durationType, sub.durationValue)} ·{' '}
-                      <span className="font-semibold text-[#BEF264]">
-                        {formatTarget(sub, maxHr, restingHr)}
-                      </span>
-                    </span>
-                  </div>
-                ))}
+                {block.steps.map((sub) => renderStepRow(sub, true))}
               </div>
             </div>
           ),
@@ -148,6 +223,12 @@ interface IntervalStepCardProps {
   restingHr: number | null;
   minPaceDraft?: string;
   maxPaceDraft?: string;
+  canMoveUp?: boolean;
+  canMoveDown?: boolean;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  dragHandleProps?: React.ButtonHTMLAttributes<HTMLButtonElement>;
+  isDragging?: boolean;
   onToggleEdit: (stepId: string) => void;
   onUpdateStep: (stepId: string, patch: Partial<SingleStep>) => void;
   onRemoveBlock: (stepId: string) => void;
@@ -163,6 +244,12 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
   restingHr,
   minPaceDraft,
   maxPaceDraft,
+  canMoveUp = false,
+  canMoveDown = false,
+  onMoveUp,
+  onMoveDown,
+  dragHandleProps,
+  isDragging = false,
   onToggleEdit,
   onUpdateStep,
   onRemoveBlock,
@@ -217,44 +304,93 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
   };
 
   return (
-    <div className="space-y-2 rounded-xl border border-white/10 bg-[#18181D] p-3">
-      <div className="flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() => onToggleEdit(step.id)}
-          aria-expanded={isEditing}
-          className="flex min-h-[44px] flex-1 items-center justify-between gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-        >
-          <div>
-            <div className="inline-flex items-center gap-2 text-xs font-semibold text-zinc-100">
-              <span className={`h-2 w-2 rounded-full ${style.dot}`} aria-hidden />
-              <span>{style.label}</span>
-            </div>
-            <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
-              {formatDuration(step.durationType, step.durationValue)} ·{' '}
-              <span className="font-semibold text-[#BEF264]">
-                {formatTarget(step, maxHr, restingHr)}
-              </span>
-            </div>
-            {step.note && (
-              <p className="mt-1 text-[11px] leading-snug text-zinc-400">{step.note}</p>
-            )}
-          </div>
-          <span className="text-xs font-semibold text-zinc-400">
-            {isEditing ? 'Tutup' : 'Ubah'}
-          </span>
-        </button>
-
-        {deletable && (
+    <div
+      className={`space-y-2 rounded-xl border bg-[#18181D] p-2.5 transition-colors sm:p-3 ${
+        isDragging ? 'border-[#BEF264] ring-1 ring-[#BEF264]/40' : 'border-white/10'
+      }`}
+    >
+      <div className="flex items-start gap-1.5">
+        {dragHandleProps && (
           <button
             type="button"
-            aria-label={`Hapus langkah ${style.label}`}
-            onClick={() => onRemoveBlock(step.id)}
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-rose-400 transition hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            aria-label={`Seret untuk mengurutkan ${style.label}`}
+            title="Seret untuk mengurutkan"
+            {...dragHandleProps}
+            className={`mt-0.5 flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              dragHandleProps.className ?? ''
+            }`}
           >
-            <X size={16} aria-hidden />
+            <GripVertical size={15} aria-hidden />
           </button>
         )}
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-1">
+            <button
+              type="button"
+              onClick={() => onToggleEdit(step.id)}
+              aria-expanded={isEditing}
+              className="flex min-h-[36px] min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            >
+              <span className={`h-2 w-2 shrink-0 rounded-full ${style.dot}`} aria-hidden />
+              <span className="truncate text-xs font-semibold text-zinc-100">{style.label}</span>
+              <span className="shrink-0 text-[11px] font-semibold text-zinc-400">
+                · {isEditing ? 'Tutup' : 'Ubah'}
+              </span>
+            </button>
+
+            <div className="flex shrink-0 items-center gap-0.5">
+              {(onMoveUp || onMoveDown) && (
+                <>
+                  <button
+                    type="button"
+                    onClick={onMoveUp}
+                    disabled={!canMoveUp}
+                    aria-label={`Pindahkan ${style.label} ke atas`}
+                    title="Pindah ke atas"
+                    className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  >
+                    <ArrowUp size={14} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onMoveDown}
+                    disabled={!canMoveDown}
+                    aria-label={`Pindahkan ${style.label} ke bawah`}
+                    title="Pindah ke bawah"
+                    className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  >
+                    <ArrowDown size={14} aria-hidden />
+                  </button>
+                </>
+              )}
+
+              {deletable && (
+                <button
+                  type="button"
+                  aria-label={`Hapus langkah ${style.label}`}
+                  onClick={() => onRemoveBlock(step.id)}
+                  className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-rose-400 transition hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                >
+                  <X size={15} aria-hidden />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div
+            onClick={() => onToggleEdit(step.id)}
+            className="mt-0.5 cursor-pointer px-1 font-mono text-[11px] leading-snug tabular-nums text-zinc-400"
+          >
+            {formatDuration(step.durationType, step.durationValue)} ·{' '}
+            <span className="font-semibold text-[#BEF264]">
+              {formatTarget(step, maxHr, restingHr)}
+            </span>
+            {step.note && (
+              <p className="mt-1 font-sans text-[11px] leading-snug text-zinc-400">{step.note}</p>
+            )}
+          </div>
+        </div>
       </div>
 
       {isEditing && (
@@ -374,7 +510,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
           {step.targetType === 'hr_zone' && (
             <div className="col-span-2 grid grid-cols-5 gap-1.5 pt-1">
               {([1, 2, 3, 4, 5] as const).map((z) => {
-                const [min, max] = getZoneBpm(z, maxHr, restingHr);
+                const [min, max] = getDisplayZoneBpm(z, maxHr, restingHr);
                 const active = step.hrZone === z;
                 return (
                   <button

@@ -13,6 +13,7 @@ import {
   importCustomProgramJson,
   isBorderlineZ4Z5ShortInterval,
   loadCustomPrograms,
+  mergeCustomProgramsById,
   normalizeCustomProgram,
   resolveCustomDayHrZone,
   saveCustomProgram,
@@ -26,7 +27,7 @@ import {
   PRESET_8020_TIERS,
   weeklyDistanceKm,
 } from './preset8020Templates.ts';
-import { AVAILABLE_PROGRAM_TEMPLATES, recommend8020PresetId } from './planSelector.ts';
+import { AVAILABLE_PROGRAM_TEMPLATES } from './planSelector.ts';
 import { DEFAULT_SCHEDULE_STATE, weekdayOf } from './schedule.ts';
 import { getZoneBpm, summarizeWorkout } from './workoutTypes.ts';
 
@@ -199,9 +200,6 @@ test('normalizeCustomProgram melakukan clamping & rekomendasi tier 80:20 sesuai 
   assert.equal(tue.targetHrMax, 175);
   assert.equal(tue.targetPaceMinSecPerKm, 360);
   assert.equal(tue.targetPaceMaxSecPerKm, 420);
-
-  const now = Date.UTC(2026, 10, 20);
-  assert.equal(recommend8020PresetId([], now), 'beginner_80_20');
 });
 
 test('importCustomProgramJson: pemetaan Zona HR Karvonen akurat (RHR 59, MaxHR 191) & tidak turun ke Z1', () => {
@@ -673,5 +671,49 @@ test('structuredSteps: parsing WU/CD dari notes, fallback dinamis (bukan 3:00 Z1
     assert.ok(sun.structuredSteps[0].hrZone === 1 || sun.structuredSteps[0].hrZone === 2);
     assert.equal(sun.structuredSteps[2].durationValue, 300);
     assert.equal(sun.structuredSteps[2].hrZone, 1);
+  }
+});
+
+test('F-02 & F-11: mergeCustomProgramsById memilih updatedAt terbaru & saveScheduleState melaporkan kegagalan storage', async () => {
+  const { getLastScheduleSaveError, saveScheduleState } = await import('./scheduleStore.ts');
+  const { DEFAULT_SCHEDULE_STATE } = await import('./scheduleMutations.ts');
+
+  const dexieOld = instantiatePreset8020(BEGINNER_80_20, '2026-11-16', { id: 'p-1', name: 'Versi Dexie Lama' });
+  dexieOld.updatedAt = 1000;
+  const localNew = instantiatePreset8020(BEGINNER_80_20, '2026-11-16', { id: 'p-1', name: 'Versi Lokal Baru' });
+  localNew.updatedAt = 2000;
+  const dexieOnly = instantiatePreset8020(INTERMEDIATE_80_20, '2026-11-16', { id: 'p-2', name: 'Hanya Dexie' });
+  dexieOnly.updatedAt = 1500;
+  const localOnly = instantiatePreset8020(ADVANCED_80_20, '2026-11-16', { id: 'p-3', name: 'Hanya Lokal' });
+  localOnly.updatedAt = 3000;
+
+  const merged = mergeCustomProgramsById([dexieOld, dexieOnly], [localNew, localOnly]);
+  assert.equal(merged.length, 3);
+  assert.equal(merged.find((p) => p.id === 'p-1')?.name, 'Versi Lokal Baru');
+  assert.equal(merged.find((p) => p.id === 'p-2')?.name, 'Hanya Dexie');
+  assert.equal(merged.find((p) => p.id === 'p-3')?.name, 'Hanya Lokal');
+  assert.deepEqual(merged.map((p) => p.id), ['p-3', 'p-1', 'p-2']);
+
+  // Simulasi kuota localStorage penuh saat saveScheduleState
+  const origStorage = (globalThis as Record<string, unknown>).localStorage;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('QuotaExceededError');
+      },
+      removeItem: () => {},
+    },
+  });
+  try {
+    const ok = saveScheduleState(DEFAULT_SCHEDULE_STATE);
+    assert.equal(ok, false);
+    assert.match(getLastScheduleSaveError() ?? '', /QuotaExceededError/);
+  } finally {
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: origStorage,
+    });
   }
 });

@@ -1,11 +1,22 @@
 import React, { useEffect, useId, useMemo, useState } from 'react';
-import { CalendarDays, ChevronDown, ChevronUp, Trash2, X } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import {
+  ArrowDown,
+  ArrowUp,
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  GripVertical,
+  Trash2,
+  X,
+} from 'lucide-react';
 import {
   SessionCategory,
   SingleStep,
   WORKOUT_PRESETS,
   WorkoutBlock,
   formatDuration,
+  getDisplayZoneBpm,
   getZoneBpm,
   summarizeWorkout,
 } from '../plans/workoutTypes';
@@ -18,8 +29,12 @@ import {
   finalizeWorkoutBlocks,
   hasComplexBlocks,
   inferClosestZone,
+  moveStepInRepeat,
+  moveWorkoutBlock,
   normalizeCompactKm,
   normalizeTimeDurationSec,
+  reorderStepsInRepeat,
+  reorderWorkoutBlocks,
   type StepNumericDrafts,
   type WorkoutBuilderInitialData,
   type WorkoutBuilderSavePayload,
@@ -80,6 +95,11 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
   const [paceMaxDraft, setPaceMaxDraft] = useState<Record<string, string>>({});
   const [stepDrafts, setStepDrafts] = useState<Record<string, StepNumericDrafts>>({});
   const [notes, setNotes] = useState(initialData?.notes ?? '');
+  const [dragState, setDragState] = useState<
+    | { scope: 'block'; activeId: string }
+    | { scope: 'step'; repeatId: string; activeId: string }
+    | null
+  >(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -156,6 +176,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     setPaceMaxDraft({});
     setStepDrafts({});
     setNotes(initialData?.notes ?? '');
+    setDragState(null);
   }, [isOpen, initialData, initialDate, maxHr, restingHr]);
 
   const compactSingleBlock = useMemo<SingleStep>(
@@ -235,6 +256,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     setPaceMinDraft({});
     setPaceMaxDraft({});
     setStepDrafts({});
+    setDragState(null);
   };
 
   const handleStepDraftChange = (
@@ -342,9 +364,116 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     setBlocks((prev) => prev.filter((b) => b.id !== id));
   };
 
-  return (
+  const handlePointerReorder = (
+    clientY: number,
+    containerEl: Element | null,
+    selector: '[data-block-id]' | '[data-step-id]',
+    attr: 'blockId' | 'stepId',
+    activeId: string,
+    onReorder: (fromId: string, toId: string) => void,
+  ) => {
+    if (!containerEl) return;
+    const els = Array.from(containerEl.querySelectorAll<HTMLElement>(`:scope > ${selector}`));
+    const curIdx = els.findIndex((el) => el.dataset[attr] === activeId);
+    if (curIdx < 0) return;
+
+    let targetId: string | null = null;
+    for (let i = 0; i < els.length; i++) {
+      if (i === curIdx) continue;
+      const rect = els[i].getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      if (i < curIdx && clientY < midY) {
+        targetId = els[i].dataset[attr] ?? null;
+        break;
+      }
+      if (i > curIdx && clientY > midY) {
+        targetId = els[i].dataset[attr] ?? null;
+      }
+    }
+
+    if (targetId && targetId !== activeId) {
+      onReorder(activeId, targetId);
+    }
+  };
+
+  const makeBlockDragHandleProps = (
+    blockId: string,
+  ): React.ButtonHTMLAttributes<HTMLButtonElement> => ({
+    onPointerDown: (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      setDragState({ scope: 'block', activeId: blockId });
+    },
+    onPointerMove: (e) => {
+      if (dragState?.scope !== 'block' || dragState.activeId !== blockId) return;
+      const listEl = e.currentTarget.closest('[data-blocks-list]');
+      handlePointerReorder(
+        e.clientY,
+        listEl,
+        '[data-block-id]',
+        'blockId',
+        blockId,
+        (fromId, toId) => {
+          setBlocks((prev) => reorderWorkoutBlocks(prev, fromId, toId));
+        },
+      );
+    },
+    onPointerUp: (e) => {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      setDragState(null);
+    },
+    onPointerCancel: () => setDragState(null),
+    onLostPointerCapture: () => setDragState(null),
+  });
+
+  const makeStepDragHandleProps = (
+    repeatId: string,
+    stepId: string,
+  ): React.ButtonHTMLAttributes<HTMLButtonElement> => ({
+    onPointerDown: (e) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+      setDragState({ scope: 'step', repeatId, activeId: stepId });
+    },
+    onPointerMove: (e) => {
+      if (
+        dragState?.scope !== 'step' ||
+        dragState.repeatId !== repeatId ||
+        dragState.activeId !== stepId
+      ) {
+        return;
+      }
+      const listEl = e.currentTarget.closest('[data-repeat-steps-list]');
+      handlePointerReorder(
+        e.clientY,
+        listEl,
+        '[data-step-id]',
+        'stepId',
+        stepId,
+        (fromId, toId) => {
+          setBlocks((prev) => reorderStepsInRepeat(prev, repeatId, fromId, toId));
+        },
+      );
+    },
+    onPointerUp: (e) => {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+      setDragState(null);
+    },
+    onPointerCancel: () => setDragState(null),
+    onLostPointerCapture: () => setDragState(null),
+  });
+
+  const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -534,7 +663,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 <span className="block font-semibold text-zinc-400">Zona HR Target (Karvonen)</span>
                 <div className="grid grid-cols-5 gap-1.5">
                   {([1, 2, 3, 4, 5] as const).map((z) => {
-                    const [min, max] = getZoneBpm(z, maxHr, restingHr);
+                    const [min, max] = getDisplayZoneBpm(z, maxHr, restingHr);
                     const active = compactZone === z;
                     return (
                       <button
@@ -604,32 +733,53 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
 
               <WorkoutProfileBar blocks={blocks} />
 
-              <div className="space-y-2.5">
-                {blocks.map((block) =>
+              <div data-blocks-list className="space-y-2.5">
+                {blocks.map((block, blockIdx) =>
                   block.type === 'step' ? (
-                    <IntervalStepCard
-                      key={block.id}
-                      step={block}
-                      deletable={blocks.length > 1}
-                      isEditing={editingStepId === block.id}
-                      maxHr={maxHr}
-                      restingHr={restingHr}
-                      minPaceDraft={paceMinDraft[block.id]}
-                      maxPaceDraft={paceMaxDraft[block.id]}
-                      onToggleEdit={(id) => setEditingStepId((cur) => (cur === id ? null : id))}
-                      onUpdateStep={updateStep}
-                      onRemoveBlock={removeBlock}
-                      onPaceDraftChange={handlePaceDraftChange}
-                      onStepDraftChange={handleStepDraftChange}
-                    />
+                    <div key={block.id} data-block-id={block.id}>
+                      <IntervalStepCard
+                        step={block}
+                        deletable={blocks.length > 1}
+                        isEditing={editingStepId === block.id}
+                        maxHr={maxHr}
+                        restingHr={restingHr}
+                        minPaceDraft={paceMinDraft[block.id]}
+                        maxPaceDraft={paceMaxDraft[block.id]}
+                        canMoveUp={blockIdx > 0}
+                        canMoveDown={blockIdx < blocks.length - 1}
+                        onMoveUp={() => setBlocks((prev) => moveWorkoutBlock(prev, block.id, -1))}
+                        onMoveDown={() => setBlocks((prev) => moveWorkoutBlock(prev, block.id, 1))}
+                        dragHandleProps={makeBlockDragHandleProps(block.id)}
+                        isDragging={dragState?.scope === 'block' && dragState.activeId === block.id}
+                        onToggleEdit={(id) => setEditingStepId((cur) => (cur === id ? null : id))}
+                        onUpdateStep={updateStep}
+                        onRemoveBlock={removeBlock}
+                        onPaceDraftChange={handlePaceDraftChange}
+                        onStepDraftChange={handleStepDraftChange}
+                      />
+                    </div>
                   ) : (
                     <div
                       key={block.id}
-                      className="space-y-2 rounded-xl border border-sky-400/30 bg-sky-400/[0.04] p-2.5"
+                      data-block-id={block.id}
+                      className={`space-y-2 rounded-xl border p-2.5 transition-colors ${
+                        dragState?.scope === 'block' && dragState.activeId === block.id
+                          ? 'border-[#BEF264] bg-sky-400/[0.08] ring-1 ring-[#BEF264]/40'
+                          : 'border-sky-400/30 bg-sky-400/[0.04]'
+                      }`}
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-bold tabular-nums text-sky-400">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-label="Seret untuk mengurutkan blok Repeat"
+                            title="Seret untuk mengurutkan"
+                            {...makeBlockDragHandleProps(block.id)}
+                            className="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                          >
+                            <GripVertical size={15} aria-hidden />
+                          </button>
+                          <span className="whitespace-nowrap font-mono font-bold tabular-nums text-sky-400">
                             Repeat {block.count}×
                           </span>
                           <button
@@ -644,7 +794,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                                 ),
                               )
                             }
-                            className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#18181D] font-bold text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[#18181D] font-bold text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
                           >
                             −
                           </button>
@@ -660,36 +810,85 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                                 ),
                               )
                             }
-                            className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-[#18181D] font-bold text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[#18181D] font-bold text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
                           >
                             +
                           </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => removeBlock(block.id)}
-                          className="min-h-[36px] rounded-lg px-2 text-xs font-semibold text-rose-400 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
-                        >
-                          Hapus Blok
-                        </button>
+
+                        <div className="flex shrink-0 items-center gap-0.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBlocks((prev) => moveWorkoutBlock(prev, block.id, -1))
+                            }
+                            disabled={blockIdx === 0}
+                            aria-label="Pindahkan blok Repeat ke atas"
+                            title="Pindah ke atas"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                          >
+                            <ArrowUp size={14} aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBlocks((prev) => moveWorkoutBlock(prev, block.id, 1))
+                            }
+                            disabled={blockIdx === blocks.length - 1}
+                            aria-label="Pindahkan blok Repeat ke bawah"
+                            title="Pindah ke bawah"
+                            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                          >
+                            <ArrowDown size={14} aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => removeBlock(block.id)}
+                            aria-label="Hapus Blok Repeat"
+                            className="min-h-[32px] whitespace-nowrap rounded-lg px-2 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                          >
+                            Hapus Blok
+                          </button>
+                        </div>
                       </div>
-                      <div className="space-y-2 pl-2">
-                        {block.steps.map((sub) => (
-                          <IntervalStepCard
-                            key={sub.id}
-                            step={sub}
-                            deletable={false}
-                            isEditing={editingStepId === sub.id}
-                            maxHr={maxHr}
-                            restingHr={restingHr}
-                            minPaceDraft={paceMinDraft[sub.id]}
-                            maxPaceDraft={paceMaxDraft[sub.id]}
-                            onToggleEdit={(id) => setEditingStepId((cur) => (cur === id ? null : id))}
-                            onUpdateStep={updateStep}
-                            onRemoveBlock={removeBlock}
-                            onPaceDraftChange={handlePaceDraftChange}
-                            onStepDraftChange={handleStepDraftChange}
-                          />
+                      <div data-repeat-steps-list className="space-y-2 pl-1.5 sm:pl-2">
+                        {block.steps.map((sub, subIdx) => (
+                          <div key={sub.id} data-step-id={sub.id}>
+                            <IntervalStepCard
+                              step={sub}
+                              deletable={false}
+                              isEditing={editingStepId === sub.id}
+                              maxHr={maxHr}
+                              restingHr={restingHr}
+                              minPaceDraft={paceMinDraft[sub.id]}
+                              maxPaceDraft={paceMaxDraft[sub.id]}
+                              canMoveUp={subIdx > 0}
+                              canMoveDown={subIdx < block.steps.length - 1}
+                              onMoveUp={() =>
+                                setBlocks((prev) =>
+                                  moveStepInRepeat(prev, block.id, sub.id, -1),
+                                )
+                              }
+                              onMoveDown={() =>
+                                setBlocks((prev) =>
+                                  moveStepInRepeat(prev, block.id, sub.id, 1),
+                                )
+                              }
+                              dragHandleProps={makeStepDragHandleProps(block.id, sub.id)}
+                              isDragging={
+                                dragState?.scope === 'step' &&
+                                dragState.repeatId === block.id &&
+                                dragState.activeId === sub.id
+                              }
+                              onToggleEdit={(id) =>
+                                setEditingStepId((cur) => (cur === id ? null : id))
+                              }
+                              onUpdateStep={updateStep}
+                              onRemoveBlock={removeBlock}
+                              onPaceDraftChange={handlePaceDraftChange}
+                              onStepDraftChange={handleStepDraftChange}
+                            />
+                          </div>
                         ))}
                       </div>
                     </div>
@@ -878,6 +1077,8 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 };
 
 export default WorkoutBuilderModal;

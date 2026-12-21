@@ -10,6 +10,35 @@ export * from './customProgramModel.ts';
 export const CUSTOM_PROGRAMS_KEY = 'laju_custom_programs_v1';
 export const ACTIVE_CUSTOM_PROGRAM_ID_KEY = 'laju_active_custom_program_v1';
 
+let lastProgramStorageError: string | null = null;
+
+/** Mengambil pesan kesalahan penyimpanan program terakhir (null bila berhasil). */
+export function getLastProgramStorageError(): string | null {
+  return lastProgramStorageError;
+}
+
+function getProgramTimestamp(p: CustomProgram): number {
+  return p.updatedAt ?? p.createdAt ?? 0;
+}
+
+/** Merge program dari Dexie & localStorage berdasarkan `id`, memilih `updatedAt` terbaru. */
+export function mergeCustomProgramsById(
+  dexieRows: readonly CustomProgram[],
+  localRows: readonly CustomProgram[],
+): CustomProgram[] {
+  const byId = new Map<string, CustomProgram>();
+  for (const row of dexieRows) {
+    byId.set(row.id, row);
+  }
+  for (const row of localRows) {
+    const prev = byId.get(row.id);
+    if (!prev || getProgramTimestamp(row) >= getProgramTimestamp(prev)) {
+      byId.set(row.id, row);
+    }
+  }
+  return [...byId.values()].sort((a, b) => getProgramTimestamp(b) - getProgramTimestamp(a));
+}
+
 export function loadCustomProgramsLocal(): CustomProgram[] {
   try {
     if (typeof localStorage === 'undefined') return [];
@@ -25,12 +54,17 @@ export function loadCustomProgramsLocal(): CustomProgram[] {
   }
 }
 
-function saveCustomProgramsLocal(programs: CustomProgram[]): void {
+function saveCustomProgramsLocal(programs: CustomProgram[]): { ok: boolean; error?: string } {
   try {
-    if (typeof localStorage === 'undefined') return;
+    if (typeof localStorage === 'undefined') return { ok: false, error: 'localStorage tidak tersedia.' };
     localStorage.setItem(CUSTOM_PROGRAMS_KEY, JSON.stringify(programs));
-  } catch {
-    /* localStorage tidak tersedia atau penuh */
+    return { ok: true };
+  } catch (err) {
+    const msg =
+      err instanceof Error && err.message
+        ? err.message
+        : 'Penyimpanan lokal penuh atau tidak tersedia.';
+    return { ok: false, error: msg };
   }
 }
 
@@ -44,13 +78,18 @@ export function getActiveCustomProgramId(): string | null {
   }
 }
 
-export function setActiveCustomProgramId(id: string | null): void {
+export function setActiveCustomProgramId(id: string | null): boolean {
   try {
-    if (typeof localStorage === 'undefined') return;
+    if (typeof localStorage === 'undefined') return false;
     if (!id || !id.trim()) localStorage.removeItem(ACTIVE_CUSTOM_PROGRAM_ID_KEY);
     else localStorage.setItem(ACTIVE_CUSTOM_PROGRAM_ID_KEY, id.trim());
-  } catch {
-    /* abaikan */
+    return true;
+  } catch (err) {
+    lastProgramStorageError =
+      err instanceof Error && err.message
+        ? `Gagal menyimpan ID program aktif: ${err.message}`
+        : 'Gagal menyimpan ID program aktif: penyimpanan lokal penuh.';
+    return false;
   }
 }
 
@@ -76,16 +115,37 @@ export async function loadCustomPrograms(): Promise<CustomProgram[]> {
       .map((item) => normalizeCustomProgram(item))
       .filter((p): p is CustomProgram => p !== null);
 
-    if (normalizedDexie.length > 0) {
-      saveCustomProgramsLocal(normalizedDexie);
-      return normalizedDexie;
+    const merged = mergeCustomProgramsById(normalizedDexie, local);
+    if (merged.length === 0) return [];
+
+    // Sinkronkan localStorage dengan hasil merge tanpa menimpa data yang lebih baru.
+    const localWrite = saveCustomProgramsLocal(merged);
+    if (!localWrite.ok) {
+      lastProgramStorageError = `Gagal menyinkronkan cache program: ${localWrite.error}`;
     }
-    if (local.length > 0) {
-      await db.customPrograms.bulkPut(local);
-      return local;
+
+    // Kirim balik ke Dexie bila ada program yang hanya ada di localStorage atau lebih baru.
+    const dexieById = new Map(normalizedDexie.map((p) => [p.id, p]));
+    const needDexiePut = merged.filter((p) => {
+      const prev = dexieById.get(p.id);
+      return !prev || getProgramTimestamp(p) > getProgramTimestamp(prev);
+    });
+    if (needDexiePut.length > 0 && typeof db.customPrograms.bulkPut === 'function') {
+      try {
+        await db.customPrograms.bulkPut(needDexiePut);
+      } catch (err) {
+        lastProgramStorageError =
+          err instanceof Error && err.message
+            ? `Gagal menyinkronkan program ke IndexedDB: ${err.message}`
+            : 'Gagal menyinkronkan program ke IndexedDB.';
+      }
     }
-    return [];
-  } catch {
+    return merged;
+  } catch (err) {
+    lastProgramStorageError =
+      err instanceof Error && err.message
+        ? `Gagal membaca IndexedDB program: ${err.message}`
+        : 'Gagal membaca IndexedDB program.';
     return local;
   }
 }
@@ -95,42 +155,95 @@ export async function saveCustomProgram(program: CustomProgram): Promise<CustomP
   const normalized = normalizeCustomProgram({
     ...program,
     createdAt: program.createdAt ?? now,
-    updatedAt: now,
+    updatedAt: Math.max(now, program.updatedAt ?? 0),
   });
   if (!normalized) {
     throw new Error('Data program kustom tidak valid untuk disimpan.');
   }
 
-  const existing = loadCustomProgramsLocal();
-  const nextList = [
-    ...existing.filter((p) => p.id !== normalized.id),
-    normalized,
-  ].sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0));
-  saveCustomProgramsLocal(nextList);
-
-  if (canUseDexieTable()) {
+  lastProgramStorageError = null;
+  let dexieExisting: CustomProgram[] = [];
+  const dexieReady = canUseDexieTable();
+  if (dexieReady) {
     try {
-      await db.customPrograms.put(normalized);
+      const rows = await db.customPrograms.toArray();
+      dexieExisting = rows
+        .map((item) => normalizeCustomProgram(item))
+        .filter((p): p is CustomProgram => p !== null);
     } catch {
-      /* fallback localStorage sudah tersimpan */
+      dexieExisting = [];
     }
   }
+
+  const mergedExisting = mergeCustomProgramsById(dexieExisting, loadCustomProgramsLocal());
+  const nextList = [
+    ...mergedExisting.filter((p) => p.id !== normalized.id),
+    normalized,
+  ].sort((a, b) => getProgramTimestamp(b) - getProgramTimestamp(a));
+
+  const localRes = saveCustomProgramsLocal(nextList);
+  let dexieOk = false;
+  let dexieError: string | undefined;
+
+  if (dexieReady) {
+    try {
+      await db.customPrograms.put(normalized);
+      dexieOk = true;
+    } catch (err) {
+      dexieError =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal menulis ke IndexedDB.';
+    }
+  }
+
+  if (!localRes.ok && !dexieOk) {
+    const msg = `Gagal menyimpan program: penyimpanan lokal penuh atau tidak tersedia (${localRes.error ?? dexieError ?? 'unknown'}).`;
+    lastProgramStorageError = msg;
+    throw new Error(msg);
+  }
+
+  if (!localRes.ok) {
+    lastProgramStorageError = `Program tersimpan di IndexedDB, namun cache lokal penuh (${localRes.error}).`;
+  } else if (dexieReady && !dexieOk) {
+    lastProgramStorageError = `Program tersimpan di cache lokal, namun gagal menulis IndexedDB (${dexieError}).`;
+  }
+
   return normalized;
 }
 
 export async function deleteCustomProgram(id: string): Promise<void> {
+  lastProgramStorageError = null;
   const existing = loadCustomProgramsLocal();
-  saveCustomProgramsLocal(existing.filter((p) => p.id !== id));
+  const localRes = saveCustomProgramsLocal(existing.filter((p) => p.id !== id));
   if (getActiveCustomProgramId() === id) {
     setActiveCustomProgramId(null);
   }
 
-  if (canUseDexieTable()) {
+  let dexieOk = false;
+  let dexieError: string | undefined;
+  const dexieReady = canUseDexieTable();
+  if (dexieReady) {
     try {
       await db.customPrograms.delete(id);
-    } catch {
-      /* abaikan */
+      dexieOk = true;
+    } catch (err) {
+      dexieError =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal menghapus dari IndexedDB.';
     }
+  }
+
+  if (!localRes.ok && !dexieOk && dexieReady) {
+    const msg = `Gagal menghapus program: penyimpanan lokal tidak tersedia (${localRes.error ?? dexieError ?? 'unknown'}).`;
+    lastProgramStorageError = msg;
+    throw new Error(msg);
+  }
+  if (!localRes.ok) {
+    lastProgramStorageError = `Gagal memperbarui cache lokal saat menghapus program (${localRes.error}).`;
+  } else if (dexieReady && !dexieOk) {
+    lastProgramStorageError = `Program dihapus dari cache lokal, namun gagal di IndexedDB (${dexieError}).`;
   }
 }
 
