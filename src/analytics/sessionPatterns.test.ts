@@ -122,16 +122,16 @@ test('deteksi pola kata kunci dan prioritas resolveSessionPattern bekerja determ
     id: 'rep-plan',
     kind: 'speed',
     name: 'Kecepatan Track',
-    zone: 'tempo',
+    zone: 'interval',
     structuredSteps: [
-      { id: 'w', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 600, intensity: 'easy' },
+      { id: 'w', type: 'step', kind: 'warmup', durationType: 'time', durationValue: 600, targetType: 'hr_zone', hrZone: 2 },
       {
         id: 'r',
         type: 'repeat',
         count: 6,
         steps: [
-          { id: 'run', type: 'step', kind: 'run', durationType: 'distance', durationValue: 400, intensity: 'interval' },
-          { id: 'rec', type: 'step', kind: 'recover', durationType: 'time', durationValue: 90, intensity: 'recovery' },
+          { id: 'run', type: 'step', kind: 'run', durationType: 'distance', durationValue: 400, targetType: 'hr_zone', hrZone: 4 },
+          { id: 'rec', type: 'step', kind: 'recover', durationType: 'time', durationValue: 90, targetType: 'hr_zone', hrZone: 1 },
         ],
       },
     ],
@@ -302,7 +302,7 @@ test('recovery, tempo, long_run, dan race_test mengevaluasi metrik spesifik pola
   assert.equal(lrBd.cadenceDropSpm, 6);
 
   // Race / Test: membandingkan pace target & VDOT serta tidak memakai baseline EF Easy
-  const racePlan = makePlan({ id: 'race-1', kind: 'race', name: 'Tes 5K Target', test: 'race_test', zone: 'race' });
+  const racePlan = makePlan({ id: 'race-1', kind: 'race', name: 'Tes 5K Target', test: '5k', zone: 'race' });
   const raceWorkout = makeWorkout({
     workoutType: 'race',
     linkedScheduleId: 'race-1',

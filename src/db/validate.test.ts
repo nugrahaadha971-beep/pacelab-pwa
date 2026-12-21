@@ -11,7 +11,7 @@ import {
   PREF_KEYS,
 } from './validate.ts';
 
-const W = { date: 1_700_000_000_000, source: 'fit', workoutType: 'easy', distanceKm: 5, durationSec: 1500 };
+const W = { date: 1_700_000_000_000, source: 'fit' as const, workoutType: 'easy' as const, distanceKm: 5, durationSec: 1500 };
 const P = { id: 'default', age: 30, restingHr: 55, maxHr: 187, targetDistance: '10K', targetRaceDate: 0, targetTimeSec: 3000 };
 
 test('normalizeWorkout: field minimal diterima, pace dihitung, laps default kosong', () => {
@@ -280,6 +280,7 @@ test('backup round-trip: sleepHistory dan sleepAdaptation (originalSnapshot, app
     totalWeeks: 8,
     phase: 'build' as const,
     date: todayIso,
+    baseDate: todayIso,
     dayLabel: 'Jum',
     kind: 'speed' as const,
     zone: 'interval' as const,
@@ -407,7 +408,7 @@ test('mergeWorkoutsDetailed: upgrade duplikat parserVersion lebih tinggi dan jag
     shoeId: 'shoe-1',
     linkedScheduleId: 'sched-99',
     laps: [{ km: 1, paceSec: 300, avgHr: 150 }],
-  } as const;
+  };
   const incomingV2 = {
     ...existing,
     id: undefined,

@@ -70,9 +70,9 @@ test('formatIntervalLapRows memakai ambang bersama RUN_MAX_PACE_SEC (556) dan RU
   assert.equal(RUN_MAX_PACE_SEC, 556);
   assert.equal(RUN_MIN_CADENCE_SPM, 135);
   const laps: IntervalLap[] = [
-    { lap: 1, stepType: 'recover', durationSec: 60, distanceKm: 0.11, paceSec: RUN_MAX_PACE_SEC, avgCadence: 150 },
-    { lap: 2, stepType: 'recover', durationSec: 60, distanceKm: 0.11, paceSec: RUN_MAX_PACE_SEC - 1, avgCadence: RUN_MIN_CADENCE_SPM },
-    { lap: 3, stepType: 'recover', durationSec: 60, distanceKm: 0.11, paceSec: RUN_MAX_PACE_SEC - 1, avgCadence: RUN_MIN_CADENCE_SPM - 1 },
+    { lap: 1, stepType: 'recover', durationSec: 60, distanceKm: 0.11, paceSec: RUN_MAX_PACE_SEC, avgHr: null, avgCadence: 150 },
+    { lap: 2, stepType: 'recover', durationSec: 60, distanceKm: 0.11, paceSec: RUN_MAX_PACE_SEC - 1, avgHr: null, avgCadence: RUN_MIN_CADENCE_SPM },
+    { lap: 3, stepType: 'recover', durationSec: 60, distanceKm: 0.11, paceSec: RUN_MAX_PACE_SEC - 1, avgHr: null, avgCadence: RUN_MIN_CADENCE_SPM - 1 },
   ];
   const rows = formatIntervalLapRows(laps);
   assert.equal(rows[0].lapLabel, 'Lap 1 • Jalan');

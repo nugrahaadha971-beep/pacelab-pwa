@@ -705,7 +705,7 @@ describe('activityAnalysis & toDraft parity (Item 2)', () => {
 
     const noGap = buildWalk(false);
     const withGap = buildWalk(true);
-    assert.equal(noGap.walkSec + (noGap.runSec ?? 0), 120);
+    assert.equal((noGap.walkSec ?? 0) + (noGap.runSec ?? 0), 120);
     assert.ok((withGap.walkSec ?? 0) + (withGap.runSec ?? 0) <= 120);
     assert.equal(withGap.walkAvgCadence, noGap.walkAvgCadence);
     assert.equal(withGap.runSec, 0);

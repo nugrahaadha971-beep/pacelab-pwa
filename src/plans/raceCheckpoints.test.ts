@@ -410,7 +410,7 @@ test('F-01: konfirmasi kandidat checkpoint untuk non_continuous (±25%) dan tie 
 
 test('BH-03: impor batch 2 file mencocokkan file ke-2 ke checkpoint & hanya menautkan sesi tanggal cocok', () => {
   const cp = makeCheckpoint({ id: 'cp-tt2', sessionId: 'tt-2', distanceKm: 3.0, continuous: true });
-  const easySession = makeSession({ id: 'easy-1', date: '2026-12-08', kind: 'easy', checkpointId: undefined });
+  const easySession = makeSession({ id: 'easy-1', date: '2026-12-08', kind: 'recovery', checkpointId: undefined });
   const ttSession = makeSession({ id: 'tt-2', date: '2026-12-10', checkpointId: 'cp-tt2' });
   const state: ScheduleState = {
     ...DEFAULT_SCHEDULE_STATE,

@@ -67,10 +67,10 @@ test('steadyDrift hanya menghitung cardiac drift untuk sesi easy & long_run', ()
     { km: 3, paceSec: 360, avgHr: 152 },
     { km: 4, paceSec: 360, avgHr: 156 },
   ];
-  assert.ok(steadyDrift({ workoutType: 'easy', laps }) != null);
-  assert.ok(steadyDrift({ workoutType: 'long_run', laps }) != null);
-  assert.equal(steadyDrift({ workoutType: 'interval', laps }), null);
-  assert.equal(steadyDrift({ workoutType: 'tempo', laps }), null);
+  assert.ok(steadyDrift({ workoutType: 'easy', durationSec: 1440, laps }) != null);
+  assert.ok(steadyDrift({ workoutType: 'long_run', durationSec: 1440, laps }) != null);
+  assert.equal(steadyDrift({ workoutType: 'interval', durationSec: 1440, laps }), null);
+  assert.equal(steadyDrift({ workoutType: 'tempo', durationSec: 1440, laps }), null);
 });
 
 test('jarak kustom (7.7K): distanceToKm, normalizeRaceDistance, dan defaultWeeklyKmFor', async () => {

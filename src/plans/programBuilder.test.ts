@@ -39,9 +39,10 @@ const BASE_PROFILE: UserProfile = {
   targetDistance: '5K',
   targetRaceDate: RACE_TS_8W,
   targetTimeSec: 2700, // 45:00 (540 dtk/km)
+  age: 30,
   maxHr: 190,
   restingHr: 55,
-  hrMethod: 'karvonen',
+  hrMethod: 'hrr',
 };
 
 const NOW_MS = Date.parse(`${TODAY_ISO}T06:00:00Z`);
@@ -280,6 +281,7 @@ test('8. Mode target_race 5K membuat checkpoint_tt 3K (continuous:true) sesuai R
   assert.equal(ttCp.continuous, true);
   assert.equal(PREDICTION_RIEGEL_EXPONENT, 1.09);
   const expectedTtSec = projectRiegelTimeSec(BASE_PROFILE.targetTimeSec, 5, 3);
+  assert.ok(expectedTtSec != null);
   assert.equal(ttCp.targetPaceSecPerKm, Math.round(expectedTtSec / 3));
 
   const drCp = applied.raceCheckpoints?.find((cp) => cp.role === 'dress_rehearsal');

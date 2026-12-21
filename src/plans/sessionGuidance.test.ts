@@ -32,9 +32,10 @@ const PROFILE_5K: UserProfile = {
   targetDistance: '5K',
   targetRaceDate: Date.parse('2027-01-10T00:00:00Z'),
   targetTimeSec: 2400, // 40:00 => 480 dtk/km
+  age: 32,
   maxHr: 191,
   restingHr: 59,
-  hrMethod: 'karvonen',
+  hrMethod: 'hrr',
 };
 
 function makeRun(
