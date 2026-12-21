@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Button } from './ui';
 import { useDialog } from './useDialog';
 
 /**
  * Dialog konfirmasi di dalam aplikasi, pengganti `confirm()` bawaan browser.
+ * Dirender via portal di `document.body` agar tidak terjebak stacking context modal induk.
  * Fokus awal jatuh pada tombol Batal (pilihan yang aman).
  */
 export default function ConfirmDialog({
@@ -22,9 +24,9 @@ export default function ConfirmDialog({
   onCancel: () => void;
 }) {
   const ref = useDialog<HTMLDivElement>(onCancel);
-  return (
+  const dialog = (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 px-6 backdrop-blur-sm"
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 px-6 backdrop-blur-sm"
       onClick={onCancel}
     >
       <div
@@ -59,4 +61,5 @@ export default function ConfirmDialog({
       </div>
     </div>
   );
+  return typeof document !== 'undefined' ? createPortal(dialog, document.body) : dialog;
 }
