@@ -101,4 +101,6 @@ export interface UserProfile {
   weeklyTargetKm?: number;
   /** Kosong = 'hrr' (Karvonen). 'hrmax' mengabaikan Resting HR untuk zona. */
   hrMethod?: HrMethod;
+  /** Preferensi kondisi suhu hari lomba untuk proyeksi & pacing ('cool' | 'humid_hot'). */
+  raceWeatherCondition?: 'cool' | 'humid_hot';
 }

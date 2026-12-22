@@ -9,7 +9,7 @@ import {
   RotateCcw,
   Save,
   SlidersHorizontal,
-  Sparkles,
+  Star,
   Sun,
   Target,
   ThermometerSun,
@@ -22,6 +22,7 @@ import {
   type TargetEvaluationDecision,
 } from '../analytics/raceEvaluation';
 import {
+  fmtShortDateId,
   predictAllStandardDistancesFrom5K,
   predictRaceDistance,
 } from '../analytics/racePrediction';
@@ -90,7 +91,6 @@ const TIME_PRESETS_BY_DISTANCE: Partial<
   '5K': [
     { label: '35:00', seconds: 35 * 60 },
     { label: '38:30', seconds: 38 * 60 + 30 },
-    { label: '39:50', seconds: 39 * 60 + 50 },
     { label: '42:30', seconds: 42 * 60 + 30 },
   ],
   '10K': [
@@ -181,12 +181,15 @@ export default function TargetLomba({
       ? profile.targetTimeSec
       : Math.round(distanceToKm(rawDistance, profileCustomKm) * 360);
 
+  const profileWeather: RaceWeatherCondition =
+    profile.raceWeatherCondition === 'humid_hot' ? 'humid_hot' : 'cool';
+
   const [distancePreset, setDistancePreset] = useState<DistanceOption>(profileDistance);
   const [customKmInput, setCustomKmInput] = useState<string>(String(profileCustomKm));
   const [targetTimeInput, setTargetTimeInput] = useState<string>(() =>
     formatEditableDuration(profileTargetSec),
   );
-  const [weatherCondition, setWeatherCondition] = useState<RaceWeatherCondition>('cool');
+  const [weatherCondition, setWeatherCondition] = useState<RaceWeatherCondition>(profileWeather);
   const [toolTab, setToolTab] = useState<ToolSubTab>('splits');
   const [expandedTacticalPhases, setExpandedTacticalPhases] = useState<
     Record<TacticalPhaseId, boolean>
@@ -214,7 +217,8 @@ export default function TargetLomba({
     setDistancePreset(profileDistance);
     setCustomKmInput(String(profileCustomKm));
     setTargetTimeInput(formatEditableDuration(profileTargetSec));
-  }, [profileDistance, profileCustomKm, profileTargetSec]);
+    setWeatherCondition(profileWeather);
+  }, [profileDistance, profileCustomKm, profileTargetSec, profileWeather]);
 
   const parsedCustomKm = Number(customKmInput.replace(',', '.'));
   const effectiveDistanceKm =
@@ -233,7 +237,8 @@ export default function TargetLomba({
   const isModified =
     distancePreset !== profileDistance ||
     (distancePreset === 'Custom' && Math.abs(effectiveDistanceKm - profileCustomKm) > 0.05) ||
-    effectiveTargetSec !== profileTargetSec;
+    effectiveTargetSec !== profileTargetSec ||
+    weatherCondition !== profileWeather;
 
   const workloadV2 = useMemo(
     () => calcWorkloadMetricsV2([...workouts], profile, now),
@@ -438,6 +443,7 @@ export default function TargetLomba({
     setDistancePreset(profileDistance);
     setCustomKmInput(String(profileCustomKm));
     setTargetTimeInput(formatEditableDuration(profileTargetSec));
+    setWeatherCondition(profileWeather);
   };
 
   const handleSaveToProfile = async () => {
@@ -459,6 +465,7 @@ export default function TargetLomba({
         targetRaceDate: latest.targetRaceDate,
         targetTimeSec: Math.max(60, Math.round(strategy.targetSeconds)),
         weeklyTargetKm: latest.weeklyTargetKm,
+        raceWeatherCondition: weatherCondition,
       });
 
       await db.userProfile.put(updatedProfile);
@@ -498,14 +505,14 @@ export default function TargetLomba({
   const gapPaceAbs =
     roadmap.diffPaceSecPerKm != null ? Math.abs(Math.round(roadmap.diffPaceSecPerKm)) : null;
 
-  const countdownBadgeText =
-    daysRemaining == null
-      ? 'Atur Tanggal Lomba'
-      : daysRemaining === 0
-        ? 'Hari H · Lomba'
-        : daysRemaining > 0
-          ? `H-${daysRemaining}`
-          : 'Tanggal Lewat';
+  const targetDateLabel =
+    profile.targetRaceDate > 0 && raceIso && daysRemaining != null
+      ? daysRemaining > 0
+        ? `${formatDateId(raceIso)} (${daysRemaining} hari lagi)`
+        : daysRemaining === 0
+          ? `${formatDateId(raceIso)} (Hari H)`
+          : `${formatDateId(raceIso)} (Tanggal lewat)`
+      : 'Atur Tanggal Lomba';
 
   const gapAccentClass =
     roadmap.diffTimeSec == null
@@ -532,238 +539,270 @@ export default function TargetLomba({
     return map;
   }, [workouts]);
 
+  const basisShortDate =
+    predictionPack.base5K.basisDateMs != null
+      ? fmtShortDateId(predictionPack.base5K.basisDateMs)
+      : null;
+
+  const currentStatusBadge = hasPredData
+    ? predictionPack.base5K.usedRunWalkFallback
+      ? basisShortDate
+        ? `Estimasi Run-Walk · ${basisShortDate}`
+        : 'Estimasi Run-Walk'
+      : predictionPack.base5K.usedFallbackHistory
+        ? basisShortDate
+          ? `Riwayat Lama · ${basisShortDate}`
+          : 'Riwayat Lama'
+        : `Yakin ${activeScaledPrediction.confidenceLabel ?? predictionPack.base5K.confidenceLabel}`
+    : workouts.length > 0
+      ? `Ada ${workouts.length} sesi`
+      : 'Belum Ada Riwayat';
+
+  const currentBadgeTone = hasPredData
+    ? predictionPack.base5K.usedRunWalkFallback || predictionPack.base5K.usedFallbackHistory
+      ? 'border-amber-400/35 bg-amber-400/10 text-amber-300'
+      : (activeScaledPrediction.confidence ?? predictionPack.base5K.confidence) === 'tinggi'
+        ? 'border-sky-400/30 bg-sky-400/10 text-sky-300'
+        : 'border-amber-400/30 bg-amber-400/10 text-amber-300'
+    : workouts.length > 0
+      ? 'border-amber-400/30 bg-amber-400/10 text-amber-300'
+      : 'border-white/10 bg-[#121216] text-zinc-400';
+
+  const predSec = activeScaledPrediction.estimatedSec;
+  const progressPct =
+    hasPredData && predSec != null && predSec > 0 && effectiveTargetSec > 0
+      ? Math.min(100, Math.max(0, (effectiveTargetSec / predSec) * 100))
+      : 0;
+  const progressBarClass =
+    progressPct >= 100
+      ? 'bg-[#C6F432]'
+      : progressPct >= 85
+        ? 'bg-amber-400'
+        : 'bg-sky-400';
+
+  const gapPrefix =
+    roadmap.diffTimeSec == null
+      ? null
+      : roadmap.diffTimeSec > 0
+        ? 'Lebih cepat:'
+        : roadmap.diffTimeSec === 0
+          ? 'Sesuai target:'
+          : 'Kurang:';
+
   return (
     <div className="space-y-4 pb-28 md:pb-6">
-      {/* Header Halaman + Badge Countdown H-xx */}
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <ScreenHeader
-          title="Target Lomba"
-          subtitle="Prediksi kemampuan riwayat vs target yang ingin ditempuh"
-        />
+      {/* Header Ringkas */}
+      <ScreenHeader
+        title="Target Lomba"
+        subtitle="Target aktif dan progres kemampuan saat ini"
+      />
 
-        {raceIso && daysRemaining != null ? (
+      {/* 1. KARTU HERO ATAS — TARGET AKTIF (Penuh, border lime tipis) */}
+      <section
+        aria-label="Target aktif"
+        className="sport-card border-[#C6F432]/40 bg-[#C6F432]/[0.03] p-4 sm:p-5"
+      >
+        {/* Baris Atas: badge TARGET AKTIF di kiri + tombol Ubah Target di kanan */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-[#C6F432]/35 bg-[#C6F432]/10 px-2.5 py-1 text-[10px] font-extrabold tracking-wider text-[#C6F432] uppercase sm:text-[11px]">
+            <Target size={12} className="shrink-0" aria-hidden />
+            <span className="truncate">
+              {isModified ? 'SIMULASI TARGET' : 'TARGET AKTIF'}
+            </span>
+          </span>
+
           <button
             type="button"
             onClick={() => setShowTargetEditor(true)}
-            title="Ubah target & tanggal lomba"
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-[#BEF264]/35 bg-[#BEF264]/10 px-3 py-1.5 text-xs transition hover:bg-[#BEF264]/15 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-xl border border-[#C6F432]/40 bg-[#C6F432]/10 px-3 text-xs font-extrabold text-[#BEF264] transition hover:bg-[#C6F432]/20 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
-            <Calendar size={13} className="text-[#BEF264]" aria-hidden />
-            <span className="font-mono font-extrabold tabular-nums text-[#BEF264]">
-              {countdownBadgeText}
-            </span>
-            <span aria-hidden className="text-zinc-500">
+            Ubah Target
+          </button>
+        </div>
+
+        {/* Konten Utama */}
+        <div className="mt-3.5">
+          <div className="font-mono text-3xl font-extrabold leading-tight tracking-tight tabular-nums text-[#BEF264] sm:text-4xl">
+            {activeDistanceLabel} · {strategy.targetClockLabel}
+          </div>
+          <div className="mt-1.5 font-mono text-sm font-semibold tabular-nums text-zinc-200">
+            {fmtPace(roadmap.targetPaceSecPerKm)} /km
+            <span aria-hidden className="mx-1.5 text-zinc-500">
               ·
             </span>
-            <span className="font-medium text-zinc-200">{formatDateId(raceIso)}</span>
-          </button>
-        ) : (
+            {evaluation.targetVdot != null
+              ? `VDOT ${dec(evaluation.targetVdot, 1)}`
+              : `${dec(strategy.distanceKm, 1)} km`}
+          </div>
+        </div>
+
+        {/* Baris Bawah: Tanggal Lomba + Hitung Mundur (klik buka TargetRaceModal) */}
+        <div className="mt-3.5 border-t border-white/[0.08] pt-3">
           <button
             type="button"
             onClick={() => setShowTargetEditor(true)}
-            className="inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-[#18181D] px-3.5 py-1.5 text-xs font-semibold text-zinc-200 transition hover:border-[#BEF264]/40 hover:text-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[36px] items-center gap-2 rounded-xl border border-white/10 bg-[#09090B]/60 px-3 text-xs font-semibold text-zinc-200 transition hover:border-[#BEF264]/45 hover:text-[#BEF264] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
-            <Calendar size={13} aria-hidden />
-            <span>{countdownBadgeText}</span>
+            <Calendar size={13} className="shrink-0 text-[#BEF264]" aria-hidden />
+            <span className="tabular-nums">{targetDateLabel}</span>
           </button>
-        )}
-      </div>
+        </div>
+      </section>
 
-      {/* 1. KARTU UTAMA — PREDIKSI SAAT INI VS TARGET */}
-      <section aria-label="Prediksi saat ini dibanding target lomba" className="sport-card space-y-3.5 p-4 sm:p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Target size={16} className="text-[#BEF264]" aria-hidden />
-            <h2 className="font-display text-sm font-extrabold text-white sm:text-base">
-              Kemampuan Saat Ini vs Target
-            </h2>
-          </div>
-
-          <span className="rounded-lg border border-white/10 bg-[#18181D] px-2.5 py-1 text-[11px] font-medium text-zinc-300">
-            {weatherCondition === 'humid_hot' ? 'Cuaca Panas (+3%)' : 'Cuaca Sejuk'}
+      {/* 2. KARTU BAWAH — KEMAMPUAN SAAT INI + PROGRESS BAR */}
+      <section
+        aria-label="Kemampuan saat ini dan progres menuju target"
+        className="sport-card space-y-3.5 p-4 sm:p-5"
+      >
+        {/* Baris Atas: label KEMAMPUAN SAAT INI + segmen toggle cuaca kompak */}
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[11px] font-extrabold tracking-wider text-zinc-400 uppercase">
+            KEMAMPUAN SAAT INI
           </span>
-        </div>
 
-        {/* 2 Kolom Sejajar */}
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
-          {/* Kolom Kiri: Kemampuan Saat Ini (Prediksi) */}
-          <div className="sport-subcard flex flex-col justify-between p-3.5">
-            <div>
-              <div className="text-[11px] font-medium text-zinc-400">
-                Kemampuan Saat Ini
-              </div>
-              <span
-                className={`mt-1.5 inline-block rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
-                  hasPredData
-                    ? predictionPack.base5K.usedRunWalkFallback || predictionPack.base5K.usedFallbackHistory
-                      ? 'border-amber-400/35 bg-amber-400/10 text-amber-300'
-                      : (activeScaledPrediction.confidence ?? predictionPack.base5K.confidence) === 'tinggi'
-                        ? 'border-sky-400/30 bg-sky-400/10 text-sky-300'
-                        : 'border-amber-400/30 bg-amber-400/10 text-amber-300'
-                    : workouts.length > 0
-                      ? 'border-amber-400/30 bg-amber-400/10 text-amber-300'
-                      : 'border-white/10 bg-[#121216] text-zinc-400'
-                }`}
-              >
-                {hasPredData
-                  ? predictionPack.base5K.usedRunWalkFallback
-                    ? 'Estimasi Run-Walk · Keyakinan Rendah'
-                    : predictionPack.base5K.usedFallbackHistory
-                      ? 'Keyakinan Rendah · Riwayat Lama'
-                      : `Keyakinan ${activeScaledPrediction.confidenceLabel ?? predictionPack.base5K.confidenceLabel}`
-                  : workouts.length > 0
-                    ? `Ada ${workouts.length} sesi`
-                    : 'Riwayat Belum Ada'}
-              </span>
-
-              <div className="mt-2 font-mono text-lg font-extrabold tracking-tight tabular-nums text-white sm:text-2xl">
-                {activeDistanceLabel} ·{' '}
-                {activeScaledPrediction.estimatedFormatted ?? 'Data belum cukup'}
-              </div>
-              {hasPredData && predictionPack.base5K.usedRunWalkFallback ? (
-                <div className="mt-1 text-[10px] leading-snug text-amber-300/90">
-                  (basis {predictionPack.base5K.basisTitle ?? 'sesi run-walk'}
-                  {predictionPack.base5K.usedFallbackHistory && predictionPack.base5K.basisAgeDays != null
-                    ? ` · ${predictionPack.base5K.basisAgeDays} hari lalu`
-                    : ''}
-                  )
-                </div>
-              ) : (
-                hasPredData && predictionPack.base5K.usedFallbackHistory && (
-                  <div className="mt-1 text-[10px] leading-snug text-amber-300/90">
-                    (estimasi dari riwayat lama
-                    {predictionPack.base5K.basisAgeDays != null
-                      ? ` · ${predictionPack.base5K.basisAgeDays} hari lalu`
-                      : ''}
-                    )
-                  </div>
-                )
-              )}
-            </div>
-
-            <div className="mt-2.5 space-y-0.5 border-t border-white/[0.06] pt-2">
-              <div className="font-mono text-xs font-bold tabular-nums text-sky-400 sm:text-sm">
-                {activeScaledPrediction.estimatedPaceSecPerKm != null
-                  ? `${fmtPace(activeScaledPrediction.estimatedPaceSecPerKm)} /km`
-                  : 'Pace belum terukur'}
-              </div>
-              <div className="text-[11px] leading-snug text-zinc-400">
-                {evaluation.predictedVdot != null ? (
-                  <span className="font-mono tabular-nums">
-                    VDOT {dec(evaluation.predictedVdot, 1)}
-                  </span>
-                ) : workouts.length === 0 ? (
-                  <span className="font-mono tabular-nums">Butuh lari ≥ 1,5 km</span>
-                ) : !predictionPack.base5K.hasData ? (
-                  predictionPack.base5K.emptyReasonSummary ??
-                  `Ada ${workouts.length} sesi, belum ada lari kontinu ≥ 1,5 km dalam ${predictionPack.base5K.windowDays} hari terakhir.`
-                ) : (
-                  activeScaledPrediction.detailMessage
-                )}
-              </div>
-              {activeScaledPrediction.extrapolationWarning && (
-                <div className="pt-1 text-[10px] leading-snug text-amber-300/90">
-                  {activeScaledPrediction.extrapolationWarning}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Kolom Kanan: Target yang Ditempuh */}
-          <div className="sport-subcard flex flex-col justify-between border-[#BEF264]/40 p-3.5">
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-medium text-zinc-300">
-                  Target yang Ditempuh
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowTargetEditor(true)}
-                  className="rounded text-[10px] font-bold text-[#BEF264] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-                >
-                  Ubah Target
-                </button>
-              </div>
-              <span
-                className={`mt-1.5 inline-block rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
-                  isModified
-                    ? 'border-sky-400/35 bg-sky-400/15 text-sky-300'
-                    : 'border-[#BEF264]/35 bg-[#BEF264]/15 text-[#BEF264]'
-                }`}
-              >
-                {isModified ? 'Simulasi Uji Target' : 'Target Aktif'}
-              </span>
-
-              <div className="mt-2 font-mono text-lg font-extrabold tracking-tight tabular-nums text-[#BEF264] sm:text-2xl">
-                {activeDistanceLabel} · {strategy.targetClockLabel}
-              </div>
-            </div>
-
-            <div className="mt-2.5 space-y-0.5 border-t border-white/[0.06] pt-2">
-              <div className="font-mono text-xs font-bold tabular-nums text-[#BEF264] sm:text-sm">
-                {fmtPace(roadmap.targetPaceSecPerKm)} /km
-              </div>
-              <div className="font-mono text-[11px] tabular-nums text-zinc-300">
-                {daysRemaining != null && daysRemaining >= 0 ? `H-${daysRemaining} · ` : ''}
-                {evaluation.targetVdot != null
-                  ? `Butuh VDOT ${dec(evaluation.targetVdot, 1)}`
-                  : `${dec(strategy.distanceKm, 1)} km`}
-              </div>
-            </div>
+          <div
+            role="radiogroup"
+            aria-label="Kondisi cuaca lomba"
+            className="inline-grid shrink-0 grid-cols-2 gap-0.5 rounded-full border border-white/10 bg-[#121215] p-0.5"
+          >
+            <button
+              type="button"
+              role="radio"
+              aria-checked={weatherCondition === 'cool'}
+              onClick={() => {
+                setSavedNotice(null);
+                setWeatherCondition('cool');
+              }}
+              className={`inline-flex min-h-[28px] items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                weatherCondition === 'cool'
+                  ? 'bg-[#BEF264]/15 text-[#BEF264]'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <Sun size={11} aria-hidden />
+              <span>Sejuk</span>
+            </button>
+            <button
+              type="button"
+              role="radio"
+              aria-checked={weatherCondition === 'humid_hot'}
+              onClick={() => {
+                setSavedNotice(null);
+                setWeatherCondition('humid_hot');
+              }}
+              className={`inline-flex min-h-[28px] items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                weatherCondition === 'humid_hot'
+                  ? 'bg-amber-500/20 text-amber-300'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              <ThermometerSun size={11} aria-hidden />
+              <span>+3%</span>
+            </button>
           </div>
         </div>
 
-        {/* Banner Selisih yang Harus Dikejar */}
-        <div className="rounded-2xl border border-white/10 bg-[#09090B]/75 p-3.5">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-            <span className="font-semibold text-zinc-300">
-              Selisih yang Harus Dikejar
+        {/* Konten Utama: Prediksi jarak & waktu + pace + badge fallback */}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+            <span className="font-mono text-2xl font-extrabold leading-tight tracking-tight tabular-nums text-white sm:text-3xl">
+              {activeScaledPrediction.estimatedFormatted
+                ? `${activeDistanceLabel} · ${activeScaledPrediction.estimatedFormatted}`
+                : `${activeDistanceLabel} · –`}
             </span>
-            {roadmap.improvementPct != null && (
-              <span className="font-mono tabular-nums text-zinc-400">
-                {roadmap.improvementPct > 0
-                  ? `${dec(roadmap.improvementPct, 1)}% lebih cepat dari prediksi`
-                  : roadmap.improvementPct < -0.5
-                    ? `${dec(Math.abs(roadmap.improvementPct), 1)}% lebih santai`
-                    : 'Setara kemampuan saat ini'}
+            <span className="font-mono text-sm font-bold tabular-nums text-sky-400 sm:text-base">
+              {activeScaledPrediction.estimatedPaceSecPerKm != null
+                ? `${fmtPace(activeScaledPrediction.estimatedPaceSecPerKm)} /km`
+                : 'Pace belum terukur'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[10px] font-bold ${currentBadgeTone}`}
+            >
+              {currentStatusBadge}
+            </span>
+            {hasPredData &&
+              !predictionPack.base5K.usedRunWalkFallback &&
+              !predictionPack.base5K.usedFallbackHistory &&
+              basisShortDate && (
+                <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                  Basis {basisShortDate}
+                </span>
+              )}
+            {evaluation.predictedVdot != null && (
+              <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                VDOT {dec(evaluation.predictedVdot, 1)}
               </span>
             )}
           </div>
 
-          <div className="grid grid-cols-3 gap-2 divide-x divide-white/10">
-            <div className="pr-1">
-              <div className="text-[10px] font-medium text-zinc-400">Selisih Waktu</div>
-              <div
-                className={`mt-0.5 font-mono text-sm font-extrabold tabular-nums sm:text-base ${gapAccentClass}`}
-              >
-                {roadmap.diffTimeSec != null
-                  ? formatSignedClockDelta(roadmap.diffTimeSec)
-                  : '–'}
-              </div>
-            </div>
+          {!hasPredData && (
+            <p className="pt-0.5 text-xs leading-snug text-zinc-400">
+              {workouts.length === 0
+                ? 'Riwayat belum ada — butuh lari ≥ 1,5 km untuk menghitung prediksi.'
+                : predictionPack.base5K.emptyReasonSummary ??
+                  `Ada ${workouts.length} sesi, belum ada lari kontinu ≥ 1,5 km.`}
+            </p>
+          )}
+          {activeScaledPrediction.extrapolationWarning && (
+            <p className="pt-0.5 text-[11px] leading-snug text-amber-300/90">
+              {activeScaledPrediction.extrapolationWarning}
+            </p>
+          )}
+        </div>
 
-            <div className="pl-2.5 pr-1">
-              <div className="text-[10px] font-medium text-zinc-400">Selisih Pace</div>
-              <div
-                className={`mt-0.5 font-mono text-sm font-extrabold tabular-nums sm:text-base ${gapAccentClass}`}
-              >
-                {roadmap.diffPaceSecPerKm != null
-                  ? roadmap.diffPaceSecPerKm === 0
-                    ? '0 dtk/km'
-                    : `${roadmap.diffPaceSecPerKm < 0 ? '-' : '+'}${gapPaceAbs} dtk/km`
-                  : '–'}
-              </div>
-            </div>
-
-            <div className="pl-2.5">
-              <div className="text-[10px] font-medium text-zinc-400">Selisih VDOT</div>
-              <div className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-sky-400 sm:text-base">
-                {evaluation.vdotDelta != null
-                  ? `${evaluation.vdotDelta > 0 ? '+' : ''}${dec(evaluation.vdotDelta, 1)} poin`
-                  : '–'}
-              </div>
-            </div>
+        {/* Progress Bar Menuju Target + Label Selisih */}
+        <div className="space-y-2 border-t border-white/[0.08] pt-3">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="font-semibold text-zinc-300">Progres menuju target</span>
+            <span className="font-mono font-bold tabular-nums text-zinc-200">
+              {hasPredData ? `${Math.round(progressPct)}%` : '–'}
+            </span>
           </div>
+
+          <div
+            role="progressbar"
+            aria-label="Progres kemampuan saat ini menuju target lomba"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Math.round(progressPct)}
+            className="h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+          >
+            <div
+              className={`h-full rounded-full transition-[width] duration-300 ${progressBarClass}`}
+              style={{ width: `${progressPct}%` }}
+            />
+          </div>
+
+          {hasPredData && roadmap.diffTimeSec != null ? (
+            <p className={`font-mono text-xs font-bold leading-relaxed tabular-nums ${gapAccentClass}`}>
+              {gapPrefix}{' '}
+              <span>{formatSignedClockDelta(roadmap.diffTimeSec)}</span>
+              {roadmap.diffPaceSecPerKm != null && (
+                <span>
+                  {' '}
+                  (
+                  {roadmap.diffPaceSecPerKm === 0
+                    ? '0 dtk/km'
+                    : `${roadmap.diffPaceSecPerKm < 0 ? '-' : '+'}${gapPaceAbs} dtk/km`}
+                  )
+                </span>
+              )}
+              {evaluation.vdotDelta != null && (
+                <span className="text-sky-400">
+                  {' '}
+                  · {evaluation.vdotDelta > 0 ? '+' : ''}
+                  {dec(evaluation.vdotDelta, 1)} poin VDOT
+                </span>
+              )}
+            </p>
+          ) : (
+            <p className="text-[11px] text-zinc-400">
+              Selisih waktu, pace, dan VDOT akan muncul setelah prediksi tersedia.
+            </p>
+          )}
         </div>
       </section>
 
@@ -896,14 +935,15 @@ export default function TargetLomba({
         </div>
       </section>
 
-      {/* 3. SIMULATOR UBAH & UJI TARGET + ALAT HARI H (3 SUB-TAB PILL) */}
+      {/* 3. SIMULATOR UBAH & UJI TARGET (Sticky Footer untuk Tombol Simpan) */}
       <section
         aria-label="Simulator ubah dan uji target lomba"
-        className="sport-card space-y-4 p-4 sm:p-5"
+        className="sport-card flex max-h-[90dvh] flex-col overflow-hidden"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Header */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3 sm:px-5">
           <div className="flex items-center gap-2">
-            <SlidersHorizontal size={16} className="text-[#BEF264]" aria-hidden />
+            <SlidersHorizontal size={15} className="text-[#BEF264]" aria-hidden />
             <h2 className="font-display text-sm font-extrabold text-white sm:text-base">
               Simulator Ubah &amp; Uji Target
             </h2>
@@ -913,74 +953,75 @@ export default function TargetLomba({
             <button
               type="button"
               onClick={handleResetToProfile}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-white/10 bg-[#18181D] px-2.5 text-[11px] font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-white/10 bg-[#18181D] px-2.5 text-[11px] font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
             >
-              <RotateCcw size={12} aria-hidden />
-              <span>Reset ke Target Aktif</span>
+              <RotateCcw size={11} aria-hidden />
+              <span>Reset</span>
             </button>
           )}
         </div>
 
-        {/* Pemilih Jarak */}
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="font-medium text-zinc-400">Pilih Jarak Lomba</span>
-            <span className="font-mono tabular-nums text-zinc-400">
-              {dec(strategy.distanceKm, strategy.distanceKm % 1 === 0 ? 0 : 1)} km
-            </span>
-          </div>
-
-          <div className="grid grid-cols-5 gap-1.5">
-            {DISTANCE_CHIPS.map((chip) => {
-              const selected = distancePreset === chip.value;
-              return (
-                <button
-                  key={chip.value}
-                  type="button"
-                  aria-pressed={selected}
-                  onClick={() => handleSelectDistanceChip(chip.value)}
-                  className={`flex min-h-[44px] flex-col items-center justify-center rounded-xl border px-1.5 py-1.5 transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                    selected
-                      ? 'border-[#BEF264] bg-[#BEF264]/15 text-[#BEF264]'
-                      : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
-                  }`}
-                >
-                  <span className="font-mono text-xs font-extrabold">{chip.shortLabel}</span>
-                  <span className="text-[10px] text-zinc-400">{chip.subLabel}</span>
-                </button>
-              );
-            })}
-          </div>
-
-          {distancePreset === 'Custom' && (
-            <div className="mt-2 flex items-center gap-2 rounded-xl border border-white/10 bg-[#09090B]/70 px-3 py-2">
-              <label htmlFor="target-custom-km" className="text-xs font-medium text-zinc-300">
-                Jarak Kustom (km):
-              </label>
-              <input
-                id="target-custom-km"
-                type="number"
-                inputMode="decimal"
-                step="0.1"
-                min="0.5"
-                max="250"
-                value={customKmInput}
-                onChange={(e) => {
-                  setSavedNotice(null);
-                  setCustomKmInput(e.target.value);
-                }}
-                className="min-h-[36px] w-24 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-center font-mono text-sm font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Target Waktu Finish + Stepper + Preset + Cuaca */}
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-          <div className="space-y-2 lg:col-span-7">
+        {/* Body (Scrollable) */}
+        <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5 sm:px-5">
+          {/* Pemilih Jarak */}
+          <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
+              <span className="font-medium text-zinc-400">Pilih Jarak Lomba</span>
+              <span className="font-mono tabular-nums text-zinc-400">
+                {dec(strategy.distanceKm, strategy.distanceKm % 1 === 0 ? 0 : 1)} km
+              </span>
+            </div>
+
+            <div className="grid grid-cols-5 gap-1.5">
+              {DISTANCE_CHIPS.map((chip) => {
+                const selected = distancePreset === chip.value;
+                return (
+                  <button
+                    key={chip.value}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => handleSelectDistanceChip(chip.value)}
+                    className={`flex min-h-[42px] flex-col items-center justify-center rounded-xl border px-1 py-1 transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                      selected
+                        ? 'border-[#BEF264] bg-[#BEF264]/15 text-[#BEF264]'
+                        : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
+                    }`}
+                  >
+                    <span className="font-mono text-xs font-extrabold">{chip.shortLabel}</span>
+                    <span className="text-[10px] text-zinc-400">{chip.subLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {distancePreset === 'Custom' && (
+              <div className="mt-2 flex items-center gap-2 rounded-xl border border-white/10 bg-[#09090B]/70 px-3 py-2">
+                <label htmlFor="target-custom-km" className="text-xs font-medium text-zinc-300">
+                  Jarak Kustom (km):
+                </label>
+                <input
+                  id="target-custom-km"
+                  type="number"
+                  inputMode="decimal"
+                  step="0.1"
+                  min="0.5"
+                  max="250"
+                  value={customKmInput}
+                  onChange={(e) => {
+                    setSavedNotice(null);
+                    setCustomKmInput(e.target.value);
+                  }}
+                  className="min-h-[36px] w-24 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-center font-mono text-sm font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Target Waktu Finish + Stepper + Preset (termasuk ★ Prediksi) */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-[11px]">
               <label htmlFor="target-time-input" className="font-medium text-zinc-400">
-                Target Waktu Finish (MM:SS atau J:MM:SS)
+                Target Waktu Finish
               </label>
               <span className="font-mono font-semibold tabular-nums text-sky-400">
                 {fmtPace(roadmap.targetPaceSecPerKm)} /km · {dec(targetSpeedKmh, 2)} km/jam
@@ -991,7 +1032,7 @@ export default function TargetLomba({
               <button
                 type="button"
                 onClick={() => handleAdjustTargetSeconds(-15)}
-                className="min-h-[46px] shrink-0 rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-[#BEF264]/40 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="min-h-[44px] shrink-0 rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-[#BEF264]/40 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
               >
                 -15 dtk
               </button>
@@ -1008,7 +1049,7 @@ export default function TargetLomba({
                 }}
                 placeholder="39:50"
                 aria-invalid={durationInvalid}
-                className={`min-h-[46px] min-w-0 flex-1 rounded-xl border bg-[#09090B] px-3 text-center font-mono text-lg font-extrabold tabular-nums text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                className={`min-h-[44px] min-w-0 flex-1 rounded-xl border bg-[#09090B] px-3 text-center font-mono text-lg font-extrabold tabular-nums text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                   durationInvalid ? 'border-rose-500/60' : 'border-white/15 focus:border-[#BEF264]'
                 }`}
               />
@@ -1016,7 +1057,7 @@ export default function TargetLomba({
               <button
                 type="button"
                 onClick={() => handleAdjustTargetSeconds(15)}
-                className="min-h-[46px] shrink-0 rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-[#BEF264]/40 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="min-h-[44px] shrink-0 rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-[#BEF264]/40 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
               >
                 +15 dtk
               </button>
@@ -1024,11 +1065,11 @@ export default function TargetLomba({
 
             {durationInvalid && (
               <p className="text-[11px] text-rose-400">
-                Gunakan format menit:detik (mis. 39:50) atau jam:menit:detik (mis. 1:20:00).
+                Gunakan format MM:SS (mis. 42:30) atau J:MM:SS (mis. 1:20:00).
               </p>
             )}
 
-            {timePresets.length > 0 && (
+            {(timePresets.length > 0 || activeScaledPrediction.estimatedSec != null) && (
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] text-zinc-400">Preset:</span>
                 {timePresets.map((preset) => {
@@ -1042,7 +1083,7 @@ export default function TargetLomba({
                         setSaveError(null);
                         setTargetTimeInput(preset.label);
                       }}
-                      className={`min-h-[34px] rounded-lg border px-2.5 font-mono text-[11px] font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                      className={`min-h-[32px] rounded-lg border px-2 font-mono text-[11px] font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                         activePreset
                           ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
                           : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
@@ -1056,6 +1097,7 @@ export default function TargetLomba({
                   activeScaledPrediction.estimatedSec != null && (
                     <button
                       type="button"
+                      title="Gunakan waktu prediksi saat ini"
                       onClick={() => {
                         setSavedNotice(null);
                         setSaveError(null);
@@ -1063,86 +1105,97 @@ export default function TargetLomba({
                           formatEditableDuration(activeScaledPrediction.estimatedSec!),
                         );
                       }}
-                      className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-sky-400/35 bg-sky-400/10 px-2.5 font-mono text-[11px] font-bold tabular-nums text-sky-300 transition hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                      className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2 font-mono text-[11px] font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                        Math.abs(effectiveTargetSec - activeScaledPrediction.estimatedSec) <= 2
+                          ? 'border-sky-400/60 bg-sky-400/20 text-sky-200'
+                          : 'border-sky-400/35 bg-sky-400/10 text-sky-300 hover:bg-sky-400/20'
+                      }`}
                     >
-                      <Sparkles size={11} aria-hidden />
-                      <span>Prediksi {activeScaledPrediction.estimatedFormatted}</span>
+                      <Star size={10} className="fill-current" aria-hidden />
+                      <span>{activeScaledPrediction.estimatedFormatted}</span>
                     </button>
                   )}
               </div>
             )}
           </div>
 
-          {/* Kondisi Cuaca + Simpan Target ke Profil */}
-          <div className="flex flex-col justify-between gap-2.5 lg:col-span-5">
-            <div className="space-y-1.5">
-              <span className="block text-[11px] font-medium text-zinc-400">
-                Kondisi Suhu Hari Lomba
-              </span>
-              <div
-                role="radiogroup"
-                aria-label="Kondisi cuaca lomba"
-                className="grid grid-cols-2 gap-1.5"
-              >
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={weatherCondition === 'cool'}
-                  onClick={() => setWeatherCondition('cool')}
-                  className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                    weatherCondition === 'cool'
-                      ? 'border-[#BEF264] bg-[#BEF264]/15 text-[#BEF264]'
-                      : 'border-white/10 bg-[#18181D] text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  <Sun size={13} aria-hidden />
-                  <span>Sejuk</span>
-                </button>
-                <button
-                  type="button"
-                  role="radio"
-                  aria-checked={weatherCondition === 'humid_hot'}
-                  onClick={() => setWeatherCondition('humid_hot')}
-                  className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                    weatherCondition === 'humid_hot'
-                      ? 'border-amber-400 bg-amber-500/15 text-amber-300'
-                      : 'border-white/10 bg-[#18181D] text-zinc-300 hover:text-white'
-                  }`}
-                >
-                  <ThermometerSun size={13} aria-hidden />
-                  <span>Panas (+3%)</span>
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="button"
-              disabled={savingTarget}
-              onClick={() => void handleSaveToProfile()}
-              className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C6FF00] px-4 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_20px_rgba(198,255,0,0.18)] transition hover:bg-[#d4ff33] active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
+          {/* Kondisi Suhu Hari Lomba — 1 Baris Kompak */}
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#09090B]/70 px-3 py-2">
+            <span className="text-xs font-medium text-zinc-300">Suhu Lomba:</span>
+            <div
+              role="radiogroup"
+              aria-label="Suhu hari lomba"
+              className="inline-grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-[#18181D] p-0.5"
             >
-              <Save size={15} strokeWidth={2.4} aria-hidden />
-              <span>{savingTarget ? 'Menyimpan…' : 'Simpan sebagai Target Aktif'}</span>
-            </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={weatherCondition === 'cool'}
+                onClick={() => {
+                  setSavedNotice(null);
+                  setWeatherCondition('cool');
+                }}
+                className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  weatherCondition === 'cool'
+                    ? 'bg-[#BEF264]/15 text-[#BEF264]'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <Sun size={11} aria-hidden />
+                <span>Sejuk</span>
+              </button>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={weatherCondition === 'humid_hot'}
+                onClick={() => {
+                  setSavedNotice(null);
+                  setWeatherCondition('humid_hot');
+                }}
+                className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  weatherCondition === 'humid_hot'
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'text-zinc-400 hover:text-white'
+                }`}
+              >
+                <ThermometerSun size={11} aria-hidden />
+                <span>+3%</span>
+              </button>
+            </div>
           </div>
+
+          {(savedNotice || saveError) && (
+            <div
+              role="status"
+              aria-live="polite"
+              className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+                saveError
+                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
+                  : 'border-[#BEF264]/35 bg-[#BEF264]/10 text-[#BEF264]'
+              }`}
+            >
+              {saveError ?? savedNotice}
+            </div>
+          )}
         </div>
 
-        {(savedNotice || saveError) && (
-          <div
-            role="status"
-            aria-live="polite"
-            className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
-              saveError
-                ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-                : 'border-[#BEF264]/35 bg-[#BEF264]/10 text-[#BEF264]'
-            }`}
+        {/* Sticky Footer */}
+        <div className="shrink-0 border-t border-white/10 bg-[#121215] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5">
+          <button
+            type="button"
+            disabled={savingTarget}
+            onClick={() => void handleSaveToProfile()}
+            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C6FF00] px-4 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_20px_rgba(198,255,0,0.18)] transition hover:bg-[#d4ff33] active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
           >
-            {saveError ?? savedNotice}
-          </div>
-        )}
+            <Save size={15} strokeWidth={2.4} aria-hidden />
+            <span>{savingTarget ? 'Menyimpan…' : 'Simpan sebagai Target Aktif'}</span>
+          </button>
+        </div>
+      </section>
 
-        {/* 2 Sub-Tab Pill: Split & Pacing | Fokus Latihan */}
-        <div className="space-y-3 border-t border-white/[0.08] pt-3.5">
+      {/* 4. ALAT STRATEGI HARI H (2 SUB-TAB PILL) */}
+      <section aria-label="Alat strategi hari H" className="sport-card space-y-3 p-4 sm:p-5">
+        <div className="space-y-3">
           <div
             role="tablist"
             aria-label="Alat strategi lomba"

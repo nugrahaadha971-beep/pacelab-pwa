@@ -16,6 +16,7 @@ export interface ProfileTargetPatch {
   targetRaceDate: number;
   targetTimeSec: number;
   weeklyTargetKm?: number;
+  raceWeatherCondition?: 'cool' | 'humid_hot';
 }
 
 /**
@@ -73,6 +74,9 @@ export function mergeProfileTarget(
     targetTimeSec: Math.round(patch.targetTimeSec),
     ...(patch.weeklyTargetKm != null && Number.isFinite(patch.weeklyTargetKm) && patch.weeklyTargetKm > 0
       ? { weeklyTargetKm: patch.weeklyTargetKm }
+      : {}),
+    ...(patch.raceWeatherCondition === 'cool' || patch.raceWeatherCondition === 'humid_hot'
+      ? { raceWeatherCondition: patch.raceWeatherCondition }
       : {}),
   };
 }
