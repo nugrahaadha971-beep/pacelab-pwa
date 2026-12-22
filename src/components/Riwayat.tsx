@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown, Search, Share2, SlidersHorizontal, X, Zap } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, Search, Share2, SlidersHorizontal, Trash2, X, Zap } from 'lucide-react';
 import { db } from '../db/database';
 import { editWorkout } from '../db/workoutEdit';
 import { calcZoneWeightedTrimpV2, resolveHrBoundsV2 } from '../analytics/engineV2';
@@ -56,27 +56,27 @@ const TYPE_LABEL: Record<WorkoutType, string> = {
 const TYPE_IDS = Object.keys(TYPE_LABEL) as WorkoutType[];
 
 const SPARK_COLOR: Record<SplitBlockZone, string> = {
-  steady: 'bg-[#38BDF8]',
-  target: 'bg-[#BEF264]',
-  push: 'bg-[#F59E0B]',
+  steady: 'bg-sky-400',
+  target: 'bg-[#C6F432]',
+  push: 'bg-amber-400',
 };
 
 const BLOCK_GRADIENT: Record<SplitBlockZone, string> = {
-  steady: 'from-[#0284C7] to-[#38BDF8]',
-  target: 'from-[#84CC16] to-[#BEF264]',
-  push: 'from-[#EA580C] to-[#F59E0B]',
+  steady: 'from-sky-600 to-sky-400',
+  target: 'from-lime-500 to-[#C6F432]',
+  push: 'from-orange-500 to-amber-400',
 };
 
 interface Filters { dist: DistFilter; source: SourceFilter; type: TypeFilter }
 const NO_FILTER: Filters = { dist: 'all', source: 'all', type: 'all' };
 
 const chip = (on: boolean) =>
-  `min-h-[44px] rounded-full border px-4 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-    on ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]' : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/20'
+  `min-h-[44px] rounded-full border px-4 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+    on ? 'border-[#C6F432]/50 bg-[#C6F432]/10 text-[#C6F432]' : 'border-white/[0.08] bg-[#151518] text-zinc-300 hover:border-white/20'
   }`;
 
 const textareaCls =
-  'mt-1 block w-full rounded-2xl border border-white/10 bg-[#121215] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#BEF264] focus:outline-none focus:ring-2 focus:ring-[#BEF264]/35';
+  'mt-1 block w-full rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#C6F432] focus:outline-none focus:ring-2 focus:ring-[#C6F432]/30';
 
 function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
   const now = Date.now();
@@ -232,91 +232,89 @@ export default function Riwayat({
   };
 
   return (
-    <div className="space-y-3.5">
+    <div className="space-y-2.5">
       {!embedded && <ScreenHeader title="Riwayat" subtitle="Ketuk sesi untuk melihat blok split atau bagikan kartu PNG" />}
 
-      {/* Header Sub-section + Quick Count */}
-      <div className="flex items-center justify-between gap-2">
-        <div>
-          <h2 className="font-display text-sm font-extrabold text-white">Riwayat Lari &amp; Split Per KM</h2>
-          <p className="text-[11px] text-zinc-400">Ketuk sesi untuk grafik blok split atau bagikan poster PNG</p>
-        </div>
-        {sorted.length > 0 && (
-          <span
-            aria-live="polite"
-            className="shrink-0 rounded-full border border-[#BEF264]/30 bg-[#BEF264]/15 px-2.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums text-[#BEF264]"
-          >
-            {list.length} Sesi
-          </span>
-        )}
-      </div>
-
-      {/* Search & Filter Drawer Trigger */}
-      <div className="flex gap-2">
+      {/* Search + Filter + Count */}
+      <div className="flex items-center gap-2">
         <label className="relative block flex-1">
           <span className="sr-only">Cari sesi</span>
-          <Search size={17} aria-hidden className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+          <Search size={16} strokeWidth={1.75} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
           <input
             value={q}
             onChange={(e) => setQ(e.target.value)}
             type="search"
             placeholder="Cari sesi atau catatan"
-            className="block min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#121216] py-2 pl-10 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#BEF264] focus:outline-none focus:ring-2 focus:ring-[#BEF264]/35"
+            className="block min-h-[44px] w-full rounded-xl border border-white/[0.08] bg-[#151518] py-2 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#C6F432] focus:outline-none focus:ring-2 focus:ring-[#C6F432]/25"
           />
         </label>
         <button
           type="button"
           onClick={() => setPanel(true)}
           aria-haspopup="dialog"
-          className="flex min-h-[44px] items-center gap-2 rounded-2xl border border-white/10 bg-[#121216] px-3.5 text-xs font-extrabold text-zinc-100 transition hover:border-white/20 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#151518] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/20 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
         >
-          <SlidersHorizontal size={15} aria-hidden />
+          <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden />
           <span>Filter</span>
           {active.length > 0 && (
-            <span className="rounded-full bg-[#BEF264] px-1.5 text-[11px] font-extrabold text-[#09090B]">
+            <span className="rounded-full bg-[#C6F432] px-1.5 font-mono text-[10px] font-extrabold tabular-nums text-[#0C0C0E]">
               {active.length}
             </span>
           )}
         </button>
       </div>
 
-      {/* Filter Pills: Semua | Lari | Jalan */}
-      <div role="group" aria-label="Filter jenis aktivitas" className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-[#121216] p-1">
-        {(
-          [
-            { id: 'all', label: 'Semua' },
-            { id: 'run', label: 'Lari' },
-            { id: 'walk', label: 'Jalan' },
-          ] as const
-        ).map((mode) => {
-          const on = activityMode === mode.id;
-          return (
-            <button
-              key={mode.id}
-              type="button"
-              aria-pressed={on}
-              onClick={() => {
-                setActivityMode(mode.id);
-                if (mode.id === 'run' && f.type === 'walk') setF({ ...f, type: 'all' });
-                if (mode.id === 'walk' && f.type !== 'all' && f.type !== 'walk') setF({ ...f, type: 'all' });
-              }}
-              className={`min-h-[38px] rounded-lg px-3 text-xs transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                on
-                  ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
-                  : 'font-bold text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              {mode.label}
-            </button>
-          );
-        })}
+      {/* Filter Pills: Semua | Lari | Jalan (segmen kompak 1 baris) */}
+      <div className="flex items-center gap-2">
+        <div
+          role="group"
+          aria-label="Filter jenis aktivitas"
+          className="grid flex-1 grid-cols-3 gap-1 rounded-xl border border-white/[0.08] bg-[#151518] p-1"
+        >
+          {(
+            [
+              { id: 'all', label: 'Semua' },
+              { id: 'run', label: 'Lari' },
+              { id: 'walk', label: 'Jalan' },
+            ] as const
+          ).map((mode) => {
+            const on = activityMode === mode.id;
+            return (
+              <button
+                key={mode.id}
+                type="button"
+                aria-pressed={on}
+                onClick={() => {
+                  setActivityMode(mode.id);
+                  if (mode.id === 'run' && f.type === 'walk') setF({ ...f, type: 'all' });
+                  if (mode.id === 'walk' && f.type !== 'all' && f.type !== 'walk') setF({ ...f, type: 'all' });
+                }}
+                className={`min-h-[44px] rounded-lg px-2 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                  on
+                    ? 'bg-[#C6F432] font-extrabold text-[#0C0C0E]'
+                    : 'font-semibold text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                {mode.label}
+              </button>
+            );
+          })}
+        </div>
+        {sorted.length > 0 && (
+          <span
+            aria-live="polite"
+            className="shrink-0 font-mono text-[11px] font-semibold tabular-nums text-zinc-400"
+          >
+            {list.length} sesi
+          </span>
+        )}
       </div>
 
-      {/* Filter Chip Pola Sesi */}
+      {/* Horizontal Scroll Chip Pola Sesi (mulus tanpa scrollbar kasar) */}
       <div
         role="group"
         aria-label="Filter pola latihan"
-        className="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar"
+        className="no-scrollbar flex snap-x gap-1.5 overflow-x-auto scroll-smooth py-0.5"
       >
         {PATTERN_FILTER_CHIPS.map((opt) => {
           const on = patternFilter === opt.id;
@@ -326,10 +324,10 @@ export default function Riwayat({
               type="button"
               aria-pressed={on}
               onClick={() => setPatternFilter(opt.id)}
-              className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`min-h-[44px] shrink-0 snap-start whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
                 on
-                  ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
-                  : 'border-white/10 bg-[#121216] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                  ? 'border-[#C6F432]/50 bg-[#C6F432]/10 text-[#C6F432]'
+                  : 'border-white/[0.08] bg-[#151518] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
               }`}
             >
               {opt.label}
@@ -339,23 +337,23 @@ export default function Riwayat({
       </div>
 
       {active.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto py-0.5">
           {active.map((a) => (
             <button
               key={a.key}
               type="button"
               onClick={() => setF({ ...f, [a.key]: 'all' })}
               aria-label={`Hapus filter ${a.label}`}
-              className="flex min-h-[38px] items-center gap-1 rounded-full border border-[#BEF264]/40 bg-[#BEF264]/10 pl-3 pr-2.5 text-xs font-bold text-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#C6F432]/40 bg-[#C6F432]/10 pl-3 pr-2.5 text-xs font-semibold text-[#C6F432] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
             >
               {a.label}
-              <X size={13} aria-hidden />
+              <X size={13} strokeWidth={1.75} aria-hidden />
             </button>
           ))}
           <button
             type="button"
             onClick={() => setF(NO_FILTER)}
-            className="min-h-[38px] px-2 text-xs font-semibold text-zinc-400 underline hover:text-zinc-200"
+            className="min-h-[44px] shrink-0 whitespace-nowrap px-2 text-xs font-medium text-zinc-400 underline hover:text-zinc-200"
           >
             Hapus semua
           </button>
@@ -363,13 +361,13 @@ export default function Riwayat({
       )}
 
       {sorted.length === 0 && (
-        <div className="rounded-[20px] border border-white/10 bg-[#121216] p-5 text-sm text-zinc-300">
-          Belum ada sesi tercatat. Catat lari atau unggah file <strong className="text-[#BEF264]">.FIT</strong> dari tab <strong className="text-white">Hari Ini</strong>.
+        <div className="rounded-2xl border border-white/[0.08] bg-[#151518] p-5 text-sm text-zinc-300">
+          Belum ada sesi tercatat. Catat lari atau unggah file <strong className="text-[#C6F432]">.FIT</strong> dari tab <strong className="text-white">Hari Ini</strong>.
         </div>
       )}
 
       {sorted.length > 0 && list.length === 0 && (
-        <div className="space-y-3 rounded-[20px] border border-white/10 bg-[#121216] p-4 text-sm text-zinc-300">
+        <div className="space-y-3 rounded-2xl border border-white/[0.08] bg-[#151518] p-4 text-sm text-zinc-300">
           <p>Tidak ada sesi yang cocok dengan filter ini.</p>
           <Button variant="secondary" onClick={() => { setQ(''); setF(NO_FILTER); setActivityMode('all'); setPatternFilter('all'); }}>
             Reset filter
@@ -377,8 +375,8 @@ export default function Riwayat({
         </div>
       )}
 
-      {/* Daftar Kartu Aktivitas + Mini Split Spark-Bars + Quick Bagikan */}
-      <div className="space-y-3">
+      {/* Daftar Kartu Aktivitas Kompak (1 lapis kartu, 4 metrik sejajar, tombol share ikon) */}
+      <div className="space-y-2.5 pt-1">
         {list.map((w, i) => {
           const splitInfo = buildWorkoutSplitAnalysis(w);
           const title = formatWorkoutDisplayTitle(w);
@@ -388,13 +386,13 @@ export default function Riwayat({
           const cmpHeadline = sessionAnalysis?.comparison.headline;
           const cmpTone =
             sessionAnalysis?.comparison.tone === 'good'
-              ? 'text-[#BEF264]'
+              ? 'text-[#C6F432]'
               : sessionAnalysis?.comparison.tone === 'warn'
                 ? 'text-amber-300'
                 : 'text-zinc-400';
 
           return (
-            <div
+            <article
               key={w.id ?? i}
               role="button"
               tabIndex={0}
@@ -405,20 +403,21 @@ export default function Riwayat({
                   setSel(w);
                 }
               }}
-              className="cursor-pointer space-y-3 rounded-[20px] border border-white/10 bg-[#121216] p-3.5 transition hover:border-[#BEF264]/40 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="cursor-pointer space-y-2.5 rounded-2xl border border-white/[0.08] bg-[#151518] p-3.5 transition hover:border-white/20 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
             >
+              {/* Baris Atas: Tanggal + Tipe + Tombol Share Ikon */}
               <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
-                    <span className="font-semibold">{fmtShortWeekdayDate(w.date)}</span>
-                    <span aria-hidden>•</span>
-                    <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+                    <span className="font-medium tabular-nums">{fmtShortWeekdayDate(w.date)}</span>
+                    <span aria-hidden className="text-zinc-600">·</span>
+                    <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-300">
                       {patternChip}
                     </span>
-                    <span aria-hidden>•</span>
-                    <span className="font-bold text-[#38BDF8]">{splitInfo.strategyLabel}</span>
+                    <span aria-hidden className="text-zinc-600">·</span>
+                    <span className="font-medium text-sky-400">{splitInfo.strategyLabel}</span>
                   </div>
-                  <h3 className="mt-0.5 truncate font-display text-sm font-extrabold text-white">
+                  <h3 className="mt-1 truncate font-display text-sm font-bold text-white">
                     {title}
                   </h3>
                   {cmpHeadline && (
@@ -433,51 +432,59 @@ export default function Riwayat({
                     setShareTarget(w);
                   }}
                   aria-label={`Bagikan ${title}`}
-                  className="flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-2.5 py-1.5 text-[11px] font-extrabold text-[#BEF264] transition hover:bg-[#BEF264]/20 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  title="Bagikan kartu sesi"
+                  className="-mr-1 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-white/[0.06] hover:text-[#C6F432] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                 >
-                  <Share2 size={13} aria-hidden />
-                  <span>Bagikan</span>
+                  <Share2 size={17} strokeWidth={1.75} aria-hidden />
                 </button>
               </div>
 
-              {/* Main 4-Stat Row */}
-              <div className="grid grid-cols-4 gap-2 border-t border-white/10 pt-2.5 font-mono text-xs tabular-nums">
-                <div>
-                  <p className="font-sans text-[10px] text-zinc-500">Jarak</p>
-                  <p className="font-extrabold text-white">{w.distanceKm.toFixed(2)} km</p>
-                </div>
-                <div>
-                  <p className="font-sans text-[10px] text-zinc-500">Waktu</p>
-                  <p className="font-extrabold text-white">{fmtCompactDuration(w.durationSec)}</p>
-                </div>
-                <div>
-                  <p className="font-sans text-[10px] text-zinc-500">Pace</p>
-                  <p className="font-extrabold text-[#BEF264]">{fmtPace(w.avgPaceSecPerKm)} /km</p>
-                </div>
-                <div>
-                  <p className="font-sans text-[10px] text-zinc-500">Avg HR</p>
-                  <p className="font-extrabold text-[#F43F5E]">
-                    {w.avgHr != null && w.avgHr > 0 ? `${Math.round(w.avgHr)} bpm` : '–'}
+              {/* Baris Bawah: 4 Metrik Sejajar (Jarak | Waktu | Pace | Avg HR) */}
+              <div className="grid grid-cols-4 divide-x divide-white/[0.08] border-t border-white/[0.08] pt-2.5 tabular-nums">
+                <div className="pr-2">
+                  <p className="font-mono text-sm font-extrabold text-white">
+                    {w.distanceKm.toFixed(2)}
+                    <span className="ml-0.5 font-sans text-[10px] font-medium text-zinc-500">km</span>
                   </p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">Jarak</p>
+                </div>
+                <div className="px-2">
+                  <p className="font-mono text-sm font-extrabold text-white">
+                    {fmtCompactDuration(w.durationSec)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">Waktu</p>
+                </div>
+                <div className="px-2">
+                  <p className="font-mono text-sm font-extrabold text-[#C6F432]">
+                    {fmtPace(w.avgPaceSecPerKm)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">Pace</p>
+                </div>
+                <div className="pl-2">
+                  <p className="font-mono text-sm font-extrabold text-rose-400">
+                    {w.avgHr != null && w.avgHr > 0 ? Math.round(w.avgHr) : '–'}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-zinc-400">Avg HR</p>
                 </div>
               </div>
 
-              {/* Mini Preview Spark-Bars of Splits + CTA */}
-              <div className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#09090B] px-3 py-2">
-                <div className="max-w-[175px] flex-1 space-y-1">
+              {/* Preview Mini Split Spark-Bars (flat, tanpa nested card box) */}
+              <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] pt-2">
+                <div className="flex max-w-[160px] flex-1 items-center gap-1">
                   {previewBlocks.map((b) => (
                     <div
                       key={b.kmNum}
-                      className={`h-1.5 rounded-full ${SPARK_COLOR[b.zone]}`}
-                      style={{ width: `${b.widthPct}%` }}
+                      className={`h-1.5 flex-1 rounded-full ${SPARK_COLOR[b.zone]}`}
+                      style={{ opacity: Math.max(0.35, b.widthPct / 100) }}
                     />
                   ))}
                 </div>
-                <span className="shrink-0 text-[11px] font-extrabold text-[#BEF264]">
-                  Detail Split ›
+                <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-zinc-300">
+                  <span>Detail split</span>
+                  <ChevronRight size={13} strokeWidth={1.75} className="text-zinc-500" aria-hidden />
                 </span>
               </div>
-            </div>
+            </article>
           );
         })}
       </div>
@@ -769,7 +776,7 @@ function DetailModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[60] flex flex-col justify-end bg-black/80 sm:items-center sm:justify-center sm:p-4"
+      className="fixed inset-0 z-[60] flex flex-col justify-end bg-black/80 backdrop-blur-sm sm:items-center sm:justify-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -778,17 +785,17 @@ function DetailModal({
         aria-modal="true"
         aria-labelledby="detail-aktivitas-judul"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border-t border-white/10 bg-[#121216] shadow-2xl sm:rounded-[28px] sm:border"
+        className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border-t border-white/[0.08] bg-[#151518] shadow-2xl sm:rounded-[28px] sm:border"
       >
-        {/* Sticky Modal Header */}
-        <div className="shrink-0 border-b border-white/10 px-5 pb-3 pt-3">
-          <div aria-hidden className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-zinc-700 sm:hidden" />
+        {/* Header (shrink-0) */}
+        <div className="shrink-0 border-b border-white/[0.08] px-5 pb-3 pt-3">
+          <div aria-hidden className="mx-auto mb-2.5 h-1 w-9 rounded-full bg-white/15 sm:hidden" />
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <span className="text-[11px] font-bold text-[#38BDF8]">
-                {fmtDate(w.date)} • {TYPE_LABEL[type]} ({w.source.toUpperCase()})
+              <span className="text-[11px] font-semibold text-sky-400">
+                {fmtDate(w.date)} · {TYPE_LABEL[type]} ({w.source.toUpperCase()})
               </span>
-              <h3 id="detail-aktivitas-judul" className="mt-0.5 font-display text-base font-extrabold leading-snug text-white">
+              <h3 id="detail-aktivitas-judul" className="mt-0.5 truncate font-display text-base font-bold leading-snug text-white">
                 {title}
               </h3>
             </div>
@@ -796,82 +803,97 @@ function DetailModal({
               type="button"
               onClick={onClose}
               aria-label="Tutup detail sesi"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/10 bg-[#18181D] text-zinc-300 transition hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
             >
-              <X size={16} aria-hidden />
+              <X size={20} strokeWidth={1.75} aria-hidden />
             </button>
           </div>
         </div>
 
-        {/* Scrollable Modal Body */}
-        <div
-          className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 pb-10 pt-4"
-          style={{ paddingBottom: 'calc(2.5rem + env(safe-area-inset-bottom))' }}
-        >
-          {/* 6-Metric Summary Grid */}
-          <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
-            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
-              <p className="font-sans text-[10px] text-zinc-400">Jarak</p>
-              <p className="mt-0.5 text-sm font-extrabold text-white">{w.distanceKm.toFixed(2)} km</p>
+        {/* Scrollable Body (flex-1 overflow-y-auto overscroll-contain) */}
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-4">
+          {/* Ringkasan 6 Metrik (flat 3x2 grid, tanpa card-in-card) */}
+          <div className="overflow-hidden border-y border-white/[0.08] tabular-nums">
+            <div className="grid grid-cols-3 divide-x divide-white/[0.08]">
+              <div className="px-2 py-3 text-center">
+                <p className="font-mono text-base font-extrabold text-white">
+                  {w.distanceKm.toFixed(2)}
+                  <span className="ml-0.5 font-sans text-[10px] font-medium text-zinc-500">km</span>
+                </p>
+                <p className="mt-0.5 text-[11px] text-zinc-400">Jarak</p>
+              </div>
+              <div className="px-2 py-3 text-center">
+                <p className="font-mono text-base font-extrabold text-white">
+                  {fmtCompactDuration(w.durationSec)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-zinc-400">Waktu</p>
+              </div>
+              <div className="px-2 py-3 text-center">
+                <p className="font-mono text-base font-extrabold text-[#C6F432]">
+                  {fmtPace(w.avgPaceSecPerKm)}
+                </p>
+                <p className="mt-0.5 text-[11px] text-zinc-400">Avg Pace</p>
+              </div>
             </div>
-            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
-              <p className="font-sans text-[10px] text-zinc-400">Waktu</p>
-              <p className="mt-0.5 text-sm font-extrabold text-white">{fmtCompactDuration(w.durationSec)}</p>
-            </div>
-            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
-              <p className="font-sans text-[10px] text-zinc-400">Avg Pace</p>
-              <p className="mt-0.5 text-sm font-extrabold text-[#BEF264]">{fmtPace(w.avgPaceSecPerKm)} /km</p>
-            </div>
-            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
-              <p className="font-sans text-[10px] text-zinc-400">Avg HR</p>
-              <p className="mt-0.5 text-sm font-extrabold text-[#F43F5E]">
-                {w.avgHr != null && w.avgHr > 0 ? `${Math.round(w.avgHr)} bpm` : '–'}
-              </p>
-            </div>
-            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
-              <p className="font-sans text-[10px] text-zinc-400">Cadence</p>
-              <p className="mt-0.5 text-sm font-extrabold text-[#38BDF8]">
-                {cadenceVal != null && cadenceVal > 0 ? `${cadenceVal} spm` : '–'}
-              </p>
-              {runCadenceSub != null && (
-                <p className="mt-0.5 text-[10px] font-semibold text-[#BEF264]">Lari {runCadenceSub}</p>
-              )}
-            </div>
-            <div className="rounded-[14px] border border-white/10 bg-[#18181D] p-2.5">
-              <p className="font-sans text-[10px] text-zinc-400">TRIMP</p>
-              <p className="mt-0.5 text-sm font-extrabold text-[#F59E0B]">{trimpVal} pts</p>
+            <div className="grid grid-cols-3 divide-x divide-white/[0.08] border-t border-white/[0.08]">
+              <div className="px-2 py-3 text-center">
+                <p className="font-mono text-base font-extrabold text-rose-400">
+                  {w.avgHr != null && w.avgHr > 0 ? Math.round(w.avgHr) : '–'}
+                  {w.avgHr != null && w.avgHr > 0 && (
+                    <span className="ml-0.5 font-sans text-[10px] font-medium text-zinc-500">bpm</span>
+                  )}
+                </p>
+                <p className="mt-0.5 text-[11px] text-zinc-400">Avg HR</p>
+              </div>
+              <div className="px-2 py-3 text-center">
+                <p className="font-mono text-base font-extrabold text-sky-400">
+                  {cadenceVal != null && cadenceVal > 0 ? cadenceVal : '–'}
+                  {cadenceVal != null && cadenceVal > 0 && (
+                    <span className="ml-0.5 font-sans text-[10px] font-medium text-zinc-500">spm</span>
+                  )}
+                </p>
+                <p className="mt-0.5 text-[11px] text-zinc-400">
+                  Kadens{runCadenceSub != null ? ` (Lari ${runCadenceSub})` : ''}
+                </p>
+              </div>
+              <div className="px-2 py-3 text-center">
+                <p className="font-mono text-base font-extrabold text-amber-300">
+                  {trimpVal}
+                </p>
+                <p className="mt-0.5 text-[11px] text-zinc-400">TRIMP</p>
+              </div>
             </div>
           </div>
 
-          {/* GRAFIK BLOK HORIZONTAL SPLIT PACE PER KM */}
-          <div className="space-y-3 rounded-[14px] border border-white/10 bg-[#18181D] p-3.5">
-            <div className="flex items-center justify-between gap-2">
+          {/* Grafik Blok Horizontal Split Pace per KM (flat section) */}
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-2">
               <div>
-                <h4 className="font-display text-xs font-extrabold text-white">
-                  Grafik Blok Split Pace /km
+                <h4 className="font-display text-xs font-bold text-white">
+                  Split Pace per KM
                 </h4>
-                <p className="text-[10px] text-zinc-400">
+                <p className="text-[11px] text-zinc-400">
                   {splitAnalysis.isEstimated
-                    ? 'Estimasi ritme per km (input manual tanpa lap)'
+                    ? 'Estimasi ritme per km (input manual)'
                     : 'Blok lebih panjang = pace lebih cepat'}
                 </p>
               </div>
-              <span className="shrink-0 rounded-full border border-[#BEF264]/30 bg-[#BEF264]/15 px-2.5 py-0.5 text-[10px] font-extrabold text-[#BEF264]">
+              <span className="shrink-0 rounded-full border border-[#C6F432]/30 bg-[#C6F432]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#C6F432]">
                 {splitAnalysis.strategyLabel}
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-[10px] text-zinc-400">
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-sm bg-[#38BDF8]" />
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-sm bg-sky-400" />
                 Stabil / Z2
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-sm bg-[#BEF264]" />
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-sm bg-[#C6F432]" />
                 Cepat / Target
               </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-sm bg-[#F59E0B]" />
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-sm bg-amber-400" />
                 Push / Finis
               </span>
             </div>
@@ -879,17 +901,17 @@ function DetailModal({
             {/* Horizontal Block Chart Container dengan Garis Referensi Vertikal Avg Pace */}
             <div className="relative pb-1 pt-5">
               <div
-                className="pointer-events-none absolute bottom-0 top-0 z-10 border-l border-dashed border-white/45"
+                className="pointer-events-none absolute bottom-0 top-0 z-10 border-l border-dashed border-white/35"
                 style={{
                   left: `calc(48px + (100% - 120px) * ${(splitAnalysis.avgBarWidthPct / 100).toFixed(3)})`,
                 }}
               >
-                <span className="inline-block -translate-x-1/2 whitespace-nowrap rounded border border-white/20 bg-[#09090B] px-1.5 py-0.5 font-mono text-[9px] font-bold tabular-nums text-zinc-200">
+                <span className="inline-block -translate-x-1/2 whitespace-nowrap rounded border border-white/[0.12] bg-[#0C0C0E] px-1.5 py-0.5 font-mono text-[9px] font-semibold tabular-nums text-zinc-200">
                   Avg {fmtPace(splitAnalysis.avgPaceSec)}
                 </span>
               </div>
 
-              <div className="space-y-2.5 pt-2">
+              <div className="space-y-2 pt-2">
                 {splitAnalysis.blocks.map((s) => {
                   const deltaText =
                     s.deltaSec === 0
@@ -897,32 +919,32 @@ function DetailModal({
                       : s.deltaSec < 0
                         ? `${s.deltaSec} dtk`
                         : `+${s.deltaSec} dtk`;
-                  const deltaColor = s.deltaSec <= 0 ? 'text-[#BEF264]' : 'text-zinc-400';
+                  const deltaColor = s.deltaSec <= 0 ? 'text-[#C6F432]' : 'text-zinc-400';
 
                   return (
                     <div key={s.kmNum} className="flex items-center gap-2">
-                      <span className="w-10 shrink-0 font-mono text-[11px] font-extrabold tabular-nums text-zinc-300">
+                      <span className="w-10 shrink-0 font-mono text-[11px] font-bold tabular-nums text-zinc-300">
                         {s.kmLabel}
                       </span>
-                      <div className="relative flex h-8 flex-1 items-center rounded-xl border border-white/10 bg-[#121216] p-1">
+                      <div className="relative flex h-8 flex-1 items-center rounded-lg bg-[#0C0C0E]/70 p-0.5">
                         <div
-                          className={`flex h-full items-center justify-between rounded-lg bg-gradient-to-r px-2.5 ${BLOCK_GRADIENT[s.zone]}`}
+                          className={`flex h-full items-center justify-between rounded-md bg-gradient-to-r px-2.5 ${BLOCK_GRADIENT[s.zone]}`}
                           style={{ width: `${s.widthPct}%` }}
                         >
-                          <span className="whitespace-nowrap font-mono text-[11px] font-extrabold tabular-nums text-[#09090B]">
-                            {s.paceStr} /km
+                          <span className="whitespace-nowrap font-mono text-[11px] font-extrabold tabular-nums text-[#0C0C0E]">
+                            {s.paceStr}
                           </span>
                           {s.isFastest && (
-                            <span className="ml-1 inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-[#09090B]/85 px-1.5 py-0.5 text-[9px] font-extrabold text-[#BEF264]">
-                              <Zap size={9} strokeWidth={2.6} aria-hidden />
-                              <span>Tercepat</span>
+                            <span className="ml-1 inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-[#0C0C0E]/85 px-1.5 py-0.5 text-[9px] font-bold text-[#C6F432]">
+                              <Zap size={9} strokeWidth={2} aria-hidden />
+                              <span>Cepat</span>
                             </span>
                           )}
                         </div>
                       </div>
                       <div className="w-16 shrink-0 text-right font-mono leading-tight tabular-nums">
-                        <p className={`text-[10px] font-extrabold ${deltaColor}`}>{deltaText}</p>
-                        <p className="text-[9px] text-zinc-400">
+                        <p className={`text-[10px] font-bold ${deltaColor}`}>{deltaText}</p>
+                        <p className="text-[10px] text-zinc-500">
                           {s.hr != null ? `${s.hr} bpm` : '–'}
                         </p>
                       </div>
@@ -933,48 +955,38 @@ function DetailModal({
             </div>
           </div>
 
-          {/* Evaluasi Singkat Mesin LAJU */}
-          <div className="space-y-1.5 rounded-2xl border border-white/10 bg-[#09090B] p-3">
+          {/* Evaluasi Singkat Mesin LAJU (flat hairline section) */}
+          <div className="space-y-1.5 border-t border-white/[0.08] pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-zinc-400">
-                Catatan Evaluasi Mesin LAJU
+              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Evaluasi Mesin LAJU
               </p>
-              <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+              <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
                 {analysis.patternChipLabel}
               </span>
             </div>
             <p className="text-xs leading-relaxed text-zinc-200">{analysis.summary}</p>
-            <p className="text-[11px] font-medium text-zinc-400">{analysis.comparison.headline}</p>
+            <p className="text-[11px] text-zinc-400">{analysis.comparison.headline}</p>
           </div>
 
-          {/* Primary CTA: Bagikan Hasil Lari */}
-          <button
-            type="button"
-            onClick={onOpenShare}
-            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-[#BEF264] px-4 py-3 text-sm font-extrabold text-[#09090B] shadow-lg shadow-[#BEF264]/20 transition hover:bg-[#d2f88c] active:scale-[0.97]"
-          >
-            <Share2 size={16} aria-hidden />
-            <span>Bagikan Hasil Lari</span>
-          </button>
-
           {/* Analisis Lengkap (Grafik Pace vs HR, Zona HR, & Tabel Lap) */}
-          <details className="group rounded-2xl border border-white/10 bg-[#18181D]">
-            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">
+          <details className="group rounded-xl border border-white/[0.08] bg-[#0C0C0E]/40">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-200">
               <span>Analisis lengkap &amp; metrik lanjutan</span>
-              <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
+              <ChevronDown strokeWidth={1.75} className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
             </summary>
-            <div className="border-t border-white/[0.06] p-3.5">
+            <div className="border-t border-white/[0.08] p-3.5">
               <SessionDetailView item={analysis} shoeName={resolvedShoeName} />
             </div>
           </details>
 
-          {/* Edit & Hapus Sesi */}
-          <details className="group rounded-2xl border border-white/10 bg-[#18181D]">
-            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-300">
+          {/* Edit Sesi & Catatan */}
+          <details className="group rounded-xl border border-white/[0.08] bg-[#0C0C0E]/40">
+            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 px-3.5 text-xs font-semibold text-zinc-200">
               <span>Edit sesi &amp; catatan</span>
-              <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
+              <ChevronDown strokeWidth={1.75} className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
             </summary>
-            <div className="space-y-3 border-t border-white/[0.06] p-3.5">
+            <div className="space-y-3 border-t border-white/[0.08] p-3.5">
               <Field
                 label="Tanggal"
                 type="date"
@@ -1018,8 +1030,8 @@ function DetailModal({
                         role="radio"
                         aria-checked={on}
                         onClick={() => { setRpe(on && w.avgHr != null ? null : n); setSaved(false); setErrMsg(null); }}
-                        className={`min-h-[44px] rounded-xl border font-mono text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                          on ? 'border-transparent bg-[#BEF264] text-[#09090B]' : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/20'
+                        className={`min-h-[44px] rounded-xl border font-mono text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                          on ? 'border-transparent bg-[#C6F432] text-[#0C0C0E]' : 'border-white/[0.08] bg-[#151518] text-zinc-300 hover:border-white/20'
                         }`}
                       >
                         {n}
@@ -1087,20 +1099,45 @@ function DetailModal({
               </label>
 
               {errMsg && (
-                <p role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
+                <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-400">
                   {errMsg}
                 </p>
               )}
               {saved && (
-                <p role="status" className="rounded-2xl border border-[#BEF264]/25 bg-[#BEF264]/10 px-3 py-2 text-xs font-semibold text-[#BEF264]">
-                  ✓ Perubahan tersimpan.
+                <p role="status" className="flex items-center gap-1.5 rounded-xl border border-[#C6F432]/25 bg-[#C6F432]/10 px-3 py-2 text-xs font-semibold text-[#C6F432]">
+                  <Check size={14} strokeWidth={1.75} aria-hidden />
+                  <span>Perubahan tersimpan.</span>
                 </p>
               )}
               <Button onClick={() => void save()}>Simpan perubahan</Button>
             </div>
           </details>
+        </div>
 
-          <Button variant="danger" onClick={onDelete}>Hapus sesi</Button>
+        {/* Sticky Footer (shrink-0, safe-area-inset-bottom) */}
+        <div
+          className="shrink-0 border-t border-white/[0.08] bg-[#151518] px-5 pt-3"
+          style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
+        >
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={onDelete}
+              aria-label="Hapus sesi"
+              className="flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-transparent px-3.5 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/10 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            >
+              <Trash2 size={15} strokeWidth={1.75} aria-hidden />
+              <span>Hapus</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenShare}
+              className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#C6F432] px-4 text-sm font-extrabold text-[#0C0C0E] transition hover:bg-[#d2f755] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            >
+              <Share2 size={16} strokeWidth={1.75} aria-hidden />
+              <span>Bagikan Hasil Lari</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -1108,3 +1145,4 @@ function DetailModal({
 
   return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }
+

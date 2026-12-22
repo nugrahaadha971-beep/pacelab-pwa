@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Footprints } from 'lucide-react';
+import { ChevronRight, Footprints, Minus, TrendingDown, TrendingUp } from 'lucide-react';
 import type { AchievementStatus } from '../analytics/achievements';
 import {
   CADENCE_TARGET_RANGE,
@@ -26,27 +26,27 @@ function badgeStyleByTone(tone: DevelopmentTone) {
   switch (tone) {
     case 'good':
       return {
-        pill: 'border-[#BEF264]/35 bg-[#BEF264]/15 text-[#BEF264]',
-        dot: 'bg-[#BEF264]',
+        pill: 'border-[#C6F432]/30 bg-[#C6F432]/10 text-[#C6F432]',
+        dot: 'bg-[#C6F432]',
       };
     case 'bad':
       return {
-        pill: 'border-rose-500/35 bg-rose-500/15 text-rose-400',
+        pill: 'border-rose-500/35 bg-rose-500/10 text-rose-400',
         dot: 'bg-rose-400',
       };
     case 'warn':
       return {
-        pill: 'border-amber-400/35 bg-amber-400/15 text-amber-300',
+        pill: 'border-amber-400/35 bg-amber-400/10 text-amber-300',
         dot: 'bg-amber-400',
       };
     case 'info':
       return {
-        pill: 'border-sky-400/35 bg-sky-400/15 text-sky-300',
+        pill: 'border-sky-400/35 bg-sky-400/10 text-sky-300',
         dot: 'bg-sky-400',
       };
     default:
       return {
-        pill: 'border-white/15 bg-[#1A1A20] text-zinc-300',
+        pill: 'border-white/[0.08] bg-white/[0.04] text-zinc-300',
         dot: 'bg-zinc-400',
       };
   }
@@ -115,19 +115,19 @@ export default function Analitik({
   // Delta formatting untuk Grid 3 Metrik Utama
   const paceDeltaBadge = useMemo(() => {
     const d = status30d.easyPace.deltaSec;
-    if (d == null) return { text: 'Belum ada pembanding', cls: 'text-zinc-400' };
-    if (d <= -2) return { text: `Lebih cepat ${Math.abs(d)} dtk/km`, cls: 'text-[#BEF264]' };
+    if (d == null) return { text: 'Belum ada pembanding', cls: 'text-zinc-500' };
+    if (d <= -2) return { text: `Lebih cepat ${Math.abs(d)} dtk/km`, cls: 'text-[#C6F432]' };
     if (d >= 3) return { text: `+${d} dtk/km lebih lambat`, cls: 'text-amber-300' };
     return { text: 'Stabil vs 2 mgg lalu', cls: 'text-sky-300' };
   }, [status30d.easyPace.deltaSec]);
 
   const efDeltaBadge = useMemo(() => {
     const pct = status30d.aerobicEf.deltaPct;
-    if (pct == null) return { text: 'Belum ada pembanding', cls: 'text-zinc-400', arrow: '' };
-    if (pct >= 1) return { text: `+${dec(pct, 1)}% lebih hemat`, cls: 'text-[#BEF264]', arrow: '▲' };
-    if (pct <= -2) return { text: `${dec(pct, 1)}% menurun`, cls: 'text-rose-400', arrow: '▼' };
-    const arrow = pct > 0 ? '▲' : pct < 0 ? '▼' : '•';
-    return { text: `${pct > 0 ? '+' : ''}${dec(pct, 1)}% stabil`, cls: 'text-sky-300', arrow };
+    if (pct == null) return { text: 'Belum ada pembanding', cls: 'text-zinc-500', trend: 'none' as const };
+    if (pct >= 1) return { text: `+${dec(pct, 1)}% lebih hemat`, cls: 'text-[#C6F432]', trend: 'up' as const };
+    if (pct <= -2) return { text: `${dec(pct, 1)}% menurun`, cls: 'text-rose-400', trend: 'down' as const };
+    const trend = pct > 0 ? ('up' as const) : pct < 0 ? ('down' as const) : ('flat' as const);
+    return { text: `${pct > 0 ? '+' : ''}${dec(pct, 1)}% stabil`, cls: 'text-sky-300', trend };
   }, [status30d.aerobicEf.deltaPct]);
 
   const cadenceBadge = useMemo(() => {
@@ -137,7 +137,7 @@ export default function Analitik({
     if (t === 'optimal') {
       return {
         text: `${deltaPart}Ideal (${CADENCE_TARGET_RANGE[0]}–${CADENCE_TARGET_RANGE[1]})`,
-        cls: 'text-[#BEF264]',
+        cls: 'text-[#C6F432]',
       };
     }
     if (t === 'below') {
@@ -154,7 +154,7 @@ export default function Analitik({
     }
     return {
       text: `Target ${CADENCE_TARGET_RANGE[0]}–${CADENCE_TARGET_RANGE[1]} spm`,
-      cls: 'text-zinc-400',
+      cls: 'text-zinc-500',
     };
   }, [status30d.cadence.deltaSpm, status30d.cadence.targetStatus]);
 
@@ -164,35 +164,35 @@ export default function Analitik({
     if (acwrVal == null) {
       return {
         badge: 'Data Awal',
-        cls: 'border-white/10 bg-[#18181D] text-zinc-400',
+        cls: 'border-white/[0.08] bg-white/[0.04] text-zinc-400',
         note: 'Butuh lebih banyak sesi lari untuk menghitung rasio beban 7 vs 28 hari.',
       };
     }
     if (acwrVal > 1.5) {
       return {
-        badge: 'Risiko Tinggi (>1,5)',
-        cls: 'border-rose-500/40 bg-rose-500/15 text-rose-400',
-        note: 'Lonjakan beban 7 hari melampaui 1,50. Prioritaskan istirahat atau recovery run ringan.',
+        badge: 'Risiko Tinggi',
+        cls: 'border-rose-500/35 bg-rose-500/10 text-rose-400',
+        note: 'Lonjakan beban 7 hari melampaui 1,50. Prioritaskan istirahat atau recovery ringan.',
       };
     }
     if (acwrVal > ACWR_SWEET_SPOT_MAX) {
       return {
-        badge: 'Waspada (1,3–1,5)',
-        cls: 'border-amber-400/40 bg-amber-400/15 text-amber-300',
-        note: 'Beban mulai naik di atas batas optimal (1,30). Pantau rasa pegal & jaga tidur cukup.',
+        badge: 'Waspada',
+        cls: 'border-amber-400/35 bg-amber-400/10 text-amber-300',
+        note: 'Beban di atas batas optimal (1,30). Pantau rasa pegal & jaga tidur cukup.',
       };
     }
     if (acwrVal < ACWR_SWEET_SPOT_MIN) {
       return {
-        badge: 'Ringan (<0,8)',
-        cls: 'border-sky-400/35 bg-sky-400/15 text-sky-300',
-        note: 'Beban minggu ini lebih rendah dari kebiasaan 28 hari; aman naikkan volume bertahap.',
+        badge: 'Ringan',
+        cls: 'border-sky-400/35 bg-sky-400/10 text-sky-300',
+        note: 'Beban 7 hari di bawah kebiasaan 28 hari; aman naikkan volume bertahap.',
       };
     }
     return {
-      badge: 'Zona Aman (0,8–1,3)',
-      cls: 'border-[#BEF264]/35 bg-[#BEF264]/15 text-[#BEF264]',
-      note: 'Rasio beban 7 vs 28 hari berada dalam zona adaptasi aman (0,80–1,30).',
+      badge: 'Zona Aman',
+      cls: 'border-[#C6F432]/30 bg-[#C6F432]/10 text-[#C6F432]',
+      note: 'Rasio beban 7 vs 28 hari dalam zona adaptasi aman (0,80–1,30).',
     };
   }, [acwrVal]);
 
@@ -200,99 +200,103 @@ export default function Analitik({
     <div className="space-y-5">
       {!embedded && (
         <div className="flex items-center justify-between gap-2">
-          <h1 className="font-display text-xl font-extrabold text-white">Analitik</h1>
+          <h1 className="font-display text-2xl font-bold text-white">Analitik</h1>
         </div>
       )}
 
       {/* 1. KARTU UTAMA: STATUS PERKEMBANGAN (30 HARI TERAKHIR) */}
       <section
         aria-label="Status Perkembangan 30 Hari Terakhir"
-        className="space-y-3.5 rounded-2xl border border-white/10 bg-[#121216] p-4"
+        className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151518]"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="space-y-0.5">
-            <h2 className="font-display text-sm font-extrabold text-white">
-              Status Perkembangan (30 Hari Terakhir)
-            </h2>
-            <p className="font-mono text-[10px] tabular-nums text-zinc-400">
-              14 hari terakhir ({status30d.runsCurrent14Count} lari) vs 14–28 hari lalu (
-              {status30d.runsPrev14Count} lari)
-            </p>
+        <div className="space-y-2.5 p-4">
+          <div className="flex flex-wrap items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h2 className="font-display text-sm font-bold text-white">
+                Status Perkembangan · 30 Hari
+              </h2>
+              <p className="mt-0.5 text-[11px] tabular-nums text-zinc-400">
+                14 hr terakhir ({status30d.runsCurrent14Count} lari) vs 14–28 hr lalu ({status30d.runsPrev14Count} lari)
+              </p>
+            </div>
+            <span
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${statusToneStyle.pill}`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${statusToneStyle.dot}`} aria-hidden />
+              {status30d.badge}
+            </span>
           </div>
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-extrabold ${statusToneStyle.pill}`}
-          >
-            <span className={`h-1.5 w-1.5 rounded-full ${statusToneStyle.dot}`} aria-hidden />
-            {status30d.badge}
-          </span>
+
+          <p className="text-[13px] leading-relaxed text-zinc-300">{status30d.summaryText}</p>
+          {legacyCount30d > 0 && (
+            <p className="text-[11px] leading-snug text-zinc-500">
+              Catatan: {legacyCount30d} sesi dalam 30 hari terakhir berasal dari format impor lama; impor ulang berkas asli untuk akurasi split &amp; zona HR terbaru.
+            </p>
+          )}
         </div>
 
-        <p className="text-[13px] leading-relaxed text-zinc-200">{status30d.summaryText}</p>
-        {legacyCount30d > 0 && (
-          <p className="text-[11px] text-zinc-400">
-            Catatan: {legacyCount30d} sesi dalam 30 hari terakhir berasal dari format impor lama; impor ulang berkas asli untuk akurasi split &amp; zona HR terbaru.
-          </p>
-        )}
-
-        {/* Grid 3 Metrik Delta Utama */}
-        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        {/* 3 Metrik Utama: flat divide-y / divide-x tanpa card-in-card */}
+        <div className="grid grid-cols-1 divide-y divide-white/[0.08] border-t border-white/[0.08] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
           {/* 1. Tren Pace Lari Santai (Z2) */}
-          <div className="rounded-xl border border-white/10 bg-[#09090B] p-3">
-            <p className="text-[11px] font-semibold text-zinc-400">Pace Lari Santai (Z2)</p>
-            <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-white">
+          <div className="px-4 py-3.5">
+            <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-white">
               {status30d.easyPace.currentSec != null
                 ? fmtPace(status30d.easyPace.currentSec)
                 : '–'}
               {status30d.easyPace.currentSec != null && (
-                <span className="ml-1 text-[11px] font-semibold text-zinc-400">/km</span>
+                <span className="ml-1 font-sans text-xs font-medium text-zinc-400">/km</span>
               )}
             </p>
-            <p className={`mt-1 font-mono text-[11px] font-bold tabular-nums ${paceDeltaBadge.cls}`}>
+            <p className="mt-1 text-xs font-medium text-zinc-400">Pace Santai (Z2)</p>
+            <p className={`mt-1 text-[11px] font-semibold tabular-nums ${paceDeltaBadge.cls}`}>
               {paceDeltaBadge.text}
             </p>
           </div>
 
           {/* 2. Tren HR pada Pace Setara (Aerobic EF) */}
-          <div className="rounded-xl border border-white/10 bg-[#09090B] p-3">
-            <p className="text-[11px] font-semibold text-zinc-400">Aerobic EF (Fase Lari)</p>
-            <div className="mt-1 flex items-baseline gap-2">
-              <p className="font-mono text-xl font-extrabold tabular-nums text-white">
+          <div className="px-4 py-3.5">
+            <div className="flex items-baseline gap-2">
+              <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-white">
                 {status30d.aerobicEf.currentEf != null
                   ? dec(status30d.aerobicEf.currentEf, 2)
                   : '–'}
               </p>
               {status30d.aerobicEf.currentAvgHr != null && (
                 <span className="font-mono text-[11px] tabular-nums text-zinc-400">
-                  Avg {status30d.aerobicEf.currentAvgHr} bpm
+                  {status30d.aerobicEf.currentAvgHr} bpm
                 </span>
               )}
             </div>
-            <p className={`mt-1 inline-flex items-center gap-1 font-mono text-[11px] font-bold tabular-nums ${efDeltaBadge.cls}`}>
-              {efDeltaBadge.arrow && <span aria-hidden>{efDeltaBadge.arrow}</span>}
+            <p className="mt-1 text-xs font-medium text-zinc-400">Aerobic EF (Lari)</p>
+            <p className={`mt-1 inline-flex items-center gap-1 text-[11px] font-semibold tabular-nums ${efDeltaBadge.cls}`}>
+              {efDeltaBadge.trend === 'up' && <TrendingUp size={13} strokeWidth={1.75} aria-hidden />}
+              {efDeltaBadge.trend === 'down' && <TrendingDown size={13} strokeWidth={1.75} aria-hidden />}
+              {efDeltaBadge.trend === 'flat' && <Minus size={13} strokeWidth={1.75} aria-hidden />}
               <span>{efDeltaBadge.text}</span>
             </p>
           </div>
 
           {/* 3. Konsistensi Kadens Lari */}
-          <div className="rounded-xl border border-white/10 bg-[#09090B] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-[11px] font-semibold text-zinc-400">Kadens Fase Lari</p>
+          <div className="px-4 py-3.5">
+            <div className="flex items-baseline justify-between gap-2">
+              <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-white">
+                {status30d.cadence.currentSpm != null ? status30d.cadence.currentSpm : '–'}
+                {status30d.cadence.currentSpm != null && (
+                  <span className="ml-1 font-sans text-xs font-medium text-zinc-400">spm</span>
+                )}
+              </p>
               <button
                 type="button"
                 onClick={() => openTerm('cadence')}
                 aria-label="Penjelasan Kadens di Kamus"
-                className="rounded text-[10px] font-semibold text-sky-400 transition hover:text-sky-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="inline-flex min-h-[44px] items-center gap-0.5 -my-2.5 -mr-1 px-1 text-[11px] font-semibold text-zinc-400 transition hover:text-[#C6F432] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
               >
-                Kamus →
+                <span>Kamus</span>
+                <ChevronRight size={13} strokeWidth={1.75} aria-hidden />
               </button>
             </div>
-            <p className="mt-1 font-mono text-xl font-extrabold tabular-nums text-white">
-              {status30d.cadence.currentSpm != null ? status30d.cadence.currentSpm : '–'}
-              {status30d.cadence.currentSpm != null && (
-                <span className="ml-1 text-[11px] font-semibold text-zinc-400">spm</span>
-              )}
-            </p>
-            <p className={`mt-1 font-mono text-[11px] font-bold tabular-nums ${cadenceBadge.cls}`}>
+            <p className="mt-1 text-xs font-medium text-zinc-400">Kadens Lari</p>
+            <p className={`mt-1 text-[11px] font-semibold tabular-nums ${cadenceBadge.cls}`}>
               {cadenceBadge.text}
             </p>
           </div>
@@ -302,105 +306,81 @@ export default function Analitik({
       {/* 2. GRAFIK TREN PERKEMBANGAN (4 Minggu | 8 Minggu | Semua + Filter Tipe Sesi) */}
       <ProgressionChartsCard profile={profile} workouts={workouts} now={now} />
 
-      {/* 3. PERBANDINGAN HEAD-TO-HEAD (SESI TERBARU VS BASELINE 2–4 MINGGU LALU) */}
+      {/* 3. RINGKASAN BEBAN (EWMA ACWR) & KONSISTENSI 14 HARI */}
       <section
-        aria-label="Perbandingan Head-to-Head"
-        className="space-y-3 border-t border-white/10 pt-5"
+        aria-label="Beban Latihan dan Konsistensi"
+        className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151518]"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="font-display text-sm font-extrabold text-white">
-              Perbandingan Head-to-Head
-            </h2>
-            <p className="text-[11px] text-zinc-400">
-              Sesi lari terbaru vs sesi bertipe sama 2–4 minggu sebelumnya
-            </p>
-          </div>
-          <span className="rounded-full border border-white/10 bg-[#1A1A20] px-2.5 py-0.5 font-mono text-[10px] font-bold text-zinc-200">
-            {headToHead.workoutTypeLabel}
-            {headToHead.daysBetween != null ? ` · selang ${headToHead.daysBetween} hari` : ''}
-          </span>
-        </div>
-
-        {headToHead.available ? (
-          <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#121216]">
-            {/* Info Pasangan Sesi */}
-            <div className="grid grid-cols-1 gap-2 border-b border-white/10 bg-[#09090B]/80 px-3.5 py-2.5 sm:grid-cols-2">
-              <div className="min-w-0">
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                  Patokan ({headToHead.baselineDateLabel})
-                </span>
-                <p className="truncate text-xs font-semibold text-zinc-300">
-                  {headToHead.baselineTitle}
-                  {headToHead.usedActivePhaseBaseline ? ' · fase lari' : ''}
+        <div className="grid grid-cols-1 divide-y divide-white/[0.08] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+          {/* EWMA ACWR */}
+          <article className="flex flex-col justify-between gap-2 p-4">
+            <div>
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-white">
+                  {acwrVal != null ? dec(acwrVal, 2) : '–'}
                 </p>
-              </div>
-              <div className="min-w-0">
-                <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-[#BEF264]">
-                  Terbaru ({headToHead.latestDateLabel})
+                <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-bold ${acwrState.cls}`}>
+                  {acwrState.badge}
                 </span>
-                <p className="truncate text-xs font-bold text-white">
-                  {headToHead.latestTitle}
-                  {headToHead.usedActivePhaseLatest ? ' · fase lari' : ''}
+              </div>
+              <h3 className="mt-1 text-xs font-medium text-zinc-400">
+                Rasio Beban (EWMA ACWR)
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-zinc-400">{acwrState.note}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openTerm('acwr')}
+              className="inline-flex min-h-[44px] items-center gap-0.5 self-start -mb-2 text-xs font-semibold text-zinc-300 transition hover:text-[#C6F432] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            >
+              <span>Arti ACWR di Kamus</span>
+              <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
+            </button>
+          </article>
+
+          {/* Konsistensi 14 Hari */}
+          <article className="flex flex-col justify-between gap-2 p-4">
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-mono text-2xl font-extrabold tracking-tight tabular-nums text-white">
+                  {consistency14.sessions}
+                  <span className="ml-1 font-sans text-xs font-medium text-zinc-400">sesi</span>
                 </p>
+                <span className="font-mono text-xs font-semibold tabular-nums text-zinc-300">
+                  {consistency14.totalKm.toFixed(1).replace('.', ',')} km
+                </span>
               </div>
-            </div>
-
-            {/* Tabel 4 Baris Metrik */}
-            <div className="divide-y divide-white/10">
-              <div className="grid grid-cols-[1.2fr_0.9fr_0.9fr_0.9fr] items-center gap-2 px-3.5 py-2 font-mono text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                <span>Metrik</span>
-                <span className="text-right">Patokan</span>
-                <span className="text-right">Terbaru</span>
-                <span className="text-right">Selisih</span>
+              <h3 className="mt-1 text-xs font-medium text-zinc-400">
+                Volume &amp; Konsistensi 14 Hari
+              </h3>
+              <div
+                className="mt-3 flex items-center gap-1.5"
+                aria-label="Titik aktivitas 14 hari terakhir"
+              >
+                {consistency14.activeDots.map((active, idx) => (
+                  <span
+                    key={idx}
+                    title={active ? `H-${13 - idx}: Ada latihan` : `H-${13 - idx}: Tidak ada latihan`}
+                    className={`h-2 flex-1 rounded-full ${
+                      active ? 'bg-[#C6F432]' : 'bg-white/[0.08]'
+                    }`}
+                  />
+                ))}
               </div>
-
-              {headToHead.rows.map((row) => {
-                const deltaCls =
-                  row.tone === 'good'
-                    ? 'border-[#BEF264]/30 bg-[#BEF264]/15 text-[#BEF264]'
-                    : row.tone === 'bad'
-                      ? 'border-rose-500/35 bg-rose-500/15 text-rose-400'
-                      : 'border-white/10 bg-[#1A1A20] text-zinc-300';
-                return (
-                  <div
-                    key={row.id}
-                    className="grid grid-cols-[1.2fr_0.9fr_0.9fr_0.9fr] items-center gap-2 px-3.5 py-2.5 text-xs"
-                  >
-                    <span className="font-semibold text-zinc-200">{row.label}</span>
-                    <span className="text-right font-mono text-[11px] tabular-nums text-zinc-400">
-                      {row.baselineDisplay}
-                    </span>
-                    <span className="text-right font-mono text-[11px] font-bold tabular-nums text-white">
-                      {row.latestDisplay}
-                    </span>
-                    <div className="flex justify-end">
-                      <span
-                        className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums ${deltaCls}`}
-                      >
-                        {row.deltaDisplay}
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : (
-          <div className="rounded-2xl border border-white/10 bg-[#121216] p-4 text-xs text-zinc-400">
-            {headToHead.latestDateLabel !== '–' ? (
-              <p className="leading-relaxed">
-                Sesi terakhir tercatat pada{' '}
-                <strong className="text-zinc-200">{headToHead.latestDateLabel}</strong> (
-                {headToHead.latestTitle}). Perbandingan Head-to-Head muncul otomatis setelah tersedia
-                sesi <strong className="text-zinc-200">{headToHead.workoutTypeLabel}</strong> dari
-                2–4 minggu sebelumnya.
+              <p className="mt-2 text-xs leading-relaxed text-zinc-400">
+                Ritme sekitar 3 sesi lari per minggu menjaga adaptasi otot dan tendon secara aman.
               </p>
-            ) : (
-              <p>Belum ada sesi lari yang dapat dibandingkan.</p>
-            )}
-          </div>
-        )}
+            </div>
+            <button
+              type="button"
+              onClick={() => openTerm('easy_run')}
+              className="inline-flex min-h-[44px] items-center gap-0.5 self-start -mb-2 text-xs font-semibold text-zinc-300 transition hover:text-[#C6F432] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            >
+              <span>Panduan Easy Run di Kamus</span>
+              <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
+            </button>
+          </article>
+        </div>
       </section>
 
       {/* 4. PROYEKSI TARGET AKTIF PROFIL */}
@@ -410,41 +390,33 @@ export default function Analitik({
             ? `Proyeksi Target ${activeTarget.distanceLabel}`
             : 'Proyeksi Target Aktif'
         }
-        className="space-y-3 border-t border-white/10 pt-5"
+        className="space-y-2.5"
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
           <div>
-            <h2 className="font-display text-sm font-extrabold text-white">
+            <h2 className="font-display text-sm font-bold text-white">
               {activeTarget.hasTarget
-                ? `Proyeksi Target ${activeTarget.distanceLabel} ${activeTarget.targetFormatted}`
+                ? `Proyeksi Target ${activeTarget.distanceLabel}`
                 : 'Proyeksi Target Aktif'}
             </h2>
             <p className="text-[11px] text-zinc-400">
               {activeTarget.hasTarget
-                ? `Estimasi Riegel 1,09 fase lari aktif (< 10:00/km) ${activeTarget.windowDays} hari terakhir`
-                : 'Sinkron dengan jarak dan waktu target aktif Anda'}
+                ? `Riegel 1,09 fase lari aktif (${activeTarget.windowDays} hari terakhir)`
+                : 'Sinkron dengan jarak dan waktu target aktif'}
             </p>
           </div>
-          {activeTarget.hasTarget && (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {activeTarget.successProbabilityPct != null && (
-                <span className="rounded-full border border-sky-400/35 bg-sky-400/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums text-sky-300">
-                  {activeTarget.successProbabilityPct}% Peluang Berhasil
-                </span>
-              )}
-              <span className="rounded-full border border-[#BEF264]/30 bg-[#BEF264]/10 px-2.5 py-0.5 font-mono text-[10px] font-extrabold text-[#BEF264]">
-                Target {activeTarget.targetFormatted}
-                {activeTarget.targetPaceFormatted ? ` (${activeTarget.targetPaceFormatted})` : ''}
-              </span>
-            </div>
+          {activeTarget.hasTarget && activeTarget.successProbabilityPct != null && (
+            <span className="rounded-full border border-sky-400/30 bg-sky-400/10 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-sky-300">
+              {activeTarget.successProbabilityPct}% peluang
+            </span>
           )}
         </div>
 
-        <div className="space-y-3 rounded-2xl border border-white/10 bg-[#121216] p-4">
+        <div className="space-y-3.5 rounded-2xl border border-white/[0.08] bg-[#151518] p-4">
           {!activeTarget.hasTarget ? (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="space-y-0.5">
-                <p className="text-xs font-bold text-zinc-200">Belum ada target aktif</p>
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <p className="text-sm font-semibold text-zinc-200">Belum ada target aktif</p>
                 <p className="text-xs leading-relaxed text-zinc-400">
                   {activeTarget.statusMessage}
                 </p>
@@ -453,25 +425,23 @@ export default function Analitik({
                 <button
                   type="button"
                   onClick={onNavigateToTarget}
-                  className="shrink-0 rounded-lg border border-[#BEF264]/35 bg-[#BEF264]/10 px-3 py-1.5 text-xs font-bold text-[#BEF264] transition hover:bg-[#BEF264]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-xl border border-[#C6F432]/35 bg-[#C6F432]/10 px-3.5 text-xs font-bold text-[#C6F432] transition hover:bg-[#C6F432]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                 >
-                  Atur Target →
+                  <span>Atur Target</span>
+                  <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
                 </button>
               )}
             </div>
           ) : activeTarget.hasData && activeTarget.estimatedFormatted ? (
             <>
-              <div className="flex flex-wrap items-end justify-between gap-3">
-                <div>
-                  <span className="text-[11px] font-semibold text-zinc-400">
-                    Estimasi Waktu {activeTarget.distanceLabel} Saat Ini
-                  </span>
-                  <div className="mt-0.5 flex flex-wrap items-baseline gap-2">
-                    <span className="font-mono text-3xl font-extrabold tabular-nums text-white">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="font-mono text-3xl font-extrabold tracking-tight tabular-nums text-white">
                       {activeTarget.estimatedFormatted}
                     </span>
                     {activeTarget.estimatedPaceFormatted && (
-                      <span className="font-mono text-xs font-bold text-[#BEF264]">
+                      <span className="font-mono text-xs font-bold tabular-nums text-zinc-300">
                         {activeTarget.estimatedPaceFormatted}
                       </span>
                     )}
@@ -484,28 +454,28 @@ export default function Analitik({
                       </span>
                     )}
                   </div>
+                  <p className="mt-1 text-xs font-medium text-zinc-400">
+                    Estimasi {activeTarget.distanceLabel} saat ini · Target {activeTarget.targetFormatted}
+                    {activeTarget.targetPaceFormatted ? ` (${activeTarget.targetPaceFormatted})` : ''}
+                  </p>
                 </div>
 
                 {activeTarget.vdotScore != null && (
-                  <div className="text-right">
-                    <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
-                      VDOT
-                    </span>
-                    <p className="font-mono text-lg font-extrabold tabular-nums text-sky-300">
+                  <div className="shrink-0 text-right">
+                    <p className="font-mono text-xl font-extrabold tabular-nums text-white">
                       {dec(activeTarget.vdotScore, 1)}
                     </p>
+                    <p className="text-[11px] font-medium text-zinc-400">VDOT</p>
                   </div>
                 )}
               </div>
 
               {/* Progress Bar Dinamis Menuju Target Aktif */}
               <div className="space-y-1.5">
-                <div className="flex items-center justify-between font-mono text-[10px] text-zinc-400">
-                  <span>Patokan {activeTarget.baselineFormatted}</span>
+                <div className="flex items-center justify-between font-mono text-[11px] tabular-nums text-zinc-400">
+                  <span>{activeTarget.baselineFormatted}</span>
                   <span className="font-bold text-white">{activeTarget.progressPct}%</span>
-                  <span className="font-bold text-[#BEF264]">
-                    Target {activeTarget.targetFormatted}
-                  </span>
+                  <span className="font-bold text-[#C6F432]">{activeTarget.targetFormatted}</span>
                 </div>
                 <div
                   role="progressbar"
@@ -513,13 +483,13 @@ export default function Analitik({
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-label={`Progres menuju ${activeTarget.distanceLabel} ${activeTarget.targetFormatted}`}
-                  className="h-2.5 w-full overflow-hidden rounded-full bg-[#09090B]"
+                  className="h-2 w-full overflow-hidden rounded-full bg-white/[0.08]"
                 >
                   <div
                     className={`h-full rounded-full transition-all duration-300 ${
                       activeTarget.achieved
-                        ? 'bg-[#BEF264]'
-                        : 'bg-gradient-to-r from-[#38BDF8] to-[#BEF264]'
+                        ? 'bg-[#C6F432]'
+                        : 'bg-gradient-to-r from-[#38BDF8] to-[#C6F432]'
                     }`}
                     style={{ width: `${activeTarget.progressPct}%` }}
                   />
@@ -527,8 +497,8 @@ export default function Analitik({
               </div>
 
               <p
-                className={`text-xs font-bold leading-relaxed ${
-                  activeTarget.achieved ? 'text-[#BEF264]' : 'text-zinc-200'
+                className={`text-xs font-medium leading-relaxed ${
+                  activeTarget.achieved ? 'text-[#C6F432]' : 'text-zinc-300'
                 }`}
               >
                 {activeTarget.statusMessage}
@@ -540,33 +510,35 @@ export default function Analitik({
                 </p>
               )}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-                <p className="font-mono text-[10px] text-zinc-400">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-2">
+                <p className="text-[11px] tabular-nums text-zinc-400">
                   {activeTarget.basisLabel
-                    ? `Basis terbaik: ${activeTarget.basisLabel} · ${activeTarget.qualifyingSessions} sesi memenuhi syarat`
+                    ? `Basis: ${activeTarget.basisLabel} · ${activeTarget.qualifyingSessions} sesi`
                     : `${activeTarget.qualifyingSessions} sesi memenuhi syarat`}
                 </p>
                 {onNavigateToTarget && (
                   <button
                     type="button"
                     onClick={onNavigateToTarget}
-                    className="rounded text-[11px] font-bold text-[#BEF264] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="inline-flex min-h-[44px] items-center gap-0.5 -my-2 text-xs font-semibold text-[#C6F432] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                   >
-                    Detail &amp; Simulator →
+                    <span>Detail &amp; Simulator</span>
+                    <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
                   </button>
                 )}
               </div>
             </>
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-xs leading-relaxed text-zinc-400">{activeTarget.statusMessage}</p>
+              <p className="flex-1 text-xs leading-relaxed text-zinc-400">{activeTarget.statusMessage}</p>
               {onNavigateToTarget && (
                 <button
                   type="button"
                   onClick={onNavigateToTarget}
-                  className="shrink-0 rounded text-[11px] font-bold text-[#BEF264] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[44px] shrink-0 items-center gap-0.5 text-xs font-semibold text-[#C6F432] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                 >
-                  Detail &amp; Simulator →
+                  <span>Detail &amp; Simulator</span>
+                  <ChevronRight size={14} strokeWidth={1.75} aria-hidden />
                 </button>
               )}
             </div>
@@ -574,106 +546,132 @@ export default function Analitik({
         </div>
       </section>
 
-      {/* RINGKASAN BEBAN (EWMA ACWR) & KONSISTENSI 14 HARI (maks 1-2 baris + Kamus) */}
-      <section
-        aria-label="Beban Latihan dan Konsistensi"
-        className="grid grid-cols-1 gap-3 border-t border-white/10 pt-5 sm:grid-cols-2"
-      >
-        {/* EWMA ACWR */}
-        <article className="flex flex-col justify-between space-y-2 rounded-2xl border border-white/10 bg-[#121216] p-3.5">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-zinc-300">EWMA ACWR (Beban Kerja)</h3>
-              <span className={`rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-extrabold tabular-nums ${acwrState.cls}`}>
-                {acwrState.badge}
-              </span>
-            </div>
-            <p className="font-mono text-2xl font-extrabold tabular-nums text-white">
-              {acwrVal != null ? dec(acwrVal, 2) : '–'}
+      {/* 5. PERBANDINGAN HEAD-TO-HEAD (SESI TERBARU VS BASELINE 2–4 MINGGU LALU) */}
+      <section aria-label="Perbandingan Head-to-Head" className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+          <div>
+            <h2 className="font-display text-sm font-bold text-white">
+              Perbandingan Head-to-Head
+            </h2>
+            <p className="text-[11px] text-zinc-400">
+              Sesi terbaru vs sesi bertipe sama 2–4 minggu lalu
             </p>
-            <p className="text-xs leading-snug text-zinc-400">{acwrState.note}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => openTerm('acwr')}
-            className="inline-flex min-h-[36px] items-center self-start rounded text-xs font-semibold text-sky-400 transition hover:text-sky-300 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-          >
-            Pelajari istilahnya di Kamus →
-          </button>
-        </article>
+          <span className="rounded-full border border-white/[0.08] bg-[#151518] px-2.5 py-0.5 text-[11px] font-semibold tabular-nums text-zinc-300">
+            {headToHead.workoutTypeLabel}
+            {headToHead.daysBetween != null ? ` · ${headToHead.daysBetween} hr` : ''}
+          </span>
+        </div>
 
-        {/* Konsistensi 14 Hari */}
-        <article className="flex flex-col justify-between space-y-2 rounded-2xl border border-white/10 bg-[#121216] p-3.5">
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-xs font-bold text-zinc-300">Konsistensi 14 Hari</h3>
-              <span className="font-mono text-[11px] font-bold tabular-nums text-zinc-400">
-                {consistency14.totalKm.toFixed(1).replace('.', ',')} km
-              </span>
-            </div>
-            <div className="flex items-baseline justify-between gap-2">
-              <p className="font-mono text-2xl font-extrabold tabular-nums text-white">
-                {consistency14.sessions}
-                <span className="ml-1 text-xs font-bold text-zinc-400">sesi</span>
-              </p>
-              <div className="flex items-center gap-1" aria-label="Titik aktivitas 14 hari terakhir">
-                {consistency14.activeDots.map((active, idx) => (
-                  <span
-                    key={idx}
-                    title={active ? `H-${13 - idx}: Ada latihan` : `H-${13 - idx}: Tidak ada latihan`}
-                    className={`h-2 w-2 rounded-full ${
-                      active ? 'bg-[#BEF264]' : 'bg-[#23232A]'
-                    }`}
-                  />
-                ))}
+        {headToHead.available ? (
+          <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151518]">
+            {/* Info Pasangan Sesi */}
+            <div className="grid grid-cols-1 divide-y divide-white/[0.08] border-b border-white/[0.08] sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+              <div className="min-w-0 px-4 py-3">
+                <span className="text-[11px] font-medium text-zinc-400">
+                  Patokan · {headToHead.baselineDateLabel}
+                </span>
+                <p className="mt-0.5 truncate text-xs font-semibold text-zinc-200">
+                  {headToHead.baselineTitle}
+                  {headToHead.usedActivePhaseBaseline ? ' · fase lari' : ''}
+                </p>
+              </div>
+              <div className="min-w-0 px-4 py-3">
+                <span className="text-[11px] font-semibold text-[#C6F432]">
+                  Terbaru · {headToHead.latestDateLabel}
+                </span>
+                <p className="mt-0.5 truncate text-xs font-bold text-white">
+                  {headToHead.latestTitle}
+                  {headToHead.usedActivePhaseLatest ? ' · fase lari' : ''}
+                </p>
               </div>
             </div>
-            <p className="text-xs leading-snug text-zinc-400">
-              Ritme sekitar 3 sesi lari per minggu menjaga adaptasi otot dan tendon secara aman.
-            </p>
+
+            {/* Tabel 4 Baris Metrik */}
+            <div className="divide-y divide-white/[0.08]">
+              <div className="grid grid-cols-[1.15fr_0.9fr_0.9fr_0.9fr] items-center gap-2 px-4 py-2 text-[11px] font-medium text-zinc-400">
+                <span>Metrik</span>
+                <span className="text-right">Patokan</span>
+                <span className="text-right">Terbaru</span>
+                <span className="text-right">Selisih</span>
+              </div>
+
+              {headToHead.rows.map((row) => {
+                const deltaCls =
+                  row.tone === 'good'
+                    ? 'text-[#C6F432]'
+                    : row.tone === 'bad'
+                      ? 'text-rose-400'
+                      : 'text-zinc-400';
+                return (
+                  <div
+                    key={row.id}
+                    className="grid grid-cols-[1.15fr_0.9fr_0.9fr_0.9fr] items-center gap-2 px-4 py-3 text-xs"
+                  >
+                    <span className="font-medium text-zinc-300">{row.label}</span>
+                    <span className="text-right font-mono text-[11px] tabular-nums text-zinc-400">
+                      {row.baselineDisplay}
+                    </span>
+                    <span className="text-right font-mono text-xs font-bold tabular-nums text-white">
+                      {row.latestDisplay}
+                    </span>
+                    <span className={`text-right font-mono text-[11px] font-bold tabular-nums ${deltaCls}`}>
+                      {row.deltaDisplay}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => openTerm('easy_run')}
-            className="inline-flex min-h-[36px] items-center self-start rounded text-xs font-semibold text-sky-400 transition hover:text-sky-300 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-          >
-            Pelajari istilahnya di Kamus →
-          </button>
-        </article>
+        ) : (
+          <div className="rounded-2xl border border-white/[0.08] bg-[#151518] p-4 text-xs text-zinc-400">
+            {headToHead.latestDateLabel !== '–' ? (
+              <p className="leading-relaxed">
+                Sesi terakhir tercatat pada{' '}
+                <strong className="text-zinc-200">{headToHead.latestDateLabel}</strong> (
+                {headToHead.latestTitle}). Perbandingan muncul otomatis setelah tersedia sesi{' '}
+                <strong className="text-zinc-200">{headToHead.workoutTypeLabel}</strong> dari 2–4
+                minggu sebelumnya.
+              </p>
+            ) : (
+              <p>Belum ada sesi lari yang dapat dibandingkan.</p>
+            )}
+          </div>
+        )}
       </section>
 
-      {/* PELACAK UMUR SEPATU */}
-      <section aria-label="Pelacak Umur Sepatu" className="space-y-2 border-t border-white/10 pt-4">
+      {/* 6. PELACAK UMUR SEPATU */}
+      <section aria-label="Pelacak Umur Sepatu" className="space-y-2 border-t border-white/[0.08] pt-4">
         {activeShoe ? (
           <>
             <div className="flex items-center justify-between gap-2 text-xs">
               <div className="flex min-w-0 items-center gap-2">
-                <Footprints size={14} className="shrink-0 text-[#BEF264]" aria-hidden />
-                <span className="truncate font-bold text-white">{activeShoe.name}</span>
+                <Footprints size={15} strokeWidth={1.75} className="shrink-0 text-zinc-400" aria-hidden />
+                <span className="truncate font-semibold text-white">{activeShoe.name}</span>
               </div>
               <span
-                className={`shrink-0 font-mono text-[11px] font-extrabold tabular-nums ${
+                className={`shrink-0 font-mono text-[11px] font-bold tabular-nums ${
                   activeShoe.status === 'replace'
                     ? 'text-rose-400'
                     : activeShoe.status === 'warn'
                       ? 'text-amber-300'
-                      : 'text-[#BEF264]'
+                      : 'text-zinc-200'
                 }`}
               >
                 {Math.round(activeShoe.totalKm)} / {Math.round(activeShoe.maxKm)} km{' '}
-                <span className="font-normal text-zinc-400">
+                <span className="font-sans font-normal text-zinc-400">
                   ({activeShoe.pctRemaining}% {activeShoe.status === 'replace' ? 'Aus' : 'Prima'})
                 </span>
               </span>
             </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#1A1A20]">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
               <div
-                className={`h-full rounded-full ${
+                className={`h-full rounded-full transition-all duration-300 ${
                   activeShoe.status === 'replace'
                     ? 'bg-rose-500'
                     : activeShoe.status === 'warn'
                       ? 'bg-amber-400'
-                      : 'bg-gradient-to-r from-[#BEF264] to-[#38BDF8]'
+                      : 'bg-[#C6F432]'
                 }`}
                 style={{ width: `${activeShoe.pctUsed}%` }}
               />
@@ -682,10 +680,10 @@ export default function Analitik({
         ) : (
           <div className="flex items-center justify-between gap-2 text-xs text-zinc-400">
             <span className="flex items-center gap-2">
-              <Footprints size={14} className="shrink-0 text-zinc-500" aria-hidden />
+              <Footprints size={15} strokeWidth={1.75} className="shrink-0 text-zinc-500" aria-hidden />
               <span>Belum ada sepatu aktif terdaftar</span>
             </span>
-            <span className="font-mono text-[11px] text-zinc-500">Atur di tab Profil</span>
+            <span className="text-[11px] text-zinc-500">Atur di Profil</span>
           </div>
         )}
       </section>
@@ -700,3 +698,4 @@ export default function Analitik({
     </div>
   );
 }
+

@@ -285,11 +285,11 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
   const efSubText = [
     !isWalkWorkout && m.runEf != null ? `EF Lari ${dec2(m.runEf)}` : null,
     m.efDiffPct != null
-      ? `${m.efDiffPct > 0 ? '▲ +' : m.efDiffPct < 0 ? '▼ ' : ''}${dec1(m.efDiffPct)}% vs ${item.comparison.hasPrevious ? item.patternChipLabel : '28 hr'}`
+      ? `${m.efDiffPct > 0 ? '+' : ''}${dec1(m.efDiffPct)}% vs ${item.comparison.hasPrevious ? item.patternChipLabel : '28 hr'}`
       : null,
   ]
     .filter(Boolean)
-    .join(' • ');
+    .join(' · ');
 
   const hasLapCadCol = w.laps.some((l) => l.avgCadence != null && l.avgCadence > 0);
   const hasLapStepCol = w.laps.some((l) => l.avgStepLengthM != null && l.avgStepLengthM > 0);

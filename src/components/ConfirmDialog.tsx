@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { AlertTriangle } from 'lucide-react';
 import { Button } from './ui';
 import { useDialog } from './useDialog';
 
@@ -36,13 +37,13 @@ export default function ConfirmDialog({
         aria-labelledby={`${id}-judul`}
         aria-describedby={`${id}-isi`}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm rounded-3xl border border-white/10 bg-[#121215] p-5 shadow-2xl"
+        className="w-full max-w-sm rounded-2xl border border-white/[0.08] bg-[#151518] p-5 shadow-2xl"
       >
         <div
           aria-hidden
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-500/15 text-lg font-extrabold text-rose-400"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-rose-500/10 text-rose-400"
         >
-          !
+          <AlertTriangle size={20} strokeWidth={1.75} />
         </div>
         <h2 id={`${id}-judul`} className="mt-3 font-display text-lg font-bold text-white">
           {title}
@@ -50,7 +51,7 @@ export default function ConfirmDialog({
         <div id={`${id}-isi`} className="mt-1 text-sm leading-relaxed text-zinc-300">
           {children}
         </div>
-        <div className="mt-4 grid grid-cols-2 gap-3">
+        <div className="mt-5 grid grid-cols-2 gap-3">
           <Button variant="secondary" onClick={onCancel}>
             Batal
           </Button>

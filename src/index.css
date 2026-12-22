@@ -38,6 +38,13 @@ h1, h2, h3 {
   .pb-nav-safe {
     padding-bottom: calc(7rem + env(safe-area-inset-bottom));
   }
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
 }
 
 @layer components {

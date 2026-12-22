@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { BarChart3, History } from 'lucide-react';
+import { BarChart3, HelpCircle, History } from 'lucide-react';
 import type { AchievementStatus } from '../analytics/achievements';
 import type { UserProfile, Workout } from '../analytics/types';
 import Analitik from './Analitik';
@@ -35,10 +35,10 @@ export default function Statistik({
   };
 
   return (
-    <div className="space-y-3.5 pb-28">
-      {/* Header: Judul di kiri, Analitik | Riwayat + Tombol ? Kamus di kanan */}
+    <div className="space-y-4 pb-28">
+      {/* Header: Judul di kiri, Analitik | Riwayat + Tombol Kamus di kanan */}
       <header className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="font-display text-xl font-extrabold tracking-tight text-white sm:text-2xl">
+        <h1 className="font-display text-2xl font-bold tracking-tight text-white">
           Statistik
         </h1>
 
@@ -46,20 +46,20 @@ export default function Statistik({
           <div
             role="tablist"
             aria-label="Tampilan Statistik"
-            className="inline-flex rounded-xl border border-white/10 bg-[#121216] p-1"
+            className="inline-flex rounded-xl border border-white/[0.08] bg-[#151518] p-1"
           >
             <button
               type="button"
               role="tab"
               aria-selected={subTab === 'analitik'}
               onClick={() => onSubTabChange('analitik')}
-              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:px-3.5 ${
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] sm:px-3.5 ${
                 subTab === 'analitik'
-                  ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
-                  : 'font-bold text-zinc-400 hover:text-zinc-100'
+                  ? 'bg-[#C6F432] font-extrabold text-[#0C0C0E]'
+                  : 'font-semibold text-zinc-400 hover:text-zinc-100'
               }`}
             >
-              <BarChart3 size={14} aria-hidden />
+              <BarChart3 size={15} strokeWidth={1.75} aria-hidden />
               <span>Analitik</span>
             </button>
 
@@ -68,13 +68,13 @@ export default function Statistik({
               role="tab"
               aria-selected={subTab === 'riwayat'}
               onClick={() => onSubTabChange('riwayat')}
-              className={`flex min-h-[38px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:px-3.5 ${
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] sm:px-3.5 ${
                 subTab === 'riwayat'
-                  ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
-                  : 'font-bold text-zinc-400 hover:text-zinc-100'
+                  ? 'bg-[#C6F432] font-extrabold text-[#0C0C0E]'
+                  : 'font-semibold text-zinc-400 hover:text-zinc-100'
               }`}
             >
-              <History size={14} aria-hidden />
+              <History size={15} strokeWidth={1.75} aria-hidden />
               <span>Riwayat</span>
             </button>
           </div>
@@ -84,9 +84,9 @@ export default function Statistik({
             onClick={() => openGlossary()}
             aria-label="Buka Kamus Istilah Lari"
             title="Kamus Istilah Lari"
-            className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#121216] font-mono text-sm font-extrabold text-[#BEF264] transition hover:border-[#BEF264]/50 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="flex h-[52px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#151518] text-zinc-300 transition hover:border-white/20 hover:text-[#C6F432] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
           >
-            ?
+            <HelpCircle size={18} strokeWidth={1.75} aria-hidden />
           </button>
         </div>
       </header>

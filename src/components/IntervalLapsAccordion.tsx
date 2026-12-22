@@ -45,18 +45,19 @@ export function IntervalLapsAccordion({ workout, pattern, note, className = '' }
 
   return (
     <div
-      className={`rounded-2xl border border-[#26262F] bg-[#18181D]/85 ${className}`.trim()}
+      className={`rounded-xl border border-white/[0.08] bg-[#0C0C0E]/50 ${className}`.trim()}
     >
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className="flex min-h-[44px] w-full items-center justify-between gap-2 px-3.5 text-left text-xs font-semibold text-zinc-200 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] rounded-2xl"
+        className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl px-3.5 text-left text-xs font-semibold text-zinc-200 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
       >
         <span className="flex items-center gap-2">
           <span>Split per Lap ({intervalLaps.length} lap)</span>
         </span>
         <ChevronDown
+          strokeWidth={1.75}
           className={`h-4 w-4 shrink-0 text-zinc-400 transition-transform ${open ? 'rotate-180' : ''}`}
           aria-hidden
         />
