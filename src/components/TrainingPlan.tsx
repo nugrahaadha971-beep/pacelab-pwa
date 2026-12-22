@@ -39,22 +39,25 @@ import { parseDuration } from '../parsers/manual';
 import { fmtHms, todayStr } from './format';
 import WeekStrip from './WeekStrip';
 import { KIND_LABEL } from './sessionMeta';
-import SessionNotesCard from './SessionNotesCard';
 
-const CATEGORY_BADGE_LABEL: Record<PlanSession['kind'], string> = {
-  recovery: 'Easy 80%',
-  long: 'Long Run',
-  speed: 'Quality 20%',
-  race: 'Lomba',
-  rest: 'Istirahat',
-};
+const DAY_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'] as const;
 
-const CATEGORY_BADGE_STYLE: Record<PlanSession['kind'], string> = {
-  recovery: 'border-[#A3E635]/35 bg-[#A3E635]/10 text-[#A3E635]',
-  long: 'border-sky-400/35 bg-sky-400/10 text-sky-300',
-  speed: 'border-rose-400/35 bg-rose-500/10 text-rose-300',
-  race: 'border-amber-400/35 bg-amber-400/10 text-amber-300',
-  rest: 'border-white/15 bg-white/[0.06] text-zinc-300',
+function parseIsoDayMeta(iso: IsoDate): { day: string; dateNum: string } {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return { day: '—', dateNum: '—' };
+  const dt = new Date(y, m - 1, d);
+  return {
+    day: DAY_SHORT[dt.getDay()] ?? '—',
+    dateNum: String(d),
+  };
+}
+
+const KIND_DOT_CLASS: Record<PlanSession['kind'], string> = {
+  recovery: 'bg-[#C6F432]',
+  long: 'bg-sky-400',
+  speed: 'bg-rose-400',
+  race: 'bg-amber-400',
+  rest: 'bg-zinc-600',
 };
 
 interface Props {
@@ -248,37 +251,37 @@ export default function TrainingPlan({
 
       {/* Kosongkan Hari (hanya muncul bila tanggal terpilih memiliki sesi) */}
       {selectedDate && visibleRawSessions.length > 0 && (
-        <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#121215] px-3.5 py-2 text-xs">
-          <span className="font-semibold text-zinc-300">
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/[0.08] bg-[#151518] px-3.5 py-2 text-xs">
+          <span className="font-medium tabular-nums text-zinc-300">
             {formatDateId(selectedDate)} · {visibleRawSessions.length} sesi
           </span>
           <button
             type="button"
             onClick={() => handleDeleteDay(selectedDate)}
-            className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+            className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
           >
-            <Trash2 size={13} aria-hidden />
+            <Trash2 size={13} strokeWidth={1.75} aria-hidden />
             <span>Kosongkan Hari</span>
           </button>
         </div>
       )}
 
-      {/* Tombol Tambah Sesi */}
+      {/* 1 CTA Utama Lime (#C6F432) */}
       <div aria-label="Aksi Jadwal">
         <button
           type="button"
           onClick={onAddCustomSession}
-          className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-[#A3E635] px-4 text-xs font-extrabold text-[#09090B] transition hover:bg-[#BEF264] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635] sm:text-sm"
+          className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#C6F432] px-4 font-display text-sm font-extrabold text-[#0C0C0E] transition hover:bg-[#d2f755] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
         >
-          <Plus size={16} strokeWidth={2.5} aria-hidden />
+          <Plus size={16} strokeWidth={2.25} aria-hidden />
           <span>Tambah Sesi</span>
         </button>
       </div>
 
-      {/* Daftar Kartu Sesi Minimalis */}
-      <section className="space-y-2.5" aria-label="Daftar Sesi Jadwal">
+      {/* Daftar Jadwal Mingguan (Flat 1-lapis, divider tipis, tanggal & hari sejajar) */}
+      <section aria-label="Daftar Sesi Jadwal">
         {visibleRawSessions.length === 0 ? (
-          <div className="sport-card border-dashed border-white/15 p-5 text-center">
+          <div className="rounded-2xl border border-dashed border-white/[0.12] bg-[#151518] p-6 text-center">
             <p className="text-sm text-zinc-300">
               {selectedDate
                 ? `Tidak ada sesi pada ${formatDateId(selectedDate)}.`
@@ -289,177 +292,198 @@ export default function TrainingPlan({
                 <button
                   type="button"
                   onClick={handleResetToDefault}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl border border-white/10 bg-[#18181D] px-4 text-xs font-semibold text-zinc-300 transition hover:text-white"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-4 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white"
                 >
-                  <RotateCcw size={13} aria-hidden />
+                  <RotateCcw size={13} strokeWidth={1.75} aria-hidden />
                   <span>Reset ke Default</span>
                 </button>
               </div>
             )}
           </div>
         ) : (
-          visibleRawSessions.map((s) => {
-            const isDone = s.kind === 'rest' ? Boolean(st.done[s.id]) : done.has(s.id);
-            const auto = autoCompleted(s, workoutDays, todayIso);
-            const gp = goalPaceFor(s);
-            const delta = s.paceDeltaSec ?? 0;
-            const easy = s.kind === 'recovery' || s.kind === 'long';
-            const { min, km } = loadOf(s);
+          <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151518] divide-y divide-white/[0.08]">
+            {visibleRawSessions.map((s) => {
+              const isDone = s.kind === 'rest' ? Boolean(st.done[s.id]) : done.has(s.id);
+              const auto = autoCompleted(s, workoutDays, todayIso);
+              const gp = goalPaceFor(s);
+              const delta = s.paceDeltaSec ?? 0;
+              const easy = s.kind === 'recovery' || s.kind === 'long';
+              const { min, km } = loadOf(s);
+              const isToday = s.date === todayIso;
+              const isMissed =
+                !isDone &&
+                s.kind !== 'rest' &&
+                (s.status === 'missed' ||
+                  (s.status !== 'skipped_safe' && dayNum(s.date) < dayNum(todayIso)));
+              const isRescheduled = !isDone && s.status === 'rescheduled';
+              const isAdapted = Boolean(
+                s.sleepAdaptation &&
+                  (s.sleepAdaptation.mode !== 'normal' ||
+                    Boolean(s.sleepAdaptation.swappedWithDate)),
+              );
 
-            const showName =
-              s.name && s.kind !== 'race' && !['Easy Run', 'Long Run'].includes(s.name);
-            const rawTitle = s.convertedFrom
-              ? s.name
-              : showName
+              const showName =
+                s.name && s.kind !== 'race' && !['Easy Run', 'Long Run'].includes(s.name);
+              const rawTitle = s.convertedFrom
                 ? s.name
-                : KIND_LABEL[s.kind];
-            const sessionTitle = stripMarkdown(rawTitle);
+                : showName
+                  ? s.name
+                  : KIND_LABEL[s.kind];
+              const sessionTitle = stripMarkdown(rawTitle);
 
-            const singleStep =
-              s.structuredSteps?.length === 1 && s.structuredSteps[0].type === 'step'
-                ? s.structuredSteps[0]
+              const singleStep =
+                s.structuredSteps?.length === 1 && s.structuredSteps[0].type === 'step'
+                  ? s.structuredSteps[0]
+                  : null;
+              const exactTimeText =
+                singleStep &&
+                singleStep.durationType === 'time' &&
+                singleStep.durationValue &&
+                (singleStep.durationValue < 60 || singleStep.durationValue % 60 !== 0)
+                  ? formatDuration('time', singleStep.durationValue)
+                  : null;
+
+              const loadPrimary =
+                s.kind === 'rest'
+                  ? 'Pemulihan'
+                  : s.kind === 'race'
+                    ? `${profile.targetDistance} · ${fmtHms(profile.targetTimeSec)}`
+                    : exactTimeText
+                      ? exactTimeText
+                      : easy && km != null && min != null
+                        ? `${km.toFixed(1)} km · ${Math.round(min)} mnt`
+                        : easy && km != null
+                          ? `${km.toFixed(1)} km`
+                          : min != null
+                            ? s.distanceKm != null
+                              ? `${s.distanceKm.toFixed(1)} km · ${Math.round(min)} mnt`
+                              : `${Math.round(min)} mnt`
+                            : s.distanceKm != null
+                              ? `${s.distanceKm.toFixed(1)} km`
+                              : 'Sesuai langkah';
+
+              const customPaceText = s.pace
+                ? s.pace[0] === s.pace[1]
+                  ? fmtKm(s.pace[0])
+                  : `${fmtPace(s.pace[0])}–${fmtPace(s.pace[1])} /km`
                 : null;
-            const exactTimeText =
-              singleStep &&
-              singleStep.durationType === 'time' &&
-              singleStep.durationValue &&
-              (singleStep.durationValue < 60 || singleStep.durationValue % 60 !== 0)
-                ? formatDuration('time', singleStep.durationValue)
-                : null;
 
-            const loadPrimary =
-              s.kind === 'rest'
-                ? 'Pemulihan Penuh'
-                : s.kind === 'race'
-                  ? `${profile.targetDistance} · ${fmtHms(profile.targetTimeSec)}`
-                  : exactTimeText
-                    ? exactTimeText
-                    : easy && km != null && min != null
-                      ? `${km.toFixed(1)} km · ${Math.round(min)} mnt`
-                      : easy && km != null
-                        ? `${km.toFixed(1)} km`
-                        : min != null
-                          ? s.distanceKm != null
-                            ? `${s.distanceKm.toFixed(1)} km · ${Math.round(min)} mnt`
-                            : `${Math.round(min)} mnt`
-                          : s.distanceKm != null
-                            ? `${s.distanceKm.toFixed(1)} km`
-                            : 'Sesuai langkah';
+              const targetHrDisplay =
+                s.kind === 'rest'
+                  ? 'Tanpa beban'
+                  : s.hr
+                    ? (formatHrWithZone(s.hr, s.zone, maxHr, zoneRestingHr(profile)) ?? `${s.hr[0]}–${s.hr[1]} bpm`)
+                    : customPaceText
+                      ? customPaceText
+                      : easy
+                        ? fmtRangeKm(easyPace + delta)
+                        : gp != null
+                          ? fmtKm(gp)
+                          : s.zone
+                            ? ZONE_LABEL[s.zone]
+                            : 'Target HR';
 
-            const customPaceText = s.pace
-              ? s.pace[0] === s.pace[1]
-                ? fmtKm(s.pace[0])
-                : `${fmtPace(s.pace[0])}–${fmtPace(s.pace[1])} /km`
-              : null;
+              const { day, dateNum } = parseIsoDayMeta(s.date);
+              const remainingIfDeleted = flat.filter((item) => item.id !== s.id).length;
+              const openEditor = () =>
+                onEditSession(s, baseSessionsOnDate(s.date), remainingIfDeleted);
 
-            const targetHrDisplay =
-              s.kind === 'rest'
-                ? 'Tanpa beban lari'
-                : s.hr
-                  ? (formatHrWithZone(s.hr, s.zone, maxHr, zoneRestingHr(profile)) ?? `${s.hr[0]}–${s.hr[1]} bpm`)
-                  : customPaceText
-                    ? customPaceText
-                    : easy
-                      ? fmtRangeKm(easyPace + delta)
-                      : gp != null
-                        ? fmtKm(gp)
-                        : s.zone
-                          ? ZONE_LABEL[s.zone]
-                          : 'Target HR';
+              const statusBorderClass = isDone
+                ? 'border-l-[#C6F432]/70'
+                : isToday
+                  ? 'border-l-[#C6F432]'
+                  : isMissed
+                    ? 'border-l-rose-500'
+                    : isRescheduled
+                      ? 'border-l-amber-400'
+                      : 'border-l-transparent';
 
-            const dateDisplay = s.date === todayIso ? 'Hari ini' : formatDateId(s.date);
-            const remainingIfDeleted = flat.filter((item) => item.id !== s.id).length;
-            const openEditor = () =>
-              onEditSession(s, baseSessionsOnDate(s.date), remainingIfDeleted);
+              const statusText = isDone
+                ? null
+                : isMissed
+                  ? { label: 'Terlewat', className: 'text-rose-400' }
+                  : isRescheduled
+                    ? { label: 'Digeser', className: 'text-amber-300' }
+                    : s.status === 'skipped_safe'
+                      ? { label: 'Dilewati', className: 'text-zinc-500' }
+                      : s.checkpointId || s.checkpointRole
+                        ? {
+                            label: s.checkpointRole === 'dress_rehearsal' ? 'Gladi Resik' : 'Checkpoint',
+                            className: 'text-sky-300',
+                          }
+                        : isAdapted
+                          ? { label: 'Adaptasi', className: 'text-amber-300' }
+                          : isToday
+                            ? { label: 'Hari ini', className: 'text-[#C6F432]' }
+                            : null;
 
-            const sessionNotes = s.note ?? (s as { notes?: string }).notes;
-
-            return (
-              <article
-                key={s.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => onOpenSessionDetail(s)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onOpenSessionDetail(s);
-                  }
-                }}
-                aria-label={`Buka panduan & input hasil: ${sessionTitle}`}
-                className={`sport-card cursor-pointer space-y-2.5 p-3.5 transition hover:border-[#BEF264]/35 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                  isDone ? 'opacity-65' : ''
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2.5">
-                  <div className="min-w-0 flex-1 text-left">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span
-                        className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-bold ${CATEGORY_BADGE_STYLE[s.kind]}`}
-                      >
-                        {CATEGORY_BADGE_LABEL[s.kind]}
-                      </span>
-                      <span className="text-xs font-medium tabular-nums text-zinc-400">
-                        {dateDisplay}
-                      </span>
-                      {(s.checkpointId || s.checkpointRole) && (
-                        <span className="inline-flex items-center rounded-md border border-sky-400/35 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
-                          {s.checkpointRole === 'dress_rehearsal' ? 'Gladi Resik' : 'Checkpoint'}
-                        </span>
-                      )}
-                      {!isDone &&
-                        s.kind !== 'rest' &&
-                        (s.status === 'missed' ||
-                          (s.status !== 'skipped_safe' && dayNum(s.date) < dayNum(todayIso))) && (
-                          <span className="inline-flex items-center rounded-md border border-rose-500/35 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-bold text-rose-400">
-                            Terlewat
-                          </span>
-                        )}
-                      {!isDone && s.status === 'rescheduled' && (
-                        <span className="inline-flex items-center rounded-md border border-amber-400/35 bg-amber-400/10 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
-                          Digeser
-                        </span>
-                      )}
-                      {!isDone && s.status === 'skipped_safe' && (
-                        <span className="inline-flex items-center rounded-md border border-white/15 bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-400">
-                          Dilewati Aman
-                        </span>
-                      )}
-                      {s.sleepAdaptation &&
-                        (s.sleepAdaptation.mode !== 'normal' ||
-                          Boolean(s.sleepAdaptation.swappedWithDate)) && (
-                          <span
-                            title={s.sleepAdaptation.reason}
-                            className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${
-                              s.sleepAdaptation.swappedWithDate && s.sleepAdaptation.mode === 'normal'
-                                ? 'border-sky-400/35 bg-sky-500/10 text-sky-300'
-                                : 'border-amber-400/35 bg-amber-400/10 text-amber-300'
-                            }`}
-                          >
-                            {s.sleepAdaptation.swappedWithDate && s.sleepAdaptation.mode === 'normal'
-                              ? 'Swap Tidur'
-                              : s.sleepAdaptation.swappedWithDate
-                                ? 'Adaptasi Tidur · Swap'
-                                : 'Adaptasi Tidur'}
-                          </span>
-                        )}
+              return (
+                <article
+                  key={s.id}
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => onOpenSessionDetail(s)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onOpenSessionDetail(s);
+                    }
+                  }}
+                  aria-label={`Buka panduan & input hasil: ${sessionTitle}`}
+                  className={`flex cursor-pointer items-center gap-3 border-l-2 py-3 pl-3 pr-3 transition hover:bg-white/[0.03] active:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C6F432] ${statusBorderClass} ${
+                    isDone ? 'opacity-60' : ''
+                  }`}
+                >
+                  {/* Kolom Tanggal & Hari Sejajar */}
+                  <div className="w-10 shrink-0 text-center tabular-nums">
+                    <div
+                      className={`text-[10px] font-semibold uppercase tracking-wide ${
+                        isToday ? 'text-[#C6F432]' : 'text-zinc-500'
+                      }`}
+                    >
+                      {day}
                     </div>
-
-                    <h3 className="mt-1.5 truncate font-display text-sm font-bold text-white sm:text-base">
-                      {sessionTitle}
-                    </h3>
-
-                    <div className="mt-1 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-xs tabular-nums">
-                      <span className="font-semibold text-sky-400">{loadPrimary}</span>
-                      <span className="text-zinc-500" aria-hidden>·</span>
-                      <span className="font-semibold text-[#A3E635]">{targetHrDisplay}</span>
+                    <div
+                      className={`font-mono text-base font-bold leading-tight ${
+                        isToday ? 'text-[#C6F432]' : isDone ? 'text-zinc-400' : 'text-zinc-100'
+                      }`}
+                    >
+                      {dateNum}
                     </div>
                   </div>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    {s.sleepAdaptation &&
-                      (s.sleepAdaptation.mode !== 'normal' ||
-                        Boolean(s.sleepAdaptation.swappedWithDate)) &&
+                  {/* Konten Sesi Ringkas */}
+                  <div className="min-w-0 flex-1 text-left">
+                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+                      <span
+                        aria-hidden
+                        className={`h-1.5 w-1.5 shrink-0 rounded-full ${KIND_DOT_CLASS[s.kind]}`}
+                      />
+                      <span className="truncate">{KIND_LABEL[s.kind]}</span>
+                      {statusText && (
+                        <>
+                          <span aria-hidden className="text-zinc-600">·</span>
+                          <span className={`shrink-0 font-semibold ${statusText.className}`}>
+                            {statusText.label}
+                          </span>
+                        </>
+                      )}
+                    </div>
+
+                    <h3 className="mt-0.5 truncate font-display text-sm font-bold text-white">
+                      {sessionTitle}
+                    </h3>
+
+                    <div className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-zinc-400">
+                      <span className="text-zinc-200">{loadPrimary}</span>
+                      <span className="mx-1.5 text-zinc-600" aria-hidden>·</span>
+                      <span>{targetHrDisplay}</span>
+                    </div>
+                  </div>
+
+                  {/* Aksi Kompak (min-h/w 44px) */}
+                  <div className="flex shrink-0 items-center gap-1">
+                    {isAdapted &&
                       !s.manualLocked &&
                       s.status !== 'completed' &&
                       !isDone && (
@@ -478,10 +502,9 @@ export default function TrainingPlan({
                           }}
                           aria-label={`Pulihkan Asli: ${sessionTitle}`}
                           title="Pulihkan Asli"
-                          className="inline-flex h-11 shrink-0 items-center gap-1 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-2.5 text-[11px] font-bold text-amber-200 transition hover:border-amber-400/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635]"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-amber-300 transition hover:bg-amber-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                         >
-                          <RotateCcw size={13} aria-hidden />
-                          <span className="hidden sm:inline">Pulihkan Asli</span>
+                          <RotateCcw size={15} strokeWidth={1.75} aria-hidden />
                         </button>
                       )}
 
@@ -493,9 +516,9 @@ export default function TrainingPlan({
                       }}
                       aria-label={`Edit Struktur: ${sessionTitle}`}
                       title="Edit Struktur"
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/10 bg-[#18181D] text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635]"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                     >
-                      <SlidersHorizontal size={16} aria-hidden />
+                      <SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden />
                     </button>
 
                     <button
@@ -508,21 +531,27 @@ export default function TrainingPlan({
                         update(toggleDone(st, s.id, { preserveStatus: s.kind === 'rest' }));
                       }}
                       aria-label={`Tandai selesai: ${sessionTitle}`}
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635] disabled:opacity-60 ${
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] disabled:opacity-60 ${
                         isDone
-                          ? 'border-[#A3E635] bg-[#A3E635] text-[#09090B]'
-                          : 'border-white/15 bg-[#18181D] text-transparent hover:border-white/30'
+                          ? 'text-[#C6F432]'
+                          : 'text-zinc-600 hover:bg-white/[0.06] hover:text-zinc-300'
                       }`}
                     >
-                      <Check size={20} strokeWidth={3} aria-hidden />
+                      <span
+                        className={`flex h-6 w-6 items-center justify-center rounded-lg border transition ${
+                          isDone
+                            ? 'border-[#C6F432] bg-[#C6F432] text-[#0C0C0E]'
+                            : 'border-white/20 bg-transparent text-transparent'
+                        }`}
+                      >
+                        <Check size={14} strokeWidth={3} aria-hidden />
+                      </span>
                     </button>
                   </div>
-                </div>
-
-                {sessionNotes && <SessionNotesCard notes={sessionNotes} />}
-              </article>
-            );
-          })
+                </article>
+              );
+            })}
+          </div>
         )}
       </section>
     </div>

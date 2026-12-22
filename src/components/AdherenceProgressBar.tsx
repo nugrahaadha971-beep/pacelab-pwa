@@ -147,29 +147,29 @@ export default function AdherenceProgressBar({
 
   return (
     <section aria-label="Progres dan kepatuhan program" className="space-y-3">
-      <div className="sport-card p-4 sm:p-5">
+      <div className="rounded-2xl border border-white/[0.08] bg-[#151518] p-4 sm:p-5">
         {/* Header Kartu */}
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <TrendingUp size={15} className="shrink-0 text-[#BEF264]" aria-hidden />
-              <h2 className="font-display text-sm font-extrabold text-white sm:text-base">
-                Progres &amp; Kepatuhan Program
+              <TrendingUp size={15} strokeWidth={1.75} className="shrink-0 text-zinc-400" aria-hidden />
+              <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                Progres &amp; Kepatuhan
               </h2>
             </div>
-            <p className="mt-0.5 text-xs text-zinc-400">{subtitleText}</p>
+            <p className="mt-1 text-xs text-zinc-300">{subtitleText}</p>
           </div>
 
           <div className="flex shrink-0 items-center gap-2.5">
             <span
-              className={`inline-flex items-center rounded-xl border px-2.5 py-1 font-mono text-[11px] font-bold tabular-nums ${adherenceBadgeTone(
+              className={`inline-flex items-center rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums ${adherenceBadgeTone(
                 summary.adherencePct,
                 summary.dueSessionsCount,
               )}`}
             >
               {summary.adherencePct}% patuh
             </span>
-            <span className="font-mono text-2xl font-extrabold tabular-nums text-[#BEF264]">
+            <span className="font-mono text-2xl font-extrabold tabular-nums text-white">
               {hasSessions ? `${summary.overallProgressPct}%` : '–'}
             </span>
           </div>
@@ -182,25 +182,25 @@ export default function AdherenceProgressBar({
           aria-valuemin={0}
           aria-valuemax={100}
           aria-label="Progres keseluruhan program dari Minggu 1 hingga hari lomba"
-          className="mt-3.5 flex h-3 w-full overflow-hidden rounded-full bg-[#27272E]"
+          className="mt-3.5 flex h-2 w-full overflow-hidden rounded-full bg-white/[0.08]"
         >
           {completedPct > 0 && (
             <div
-              className="h-full bg-[#BEF264] transition-all duration-500"
+              className="h-full bg-[#C6F432] transition-all duration-300"
               style={{ width: `${completedPct}%` }}
               title={`Selesai: ${summary.completedCount} sesi`}
             />
           )}
           {rescheduledPct > 0 && (
             <div
-              className="h-full bg-amber-400 transition-all duration-500"
+              className="h-full bg-amber-400 transition-all duration-300"
               style={{ width: `${rescheduledPct}%` }}
               title={`Digeser: ${summary.rescheduledCount} sesi`}
             />
           )}
           {missedPct > 0 && (
             <div
-              className="h-full bg-rose-500 transition-all duration-500"
+              className="h-full bg-rose-500 transition-all duration-300"
               style={{ width: `${missedPct}%` }}
               title={`Terlewat: ${summary.missedCount} sesi`}
             />
@@ -208,7 +208,7 @@ export default function AdherenceProgressBar({
         </div>
 
         {hasSessions && (
-          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-zinc-400 tabular-nums">
+          <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-medium text-zinc-400 tabular-nums">
             <span>
               <strong className="font-mono text-zinc-200">
                 {Number.isInteger(summary.completedTotal)
@@ -216,11 +216,11 @@ export default function AdherenceProgressBar({
                   : summary.completedTotal.toFixed(1).replace('.', ',')}
                 /{summary.totalProgramSessions}
               </strong>{' '}
-              sesi program selesai
+              sesi selesai
             </span>
             {summary.dueSessionsCount > 0 && (
               <span>
-                Jatuh tempo hingga hari ini:{' '}
+                Jatuh tempo:{' '}
                 <strong className="font-mono text-zinc-200">{summary.dueSessionsCount} sesi</strong>
               </span>
             )}
@@ -229,37 +229,37 @@ export default function AdherenceProgressBar({
 
         {/* Peta Minggu Model Rolling Horizontal Carousel */}
         {summary.weeksBreakdown.length > 0 && (
-          <div className="mt-4 space-y-2">
+          <div className="mt-4 space-y-2 border-t border-white/[0.08] pt-3.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                Peta Minggu Program (M1–M{summary.totalWeeks})
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+                Peta Minggu (M1–M{summary.totalWeeks})
               </span>
               <div className="flex items-center gap-1.5">
                 {scrolledAway && currentWeek && (
                   <button
                     type="button"
                     onClick={() => scrollToCurrentWeek(true)}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-[#BEF264]/40 bg-[#BEF264]/10 px-2.5 text-[11px] font-bold text-[#BEF264] transition hover:bg-[#BEF264]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#C6F432]/40 bg-[#C6F432]/10 px-2.5 text-[11px] font-semibold text-[#C6F432] transition hover:bg-[#C6F432]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                   >
-                    <Crosshair size={12} aria-hidden />
-                    <span>Ke Minggu Ini</span>
+                    <Crosshair size={13} strokeWidth={1.75} aria-hidden />
+                    <span>Minggu Ini</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => shiftCarousel(-1)}
                   aria-label="Geser peta minggu ke kiri"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#18181D] text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                 >
-                  <ChevronLeft size={16} aria-hidden />
+                  <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
                 </button>
                 <button
                   type="button"
                   onClick={() => shiftCarousel(1)}
                   aria-label="Geser peta minggu ke kanan"
-                  className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-[#18181D] text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                 >
-                  <ChevronRight size={16} aria-hidden />
+                  <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
                 </button>
               </div>
             </div>
@@ -269,7 +269,7 @@ export default function AdherenceProgressBar({
               onScroll={updateScrolledAway}
               role="region"
               aria-label="Peta minggu rolling horizontal"
-              className="flex snap-x snap-mandatory gap-2.5 overflow-x-auto scroll-smooth pb-1.5"
+              className="flex snap-x snap-mandatory gap-2 overflow-x-auto scroll-smooth pb-1"
             >
               {summary.weeksBreakdown.map((week) => {
                 const isSelected = selectedWeekStartIso === week.startDate;
@@ -281,23 +281,23 @@ export default function AdherenceProgressBar({
                     onClick={() => onSelectWeek?.(week.startDate)}
                     aria-pressed={isSelected}
                     aria-label={`Minggu ${week.weekNumber} (${week.phaseLabel}), ${week.completedCount} dari ${week.totalCount} sesi selesai`}
-                    className={`min-w-[116px] shrink-0 snap-center rounded-2xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                    className={`min-w-[112px] shrink-0 snap-center rounded-xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
                       week.isCurrentWeek
-                        ? 'border-[#BEF264] bg-[#BEF264]/[0.1]'
+                        ? 'border-[#C6F432] bg-[#C6F432]/[0.08]'
                         : isSelected
-                          ? 'border-sky-400/70 bg-sky-400/[0.08]'
-                          : 'border-white/10 bg-[#18181D] hover:border-white/25'
+                          ? 'border-white/30 bg-white/[0.04]'
+                          : 'border-white/[0.08] bg-[#0C0C0E] hover:border-white/20'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span
-                        className={`font-mono text-xs font-extrabold tabular-nums ${
-                          week.isCurrentWeek ? 'text-[#BEF264]' : 'text-white'
+                        className={`font-mono text-xs font-bold tabular-nums ${
+                          week.isCurrentWeek ? 'text-[#C6F432]' : 'text-white'
                         }`}
                       >
                         M{week.weekNumber}
                       </span>
-                      <span className="font-mono text-[11px] font-bold tabular-nums text-zinc-300">
+                      <span className="font-mono text-[11px] font-semibold tabular-nums text-zinc-400">
                         {week.completedCount}/{week.totalCount}
                       </span>
                     </div>
@@ -311,7 +311,7 @@ export default function AdherenceProgressBar({
                         week.sessions.map((sess) => (
                           <span
                             key={sess.id}
-                            className={`h-2 w-2 rounded-full ${
+                            className={`h-1.5 w-1.5 rounded-full ${
                               SESSION_DOT_COLOR[sess.status ?? 'upcoming']
                             }`}
                           />
@@ -328,21 +328,21 @@ export default function AdherenceProgressBar({
         )}
 
         {/* Legenda Status Eksplisit */}
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-white/[0.06] pt-2.5 text-[11px] font-medium text-zinc-400">
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-white/[0.08] pt-2.5 text-[11px] font-medium text-zinc-400">
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-[#BEF264]" />
+            <span aria-hidden className="h-2 w-2 rounded-full bg-[#C6F432]" />
             <span>Selesai</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-amber-400" />
+            <span aria-hidden className="h-2 w-2 rounded-full bg-amber-400" />
             <span>Digeser</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="h-2.5 w-2.5 rounded-full bg-rose-500" />
+            <span aria-hidden className="h-2 w-2 rounded-full bg-rose-500" />
             <span>Terlewat</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="h-2.5 w-2.5 rounded-full border border-white/20 bg-[#27272E]" />
+            <span aria-hidden className="h-2 w-2 rounded-full border border-white/20 bg-[#27272E]" />
             <span>Mendatang</span>
           </span>
         </div>
@@ -352,31 +352,32 @@ export default function AdherenceProgressBar({
       {advice && (
         <section
           aria-label="Saran Penyesuaian Jadwal"
-          className={`rounded-3xl border p-4 sm:p-5 ${ADVICE_CONTAINER_TONE[advice.tone]}`}
+          className={`rounded-2xl border p-4 sm:p-5 ${ADVICE_CONTAINER_TONE[advice.tone]}`}
         >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-bold">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
                 {advice.tone === 'good' ? (
-                  <CheckCircle2 size={15} className="text-[#BEF264]" aria-hidden />
+                  <CheckCircle2 size={14} strokeWidth={1.75} className="text-[#C6F432]" aria-hidden />
                 ) : (
                   <AlertTriangle
-                    size={15}
+                    size={14}
+                    strokeWidth={1.75}
                     className={advice.tone === 'bad' ? 'text-rose-400' : 'text-amber-300'}
                     aria-hidden
                   />
                 )}
                 <span className="uppercase tracking-wider text-zinc-200">
-                  Saran Penyesuaian Jadwal
+                  Saran Penyesuaian
                 </span>
               </div>
 
-              <h3 className="font-display text-base font-extrabold text-white">
+              <h3 className="font-display text-sm font-bold text-white sm:text-base">
                 {advice.title}
               </h3>
 
               <p className="text-xs leading-relaxed text-zinc-300">
-                <span className="font-semibold text-white">Sesi terlewat:</span>{' '}
+                <span className="font-semibold text-white">Terlewat:</span>{' '}
                 {advice.primaryMissedSession.name} ({formatDayMonth(advice.primaryMissedSession.date)}).{' '}
                 {advice.diagnosis}
               </p>
@@ -387,9 +388,9 @@ export default function AdherenceProgressBar({
             <button
               type="button"
               onClick={() => onApplyAdvice(advice)}
-              className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl px-4 font-display text-xs font-extrabold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:w-auto ${ADVICE_CTA_TONE[advice.tone]}`}
+              className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 font-display text-xs font-extrabold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] sm:w-auto ${ADVICE_CTA_TONE[advice.tone]}`}
             >
-              <Sparkles size={14} aria-hidden />
+              <Sparkles size={14} strokeWidth={1.75} aria-hidden />
               <span>{advice.actionLabel}</span>
             </button>
           </div>

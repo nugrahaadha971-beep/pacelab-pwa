@@ -3,7 +3,7 @@
 @tailwind utilities;
 
 html, body, #root {
-  background: #09090B;
+  background: #0C0C0E;
   color: #f4f4f5;
 }
 html, body {
@@ -42,10 +42,10 @@ h1, h2, h3 {
 
 @layer components {
   .sport-card {
-    @apply rounded-3xl border border-white/10 bg-[#121216];
+    @apply rounded-2xl border border-white/[0.08] bg-[#151518];
   }
   .sport-subcard {
-    @apply rounded-2xl border border-white/10 bg-[#18181D];
+    @apply rounded-xl border border-white/[0.08] bg-[#151518];
   }
   .race-hero-glow {
     @apply rounded-3xl;

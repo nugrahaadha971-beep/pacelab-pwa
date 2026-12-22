@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   ChevronDown,
   Download,
   Moon,
@@ -743,13 +744,13 @@ export default function Program({
   return (
     <div className="space-y-3">
       {/* Header Ringkas Gabungan: Program Aktif + Target Lomba + Accordion Atur Program */}
-      <section aria-label="Ringkasan Program dan Target Lomba" className="sport-card overflow-hidden">
-        <div className="flex items-center justify-between gap-2.5 px-3.5 py-2.5">
+      <section aria-label="Ringkasan Program dan Target Lomba" className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151518]">
+        <div className="flex items-center justify-between gap-2.5 px-4 py-2.5">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-            <h1 className="truncate font-display text-sm font-extrabold tracking-tight text-white sm:text-base">
+            <h1 className="truncate font-display text-sm font-bold tracking-tight text-white sm:text-base">
               {programSummaryTitle}
             </h1>
-            <span className="inline-flex shrink-0 items-center rounded-lg border border-[#BEF264]/30 bg-[#BEF264]/10 px-2 py-0.5 font-mono text-[11px] font-bold tabular-nums text-[#BEF264]">
+            <span className="inline-flex shrink-0 items-center rounded-md border border-[#C6F432]/30 bg-[#C6F432]/10 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#C6F432]">
               {targetBadgeLabel}
             </span>
           </div>
@@ -759,11 +760,12 @@ export default function Program({
               type="button"
               onClick={() => setProgramPanelOpen((v) => !v)}
               aria-expanded={programPanelOpen}
-              className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/10 bg-[#18181D] px-2.5 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
             >
               <span>Atur Program</span>
               <ChevronDown
                 size={14}
+                strokeWidth={1.75}
                 className={`transition-transform ${programPanelOpen ? 'rotate-180' : ''}`}
                 aria-hidden
               />
@@ -1133,17 +1135,17 @@ export default function Program({
       {todayScheduledSession && (todaySleep === 'kurang' || todaySleep === 'pendek' || !isTodaySleepSynced) && (
         <section
           aria-label="Penyesuaian jadwal tidur hari ini"
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-3xl border p-4 text-xs ${
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-[#151518] p-4 text-xs ${
             todaySleep === 'pendek'
-              ? 'border-sky-400/35 bg-sky-500/[0.08] text-sky-100'
-              : 'border-amber-400/35 bg-amber-400/[0.08] text-amber-100'
+              ? 'border-sky-400/35 text-sky-100'
+              : 'border-amber-400/35 text-amber-100'
           }`}
         >
           <div className="flex min-w-0 flex-1 items-start gap-2.5">
-            <Moon size={17} className="mt-0.5 shrink-0 text-sky-400" aria-hidden />
+            <Moon size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-sky-400" aria-hidden />
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-sm font-extrabold text-white">
+                <h2 className="font-display text-sm font-bold text-white">
                   {todaySleep === 'pendek'
                     ? 'Mode Pemulihan Z1 Aktif'
                     : todaySleep === 'kurang'
@@ -1151,12 +1153,13 @@ export default function Program({
                       : 'Pemulihan Jadwal Hari Ini'}
                 </h2>
                 {isTodaySleepSynced && (
-                  <span className="font-mono text-[11px] font-bold text-[#BEF264]">
-                    ✓ Tersinkron
+                  <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#C6F432]">
+                    <Check size={12} strokeWidth={2.5} aria-hidden />
+                    <span>Tersinkron</span>
                   </span>
                 )}
               </div>
-              <p className="leading-relaxed text-zinc-200">
+              <p className="leading-relaxed text-zinc-300">
                 {todaySleep === 'pendek'
                   ? SLEEP_PENDEK_NOTE
                   : todaySleep === 'kurang'
@@ -1169,10 +1172,10 @@ export default function Program({
             <button
               type="button"
               onClick={handleSyncSleepToday}
-              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-[#BEF264] px-4 font-display text-xs font-extrabold text-[#111312] transition hover:bg-[#d4f98a] sm:w-auto"
+              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#C6F432]/45 bg-[#C6F432]/10 px-4 font-display text-xs font-bold text-[#C6F432] transition hover:bg-[#C6F432]/20 sm:w-auto"
             >
-              <RefreshCw size={14} aria-hidden />
-              <span>Terapkan ke Jadwal Hari Ini</span>
+              <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
+              <span>Terapkan ke Jadwal</span>
             </button>
           )}
         </section>
@@ -1187,16 +1190,16 @@ export default function Program({
         <section
           role="alert"
           aria-label="Penyesuaian intensitas jadwal hari ini"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-rose-500/40 bg-rose-950/35 p-4 text-xs"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-[#151518] p-4 text-xs"
         >
           <div className="flex min-w-0 flex-1 items-start gap-2.5">
-            <AlertTriangle size={17} className="mt-0.5 shrink-0 text-rose-400" aria-hidden />
+            <AlertTriangle size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-rose-400" aria-hidden />
             <div className="space-y-1">
-              <h2 className="font-display text-sm font-extrabold text-white">
+              <h2 className="font-display text-sm font-bold text-white">
                 {dailyReadiness.downgradeTitle}
               </h2>
-              <p className="leading-relaxed text-rose-100">{dailyReadiness.downgradeMessage}</p>
-              <p className="text-[11px] text-rose-200/80">
+              <p className="leading-relaxed text-zinc-300">{dailyReadiness.downgradeMessage}</p>
+              <p className="text-[11px] text-rose-300/85">
                 Pemicu: {dailyReadiness.downgradeReasons.join(' · ')}.
               </p>
             </div>
@@ -1204,9 +1207,9 @@ export default function Program({
           <button
             type="button"
             onClick={handleDowngradeToday}
-            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-2xl bg-[#BEF264] px-4 font-display text-xs font-extrabold text-[#111312] transition hover:bg-[#d4f98a] sm:w-auto"
+            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#C6F432]/45 bg-[#C6F432]/10 px-4 font-display text-xs font-bold text-[#C6F432] transition hover:bg-[#C6F432]/20 sm:w-auto"
           >
-            <Sparkles size={14} aria-hidden />
+            <Sparkles size={14} strokeWidth={1.75} aria-hidden />
             <span>Turunkan ke Recovery Z1–Z2</span>
           </button>
         </section>

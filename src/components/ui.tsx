@@ -23,9 +23,9 @@ const TONE_TEXT: Record<Tone, string> = {
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-solid';
 
 const BUTTON_STYLE: Record<ButtonVariant, string> = {
-  primary: 'min-h-[48px] bg-[#C6FF00] text-[#09090B] font-extrabold shadow-[0_0_24px_rgba(198,255,0,0.2)] hover:bg-[#d4ff33]',
-  secondary: 'min-h-[44px] border border-white/10 bg-[#121216] text-zinc-100 font-semibold hover:border-white/20 hover:bg-[#18181D]',
-  danger: 'min-h-[44px] border border-rose-500/50 bg-transparent text-rose-400 font-semibold hover:bg-rose-500/10',
+  primary: 'min-h-[48px] bg-[#C6F432] text-[#0C0C0E] font-extrabold hover:bg-[#d2f755]',
+  secondary: 'min-h-[44px] border border-white/[0.08] bg-[#151518] text-zinc-100 font-semibold hover:border-white/20 hover:bg-white/[0.04]',
+  danger: 'min-h-[44px] border border-rose-500/40 bg-transparent text-rose-400 font-semibold hover:bg-rose-500/10',
   /** Tombol konfirmasi tindakan yang tidak bisa dibatalkan (di dalam dialog). */
   'danger-solid': 'min-h-[44px] bg-rose-500 text-white font-extrabold hover:bg-rose-400',
 };
@@ -36,15 +36,15 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   block?: boolean;
 }
 
-/** Tombol dengan area sentuh minimal 44 px (utama 48 px) dan indikator fokus Neon Lime yang jelas. */
+/** Tombol dengan area sentuh minimal 44 px (utama 48 px) dan indikator fokus Lime yang jelas. */
 export function Button({ variant = 'primary', block = true, className, type = 'button', ...rest }: ButtonProps) {
   return (
     <button
       type={type}
       {...rest}
       className={cx(
-        'inline-flex items-center justify-center rounded-2xl px-4 py-2 font-display text-sm transition duration-150',
-        'active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]',
+        'inline-flex items-center justify-center rounded-xl px-4 py-2 font-display text-sm transition duration-150',
+        'active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0C0C0E]',
         'disabled:cursor-not-allowed disabled:opacity-50',
         BUTTON_STYLE[variant],
         block && 'w-full',
@@ -254,7 +254,7 @@ export function SegmentedTabs<T extends string>({
     <div
       role="tablist"
       aria-label={label}
-      className="grid gap-1 rounded-2xl border border-white/10 bg-[#121215] p-1"
+      className="grid gap-1 rounded-xl border border-white/[0.08] bg-[#0C0C0E] p-1"
       style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
     >
       {tabs.map((t) => (
@@ -267,8 +267,8 @@ export function SegmentedTabs<T extends string>({
           aria-controls={`${idBase}-panel-${t.id}`}
           onClick={() => onChange(t.id)}
           className={cx(
-            'min-h-[44px] whitespace-nowrap rounded-xl px-3 font-display text-sm font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]',
-            value === t.id ? 'bg-[#C6FF00] text-[#111312] shadow-sm' : 'text-zinc-400 hover:text-zinc-100',
+            'min-h-[44px] whitespace-nowrap rounded-lg px-3 font-display text-sm font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]',
+            value === t.id ? 'bg-[#C6F432] text-[#0C0C0E]' : 'text-zinc-400 hover:text-zinc-100',
           )}
         >
           {t.label}

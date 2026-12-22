@@ -25,9 +25,9 @@ interface WeekStripProps {
 }
 
 const DOT_COLOR: Record<SessionCategory, string> = {
-  easy: 'bg-emerald-400',
-  long: 'bg-purple-400',
-  speed: 'bg-sky-400',
+  easy: 'bg-[#C6F432]',
+  long: 'bg-sky-400',
+  speed: 'bg-rose-400',
   race: 'bg-amber-400',
 };
 
@@ -39,7 +39,7 @@ const KIND_ID: Record<SessionCategory, string> = {
 };
 
 const ARROW_CLS =
-  'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#18181D] text-zinc-200 transition hover:border-white/20 hover:text-white disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]';
+  'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-200 transition hover:border-white/20 hover:text-white disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]';
 
 export const WeekStrip: React.FC<WeekStripProps> = ({
   weekStartIso,
@@ -59,7 +59,7 @@ export const WeekStrip: React.FC<WeekStripProps> = ({
   return (
     <section
       aria-label="Pilih hari dalam minggu ini"
-      className="sport-card space-y-2.5 p-3"
+      className="rounded-2xl border border-white/[0.08] bg-[#151518] p-3"
     >
       <div className="flex items-center justify-between gap-2">
         {onShiftWeek ? (
@@ -70,7 +70,7 @@ export const WeekStrip: React.FC<WeekStripProps> = ({
             aria-label="Minggu sebelumnya"
             className={ARROW_CLS}
           >
-            <ChevronLeft size={18} aria-hidden />
+            <ChevronLeft size={18} strokeWidth={1.75} aria-hidden />
           </button>
         ) : (
           <span className="w-11" aria-hidden />
@@ -86,14 +86,14 @@ export const WeekStrip: React.FC<WeekStripProps> = ({
             aria-label="Minggu berikutnya"
             className={ARROW_CLS}
           >
-            <ChevronRight size={18} aria-hidden />
+            <ChevronRight size={18} strokeWidth={1.75} aria-hidden />
           </button>
         ) : (
           <span className="w-11" aria-hidden />
         )}
       </div>
 
-      <div className="grid grid-cols-7 gap-1.5" role="group" aria-label="Hari dalam minggu ini">
+      <div className="mt-2.5 grid grid-cols-7 gap-1" role="group" aria-label="Hari dalam minggu ini">
         {days.map((d) => {
           const dayDots = sessions.filter((s) => s.date === d.iso);
           const outside = d.iso > lastIso;
@@ -112,18 +112,18 @@ export const WeekStrip: React.FC<WeekStripProps> = ({
               aria-pressed={isSelected}
               aria-label={`${d.dayLabel} ${d.dayOfMonth}${isToday ? ', hari ini' : ''}, ${sessionText}`}
               onClick={() => onSelectDate(isSelected ? null : d.iso)}
-              className={`flex min-h-[58px] flex-col items-center justify-center rounded-xl border py-2 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] disabled:opacity-30 ${
+              className={`flex min-h-[56px] flex-col items-center justify-center rounded-xl border py-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] disabled:opacity-30 ${
                 isSelected
-                  ? 'border-[#BEF264] bg-[#BEF264]/15 text-white'
+                  ? 'border-[#C6F432] bg-[#C6F432]/10 text-white'
                   : isToday
-                    ? 'border-zinc-500/70 bg-[#18181D] text-zinc-100'
-                    : 'border-white/[0.07] bg-[#09090B]/70 text-zinc-400 hover:border-white/20'
+                    ? 'border-white/25 bg-[#0C0C0E] text-zinc-100'
+                    : 'border-transparent bg-transparent text-zinc-400 hover:bg-white/[0.04]'
               }`}
             >
-              <span className={`text-[10px] ${isToday ? 'font-bold text-[#BEF264]' : ''}`}>
+              <span className={`text-[10px] font-medium ${isToday || isSelected ? 'font-bold text-[#C6F432]' : 'text-zinc-400'}`}>
                 {d.dayLabel}
               </span>
-              <span className="my-0.5 font-mono text-xs font-extrabold tabular-nums text-zinc-100">
+              <span className="my-0.5 font-mono text-xs font-bold tabular-nums text-zinc-100">
                 {d.dayOfMonth}
               </span>
               <span className="flex h-1.5 items-center gap-0.5" aria-hidden>
@@ -140,12 +140,12 @@ export const WeekStrip: React.FC<WeekStripProps> = ({
       </div>
 
       {selectedDate && (
-        <div className="flex items-center justify-between border-t border-white/[0.08] pt-2 text-xs">
+        <div className="mt-2.5 flex items-center justify-between border-t border-white/[0.08] pt-2 text-xs">
           <span className="text-zinc-400">Menampilkan satu hari</span>
           <button
             type="button"
             onClick={() => onSelectDate(null)}
-            className="min-h-[44px] px-2 font-semibold text-[#BEF264] underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="min-h-[44px] px-2 font-semibold text-[#C6F432] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
           >
             Semua hari
           </button>
