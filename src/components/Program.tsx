@@ -4,6 +4,7 @@ import {
   Check,
   ChevronDown,
   Download,
+  FileBarChart2,
   Moon,
   Pencil,
   Plus,
@@ -27,6 +28,7 @@ import {
 } from '../analytics/predictor';
 import { predictRaceDistance } from '../analytics/racePrediction';
 import { db } from '../db/database';
+import { browserEnv, saveBackupFile } from '../db/backupFile';
 import { mergeProfileTarget } from '../db/profileUpdates';
 import { ToggleSwitch } from './ui';
 import { DEFAULT_MAX_HR, resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
@@ -103,6 +105,8 @@ import ScheduleSessionModal from './ScheduleSessionModal';
 import TargetRaceModal from './TargetRaceModal';
 import TrainingPlan from './TrainingPlan';
 import WorkoutBuilderModal from './WorkoutBuilderModal';
+import ProgramReportModal from './ProgramReportModal';
+import { buildProgramReport } from '../utils/programReport';
 import {
   applyFlexibleProgramToSchedule,
   regenerateRemainingProgramWeeks,
@@ -162,6 +166,7 @@ export default function Program({
   } | null>(null);
   const [deleteDialogProg, setDeleteDialogProg] = useState<CustomProgram | null>(null);
   const [alsoClearTarget, setAlsoClearTarget] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const importInputRef = useRef<HTMLInputElement>(null);
 
   const refreshCustomPrograms = async () => {
@@ -220,6 +225,16 @@ export default function Program({
     null;
   const otherPrograms = customPrograms.filter((p) => p.id !== activeProgram?.id);
   const showBuilderPanel = !activeProgram || builderPanelOpen;
+
+  const programReport = useMemo(() => {
+    if (!activeProgram) return null;
+    return buildProgramReport(activeProgram, workouts, {
+      todayIso,
+      scheduleCheckpoints: st.raceCheckpoints,
+      scheduleSessions: st.customSessions,
+      targetDistanceKm: distanceToKm(profile.targetDistance, profile.customDistanceKm),
+    });
+  }, [activeProgram, workouts, todayIso, st.raceCheckpoints, st.customSessions, profile.targetDistance, profile.customDistanceKm]);
 
   const resolvedItems = useMemo(
     () =>
@@ -395,6 +410,10 @@ export default function Program({
     const saved = await saveCustomProgram({ ...prog, status: 'active' });
     setActiveCustomProgramId(saved.id);
     setActiveProgramIdState(saved.id);
+    // Tulis jadwal baru ke localStorage sebelum memicu onProfileChange agar useEffect sinkronisasi tidak membaca jadwal lama.
+    updateSchedule(nextSchedule);
+    setWeekStartIso(getMondayIso(saved.startDate));
+    setSelectedDate(null);
     if (proposalToApply) {
       const latest = (await db.userProfile.get('default')) ?? profile;
       const updatedProfile = mergeProfileTarget(latest, {
@@ -407,41 +426,106 @@ export default function Program({
       await db.userProfile.put(updatedProfile);
       onProfileChange();
     }
-    updateSchedule(nextSchedule);
-    setWeekStartIso(getMondayIso(saved.startDate));
-    setSelectedDate(null);
     await refreshCustomPrograms();
     setProgramNotice(notice);
   };
 
-  const activateAndApplyProgram = async (prog: CustomProgram, notice: string) => {
+  const handleConfirmProfileTarget = async (applyNew: boolean) => {
+    const ctx = pendingTargetConflict;
+    setPendingTargetConflict(null);
+    if (!ctx) return;
+    if (!applyNew) {
+      setProgramNotice(`${ctx.notice} Target lama tetap dipertahankan.`);
+      return;
+    }
+    try {
+      const latest = (await db.userProfile.get('default')) ?? profile;
+      const updatedProfile = mergeProfileTarget(latest, {
+        targetDistance: ctx.proposal.targetDistance,
+        customDistanceKm: ctx.proposal.customDistanceKm,
+        targetRaceDate: ctx.proposal.targetRaceDate,
+        targetTimeSec: ctx.proposal.targetTimeSec ?? latest.targetTimeSec,
+        weeklyTargetKm: latest.weeklyTargetKm,
+      });
+      await db.userProfile.put(updatedProfile);
+      onProfileChange();
+      setProgramNotice(
+        `${ctx.notice} Target diperbarui ke ${ctx.proposal.targetDistance} (${formatDayMonthYear(ctx.proposal.raceIso)}).`,
+      );
+    } catch (err) {
+      setProgramError(err instanceof Error ? err.message : 'Gagal memperbarui target profil.');
+    }
+  };
+
+  const activateAndApplyProgram = async (
+    prog: CustomProgram,
+    notice: string,
+    opts?: { isFreshImport?: boolean },
+  ) => {
     setProgramError(null);
-    const applied = applyCustomProgramToSchedule(st, prog, maxHr, restingHr);
+    const freshState = loadScheduleState();
+    const baseState: ScheduleState = opts?.isFreshImport
+      ? {
+          days: [...freshState.days],
+          shift: 0,
+          overrides: {},
+          done: {},
+          initialized: true,
+          ...(freshState.sleepScores ? { sleepScores: freshState.sleepScores } : {}),
+          ...(freshState.sleepHistory ? { sleepHistory: freshState.sleepHistory } : {}),
+          ...(freshState.adaptationDecisions ? { adaptationDecisions: freshState.adaptationDecisions } : {}),
+          ...(freshState.raceCheckpoints?.some((cp) => cp.workoutId != null)
+            ? { raceCheckpoints: freshState.raceCheckpoints.filter((cp) => cp.workoutId != null) }
+            : {}),
+        }
+      : freshState;
+
+    const applied = applyCustomProgramToSchedule(baseState, prog, maxHr, restingHr);
     const autoPlan = planProgramAutoLink(
       prog.id,
       applied.customSessions ?? [],
       profile,
-      st.raceCheckpoints ?? [],
+      baseState.raceCheckpoints ?? [],
     );
     const mergedSchedule = mergeProgramCheckpointsIntoState(applied, autoPlan);
 
-    if (autoPlan.action === 'confirm_conflict' && autoPlan.proposal) {
+    const enrichedProposal: ProgramTargetProposal | null = autoPlan.proposal
+      ? {
+          ...autoPlan.proposal,
+          ...(prog.targetTimeSec != null && prog.targetTimeSec > 0
+            ? { targetTimeSec: prog.targetTimeSec }
+            : {}),
+          ...(prog.targetRaceDate != null && prog.targetRaceDate > 0
+            ? {
+                targetRaceDate: prog.targetRaceDate,
+                ...(isValidIso(isoFromRaceTs(prog.targetRaceDate))
+                  ? { raceIso: isoFromRaceTs(prog.targetRaceDate) }
+                  : {}),
+              }
+            : {}),
+        }
+      : null;
+
+    if (autoPlan.action === 'confirm_conflict' && enrichedProposal) {
+      // Tetap aktifkan & terapkan jadwal program baru segera; dialog konflik hanya mengonfirmasi pembaruan target di profil.
+      await finalizeActivateProgram(prog, mergedSchedule, notice, null);
       setPendingTargetConflict({
         program: prog,
-        proposal: autoPlan.proposal,
+        proposal: enrichedProposal,
         nextSchedule: mergedSchedule,
         notice,
       });
       return;
     }
 
+    setPendingTargetConflict(null);
     await finalizeActivateProgram(
       prog,
       mergedSchedule,
-      autoPlan.action === 'auto_fill' && autoPlan.proposal
-        ? `${notice} Target lomba otomatis diisi (${autoPlan.proposal.targetDistance} · ${formatDayMonthYear(autoPlan.proposal.raceIso)}).`
+      autoPlan.action === 'auto_fill' && enrichedProposal
+        ? `${notice} Target lomba otomatis diisi (${enrichedProposal.targetDistance} · ${formatDayMonthYear(enrichedProposal.raceIso)}).`
         : notice,
-      autoPlan.action === 'auto_fill' ? autoPlan.proposal : null,
+      autoPlan.action === 'auto_fill' ? enrichedProposal : null,
     );
   };
 
@@ -550,16 +634,30 @@ export default function Program({
     );
   };
 
-  const handleExportProgram = (prog: CustomProgram) => {
-    const json = exportCustomProgramJson(prog);
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${prog.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'program-laju'}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    setProgramNotice(`Program "${prog.name}" diekspor ke JSON.`);
+  const handleExportProgram = async (prog: CustomProgram) => {
+    setProgramError(null);
+    try {
+      const json = exportCustomProgramJson(prog);
+      const slug = prog.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+      const filename = `${slug || 'program-laju'}.json`;
+      const outcome = await saveBackupFile(json, filename, browserEnv(), {
+        title: `Program LAJU — ${prog.name}`,
+        description: 'File Program Latihan LAJU (JSON)',
+      });
+      if (outcome === 'cancelled') return;
+      if (outcome === 'saved') {
+        setProgramNotice(`Program "${prog.name}" disimpan sebagai ${filename}.`);
+      } else if (outcome === 'shared') {
+        setProgramNotice(`Program "${prog.name}" siap disimpan atau dibagikan (${filename}).`);
+      } else {
+        setProgramNotice(`Unduhan program "${prog.name}" dimulai (${filename}).`);
+      }
+    } catch (err) {
+      setProgramNotice(null);
+      setProgramError(
+        err instanceof Error ? err.message : `Gagal mengekspor program "${prog.name}" ke JSON.`,
+      );
+    }
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -573,8 +671,10 @@ export default function Program({
       await activateAndApplyProgram(
         imported,
         `Program "${imported.name}" berhasil diimpor dan diaktifkan.`,
+        { isFreshImport: true },
       );
     } catch (err) {
+      setProgramNotice(null);
       setProgramError(err instanceof Error ? err.message : 'Gagal mengimpor file JSON program.');
     }
   };
@@ -862,7 +962,16 @@ export default function Program({
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleExportProgram(activeProgram)}
+                    onClick={() => setReportModalOpen(true)}
+                    aria-label={`Lihat laporan ${activeProgram.name}`}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 hover:border-white/30"
+                  >
+                    <FileBarChart2 size={12} strokeWidth={1.75} aria-hidden />
+                    <span>Laporan</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleExportProgram(activeProgram)}
                     aria-label={`Ekspor JSON ${activeProgram.name}`}
                     className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 hover:border-white/30"
                   >
@@ -900,32 +1009,14 @@ export default function Program({
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      const ctx = pendingTargetConflict;
-                      setPendingTargetConflict(null);
-                      void finalizeActivateProgram(
-                        ctx.program,
-                        ctx.nextSchedule,
-                        `${ctx.notice} Target diperbarui ke ${ctx.proposal.targetDistance} (${formatDayMonthYear(ctx.proposal.raceIso)}).`,
-                        ctx.proposal,
-                      );
-                    }}
+                    onClick={() => void handleConfirmProfileTarget(true)}
                     className="min-h-[36px] rounded-lg bg-[#BEF264] px-3 text-xs font-extrabold text-[#09090B]"
                   >
                     Pakai Target baru dari program
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const ctx = pendingTargetConflict;
-                      setPendingTargetConflict(null);
-                      void finalizeActivateProgram(
-                        ctx.program,
-                        ctx.nextSchedule,
-                        `${ctx.notice} Target lama tetap dipertahankan.`,
-                        null,
-                      );
-                    }}
+                    onClick={() => void handleConfirmProfileTarget(false)}
                     className="min-h-[36px] rounded-lg border border-white/20 bg-[#18181D] px-3 text-xs font-bold text-zinc-100"
                   >
                     Pertahankan Target lama
@@ -1042,7 +1133,7 @@ export default function Program({
                         </button>
                         <button
                           type="button"
-                          onClick={() => handleExportProgram(prog)}
+                          onClick={() => void handleExportProgram(prog)}
                           aria-label={`Ekspor JSON ${prog.name}`}
                           className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/10 bg-[#121215] px-2.5 text-xs font-semibold text-zinc-300 hover:text-white"
                         >
@@ -1215,6 +1306,31 @@ export default function Program({
         </section>
       )}
 
+      {/* Banner Laporan Hasil Program (tampil saat lewat endDate atau sesi race tercatat) */}
+      {activeProgram && programReport?.isCompleted && (
+        <section
+          aria-label="Laporan hasil program selesai"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C6F432]/30 bg-[#151518] px-4 py-3 text-xs"
+        >
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="truncate font-display text-sm font-bold text-white">
+              {programReport.programName} selesai
+            </div>
+            <div className="tabular-nums text-zinc-300">
+              {programReport.targetStatusLabel} · Adherence {programReport.adherence.adherencePct}% · {programReport.adherence.actualKm} km
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReportModalOpen(true)}
+            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#C6F432] px-4 text-xs font-bold text-[#0C0C0E] transition hover:brightness-105 sm:w-auto"
+          >
+            <FileBarChart2 size={14} strokeWidth={1.75} aria-hidden />
+            <span>Lihat Laporan Program</span>
+          </button>
+        </section>
+      )}
+
       {/* Progress Bar Kepatuhan & Peta Minggu Rolling + Penasihat Sesi Terlewat */}
       <AdherenceProgressBar
         summary={adherenceSummary}
@@ -1304,6 +1420,23 @@ export default function Program({
           onClose={() => setBuilderState(null)}
           onDelete={builderState.mode === 'edit' ? handleDeleteFromBuilder : undefined}
           onSave={handleSaveBuilder}
+        />
+      )}
+      {reportModalOpen && activeProgram && programReport && (
+        <ProgramReportModal
+          open
+          report={programReport}
+          program={activeProgram}
+          onClose={() => setReportModalOpen(false)}
+          onApplyDraft={async (draft) => {
+            await activateAndApplyProgram(
+              draft,
+              `Program baru "${draft.name}" diterapkan (${draft.totalWeeks} minggu).`,
+              { isFreshImport: true },
+            );
+            setReportModalOpen(false);
+            setProgramPanelOpen(false);
+          }}
         />
       )}
     </div>

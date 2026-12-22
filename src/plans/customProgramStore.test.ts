@@ -769,3 +769,112 @@ test('BH-07: deleteCustomProgram gagal Dexie tidak menghapus localStorage; saveC
   }
 });
 
+test('importCustomProgramJson: mendukung payload customSessions (21 sesi, 7 mgg, mulai 2026-12-22, targetTimeSec 2400) tanpa fallback dummy 6 mgg / 2026-12-21', () => {
+  // 21 sesi selama 7 minggu (Selasa, Kamis, Sabtu) dimulai 2026-12-22
+  const dates: string[] = [];
+  const startMs = Date.parse('2026-12-22T00:00:00Z');
+  for (let w = 0; w < 7; w++) {
+    for (const offset of [0, 2, 4]) {
+      const d = new Date(startMs + (w * 7 + offset) * 86_400_000);
+      dates.push(d.toISOString().slice(0, 10));
+    }
+  }
+  assert.equal(dates.length, 21);
+
+  const customSessions = dates.map((date, idx) => {
+    const isRace = idx === dates.length - 1;
+    const isTt = idx === 11;
+    return {
+      id: `norwegian-s-${idx + 1}`,
+      weekNo: Math.floor(idx / 3) + 1,
+      phase: isRace ? 'race' : idx >= 18 ? 'taper' : 'build',
+      kind: isRace ? 'race' : idx % 3 === 1 ? 'speed' : idx % 3 === 2 ? 'long' : 'recovery',
+      name: isRace ? 'Lomba 5K Sub-40' : isTt ? 'TT 3K Checkpoint' : `Sesi Norwegian ${idx + 1}`,
+      steps: ['Pemanasan 10 mnt', 'Inti', 'Pendinginan 10 mnt'],
+      date,
+      baseDate: date,
+      distanceKm: isRace ? 5 : isTt ? 3 : 6,
+      durationMin: isRace ? 40 : 45,
+      zone: isRace ? 'race' : idx % 3 === 1 ? 'interval' : 'easy',
+      hr: isRace ? [168, 182] : [138, 152],
+      pace: isRace ? [475, 485] : [480, 520],
+      ...(isTt ? { checkpointRole: 'checkpoint_tt', checkpointContinuous: true } : {}),
+    };
+  });
+
+  const payload = {
+    programTitle: '5K Sub-40 Norwegian',
+    startDate: '2026-12-22',
+    endDate: dates[dates.length - 1],
+    totalWeeks: 7,
+    targetTimeSec: 2400,
+    targetRaceDate: Date.parse(`${dates[dates.length - 1]}T00:00:00Z`),
+    customSessions,
+    raceCheckpoints: [
+      {
+        id: 'cp-tt-3k',
+        sessionId: 'norwegian-s-12',
+        role: 'checkpoint_tt',
+        continuous: true,
+        distanceKm: 3,
+        targetPaceSecPerKm: 480,
+        workoutId: null,
+        actualTimeSec: null,
+        predictedTargetSec: null,
+      },
+    ],
+  };
+
+  const imported = importCustomProgramJson(JSON.stringify(payload), { maxHr: 191, restingHr: 59 });
+  assert.equal(imported.name, '5K Sub-40 Norwegian');
+  assert.equal(imported.startDate, '2026-12-22');
+  assert.equal(imported.endDate, dates[dates.length - 1]);
+  assert.equal(imported.totalWeeks, 7);
+  assert.equal(imported.targetTimeSec, 2400);
+  assert.equal(imported.importedSessions?.length, 21);
+  assert.equal(imported.importedCheckpoints?.length, 1);
+
+  const schedule = applyCustomProgramToSchedule(DEFAULT_SCHEDULE_STATE, imported, 191, 59);
+  assert.equal(schedule.customOnly, true);
+  assert.equal(schedule.programTitle, '5K Sub-40 Norwegian');
+  assert.equal(schedule.customSessions?.length, 21);
+  assert.equal(schedule.customSessions?.[0].date, '2026-12-22');
+  assert.equal(schedule.customSessions?.[20].date, dates[dates.length - 1]);
+  assert.equal(schedule.raceCheckpoints?.some((cp) => cp.id === 'cp-tt-3k'), true);
+
+  // Round-trip ekspor -> impor ulang tetap mempertahankan 21 sesi & metadata
+  const exported = exportCustomProgramJson(imported);
+  const reimported = importCustomProgramJson(exported, { maxHr: 191, restingHr: 59 });
+  assert.equal(reimported.startDate, '2026-12-22');
+  assert.equal(reimported.totalWeeks, 7);
+  assert.equal(reimported.targetTimeSec, 2400);
+  assert.equal(reimported.importedSessions?.length, 21);
+
+  // JSON kosong tanpa weeks maupun customSessions harus ditolak (tidak boleh membuat 6 mgg dummy)
+  assert.throws(
+    () => importCustomProgramJson(JSON.stringify({ id: 'kosong', name: 'Kosong', weeks: [] })),
+    /valid/,
+  );
+
+  // JSON weeks tanpa restDays tidak boleh menimpa sesi Senin/Kamis menjadi rest
+  const withoutRestDays = importCustomProgramJson(
+    JSON.stringify({
+      name: 'Senin Kamis Aktif',
+      startDate: '2026-12-21',
+      weeks: [
+        {
+          weekNumber: 1,
+          theme: 'W1',
+          isDeload: false,
+          days: [
+            { dayOfWeek: 1, sessionType: 'easy_z2', title: 'Easy Senin', durationMin: 30, distanceKm: 4 },
+            { dayOfWeek: 4, sessionType: 'quality_8020', title: 'Interval Kamis', durationMin: 40, distanceKm: 6 },
+          ],
+        },
+      ],
+    }),
+  );
+  assert.equal(withoutRestDays.restDays.includes(1), false);
+  assert.equal(withoutRestDays.restDays.includes(4), false);
+  assert.equal(customProgramToPlanSessions(withoutRestDays).length, 2);
+});

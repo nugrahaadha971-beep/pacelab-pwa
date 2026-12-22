@@ -1,9 +1,14 @@
 // Model, normalisasi, konversi ke PlanSession, & ekspor/impor JSON untuk CustomProgram (murni tanpa ketergantungan DB).
 import { DEFAULT_MAX_HR, hrRange, type HrMethod, type HrZoneNumber, type Zone } from './hrZones.ts';
-import { addDays, dayNum, getMondayIso, isoFromLocal, isValidIso } from './scheduleDates.ts';
+import { addDays, dayNum, getMondayIso, isoFromLocal, isValidIso, weekdayOf } from './scheduleDates.ts';
 import { buildCustomSessionRecord } from './scheduleTemplates.ts';
 import type { CheckpointRole, PlanSession } from './scheduleTemplates.ts';
-import type { RaceCheckpoint, ScheduleState } from './scheduleMutations.ts';
+import {
+  normalizeRaceCheckpoint,
+  normalizeStoredSession,
+  type RaceCheckpoint,
+  type ScheduleState,
+} from './scheduleMutations.ts';
 import { getZoneBpm, summarizeWorkout } from './workoutTypes.ts';
 import {
   extractSessionGuidanceFields,
@@ -257,11 +262,116 @@ function normalizeCustomDay(raw: unknown, fallbackDow: 0 | 1 | 2 | 3 | 4 | 5 | 6
   };
 }
 
+function parseTargetRaceDateValue(raw: unknown): number | undefined {
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) {
+    return Math.round(raw);
+  }
+  if (typeof raw === 'string' && isValidIso(raw.trim())) {
+    const parsed = Date.parse(`${raw.trim()}T00:00:00Z`);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+function extractImportedSessions(r: Record<string, unknown>): PlanSession[] {
+  const rawList = Array.isArray(r.customSessions)
+    ? r.customSessions
+    : Array.isArray(r.importedSessions)
+      ? r.importedSessions
+      : [];
+  if (rawList.length === 0) return [];
+  const byId = new Set<string>();
+  const out: PlanSession[] = [];
+  for (const item of rawList) {
+    const norm = normalizeStoredSession(item);
+    if (!norm) continue;
+    let id = norm.id;
+    if (byId.has(id)) {
+      let suffix = 2;
+      while (byId.has(`${id}-${suffix}`)) suffix++;
+      id = `${id}-${suffix}`;
+    }
+    byId.add(id);
+    out.push(id === norm.id ? norm : { ...norm, id });
+  }
+  return out.sort((a, b) => dayNum(a.date) - dayNum(b.date));
+}
+
+function extractImportedCheckpoints(r: Record<string, unknown>): RaceCheckpoint[] {
+  const rawList = Array.isArray(r.raceCheckpoints)
+    ? r.raceCheckpoints
+    : Array.isArray(r.importedCheckpoints)
+      ? r.importedCheckpoints
+      : [];
+  if (rawList.length === 0) return [];
+  return rawList
+    .map((item) => normalizeRaceCheckpoint(item))
+    .filter((cp): cp is RaceCheckpoint => cp !== null);
+}
+
+function sessionKindToCustomDayType(kind: PlanSession['kind'], name: string): CustomDaySessionType {
+  if (kind === 'rest') return 'rest';
+  if (kind === 'race') return 'race';
+  if (kind === 'long') return 'long_run';
+  if (kind === 'speed') return /tempo|threshold/i.test(name) ? 'tempo' : 'quality_8020';
+  if (/easy|aerobic/i.test(name)) return 'easy_z2';
+  return 'recovery';
+}
+
+function buildWeeksFromImportedSessions(
+  sessions: readonly PlanSession[],
+  startDate: string,
+  totalWeeks: number,
+): CustomProgramWeek[] {
+  const week0Monday = getMondayIso(startDate);
+  const byWeek = new Map<number, Map<number, CustomDaySession>>();
+  for (const session of sessions) {
+    const computedWeek = Math.floor((dayNum(session.date) - dayNum(week0Monday)) / 7) + 1;
+    const weekNo = Math.max(1, Math.min(totalWeeks, computedWeek >= 1 ? computedWeek : session.weekNo));
+    const dow = weekdayOf(session.date) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    const dayMap = byWeek.get(weekNo) ?? new Map<number, CustomDaySession>();
+    dayMap.set(dow, {
+      dayOfWeek: dow,
+      dayLabel: DAY_LABEL_ID[dow],
+      sessionType: sessionKindToCustomDayType(session.kind, session.name),
+      title: session.name,
+      durationMin: session.durationMin,
+      distanceKm: session.distanceKm,
+      targetHrMin: session.hr ? session.hr[0] : null,
+      targetHrMax: session.hr ? session.hr[1] : null,
+      targetPaceMinSecPerKm: session.pace ? session.pace[0] : null,
+      targetPaceMaxSecPerKm: session.pace ? session.pace[1] : null,
+      ...(session.note ? { notes: session.note } : {}),
+      ...(session.checkpointRole ? { checkpointRole: session.checkpointRole } : {}),
+      ...(session.checkpointContinuous !== undefined ? { checkpointContinuous: session.checkpointContinuous } : {}),
+    });
+    byWeek.set(weekNo, dayMap);
+  }
+
+  const weeks: CustomProgramWeek[] = [];
+  for (let w = 1; w <= totalWeeks; w++) {
+    const dayMap = byWeek.get(w);
+    const days = DAY_ORDER_MON_FIRST.map((dow) => dayMap?.get(dow) ?? makeDefaultRestDay(dow));
+    weeks.push({
+      weekNumber: w,
+      theme: `Minggu ${w}`,
+      isDeload: false,
+      days,
+    });
+  }
+  return weeks;
+}
+
 export function normalizeCustomProgram(raw: unknown): CustomProgram | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
   const id = typeof r.id === 'string' && r.id.trim() ? r.id.trim() : '';
-  const name = typeof r.name === 'string' && r.name.trim() ? r.name.trim() : '';
+  const name =
+    typeof r.name === 'string' && r.name.trim()
+      ? r.name.trim()
+      : typeof r.programTitle === 'string' && r.programTitle.trim()
+        ? r.programTitle.trim()
+        : '';
   if (!id || !name) return null;
 
   const level: CustomProgramLevel =
@@ -277,49 +387,115 @@ export function normalizeCustomProgram(raw: unknown): CustomProgram | null {
       ? (r.status as CustomProgramStatus)
       : 'active';
 
-  const restDaysRaw = Array.isArray(r.restDays)
-    ? [...new Set(r.restDays.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b)
-    : [...DEFAULT_REST_DAYS];
-
   const rawWeeks = Array.isArray(r.weeks) ? r.weeks : [];
+  const importedSessions = extractImportedSessions(r);
+  const importedCheckpoints = extractImportedCheckpoints(r);
+  const endDate = isValidIso(r.endDate) ? r.endDate : undefined;
+  const targetTimeSec =
+    typeof r.targetTimeSec === 'number' && Number.isFinite(r.targetTimeSec) && r.targetTimeSec > 0
+      ? Math.round(r.targetTimeSec)
+      : undefined;
+  const targetRaceDate = parseTargetRaceDateValue(r.targetRaceDate);
+
+  const startDate = isValidIso(r.startDate)
+    ? r.startDate
+    : importedSessions.length > 0
+      ? importedSessions[0].date
+      : getMondayIso(isoFromLocal(Date.now()));
+
+  const inferredWeeksFromSessions = (() => {
+    if (importedSessions.length === 0) return 0;
+    const week0Monday = getMondayIso(startDate);
+    let maxW = 1;
+    for (const s of importedSessions) {
+      const span = Math.floor((dayNum(s.date) - dayNum(week0Monday)) / 7) + 1;
+      maxW = Math.max(maxW, span, s.weekNo);
+    }
+    return maxW;
+  })();
+
+  const inferredWeeksFromEndDate =
+    endDate && dayNum(endDate) >= dayNum(startDate)
+      ? Math.floor((dayNum(endDate) - dayNum(getMondayIso(startDate))) / 7) + 1
+      : 0;
+
   const totalWeeksRaw =
-    typeof r.totalWeeks === 'number' && Number.isInteger(r.totalWeeks)
+    typeof r.totalWeeks === 'number' && Number.isInteger(r.totalWeeks) && r.totalWeeks > 0
       ? r.totalWeeks
-      : rawWeeks.length || 6;
+      : rawWeeks.length > 0
+        ? rawWeeks.length
+        : inferredWeeksFromSessions > 0
+          ? inferredWeeksFromSessions
+          : inferredWeeksFromEndDate > 0
+            ? inferredWeeksFromEndDate
+            : 6;
   const totalWeeks = Math.max(1, Math.min(12, totalWeeksRaw));
 
-  const weeks: CustomProgramWeek[] = [];
-  for (let wIdx = 0; wIdx < totalWeeks; wIdx++) {
-    const rw = (typeof rawWeeks[wIdx] === 'object' && rawWeeks[wIdx] !== null
-      ? rawWeeks[wIdx]
-      : {}) as Record<string, unknown>;
-    const rwDays = Array.isArray(rw.days) ? rw.days : [];
-    const byDow = new Map<number, CustomDaySession>();
-    for (let i = 0; i < rwDays.length; i++) {
-      const normalizedDay = normalizeCustomDay(rwDays[i], DAY_ORDER_MON_FIRST[i % 7]);
-      byDow.set(normalizedDay.dayOfWeek, normalizedDay);
+  const restDaysRaw = (() => {
+    if (Array.isArray(r.restDays)) {
+      return [...new Set(r.restDays.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6))].sort((a, b) => a - b);
     }
-
-    const days = DAY_ORDER_MON_FIRST.map((dow) => {
-      if (restDaysRaw.includes(dow)) {
-        const existing = byDow.get(dow);
-        if (existing && (existing.sessionType === 'rest' || existing.sessionType === 'race' || existing.checkpointRole)) {
-          return existing;
-        }
-        return makeDefaultRestDay(dow);
+    if (importedSessions.length > 0) {
+      const activeDows = new Set(
+        importedSessions.filter((s) => s.kind !== 'rest').map((s) => weekdayOf(s.date)),
+      );
+      if (activeDows.size > 0) {
+        return [0, 1, 2, 3, 4, 5, 6].filter((d) => !activeDows.has(d));
       }
-      return byDow.get(dow) ?? makeDefaultActiveDay(dow, dow === 6 ? 'long_run' : dow === 2 ? 'quality_8020' : 'easy_z2');
-    });
+    }
+    if (rawWeeks.length > 0) {
+      const activeDows = new Set<number>();
+      for (const rwItem of rawWeeks) {
+        const rwObj = typeof rwItem === 'object' && rwItem !== null ? (rwItem as Record<string, unknown>) : null;
+        const rwDays = Array.isArray(rwObj?.days) ? rwObj.days : [];
+        for (let i = 0; i < rwDays.length; i++) {
+          const day = normalizeCustomDay(rwDays[i], DAY_ORDER_MON_FIRST[i % 7]);
+          if (day.sessionType !== 'rest') activeDows.add(day.dayOfWeek);
+        }
+      }
+      if (activeDows.size > 0) {
+        return [0, 1, 2, 3, 4, 5, 6].filter((d) => !activeDows.has(d));
+      }
+    }
+    return [...DEFAULT_REST_DAYS];
+  })();
 
-    weeks.push({
-      weekNumber: wIdx + 1,
-      theme: typeof rw.theme === 'string' && rw.theme.trim() ? rw.theme.trim() : `Minggu ${wIdx + 1}`,
-      isDeload: rw.isDeload === true,
-      days,
-    });
+  let weeks: CustomProgramWeek[];
+  if (rawWeeks.length === 0 && importedSessions.length > 0) {
+    weeks = buildWeeksFromImportedSessions(importedSessions, startDate, totalWeeks);
+  } else {
+    weeks = [];
+    for (let wIdx = 0; wIdx < totalWeeks; wIdx++) {
+      const rw = (typeof rawWeeks[wIdx] === 'object' && rawWeeks[wIdx] !== null
+        ? rawWeeks[wIdx]
+        : {}) as Record<string, unknown>;
+      const rwDays = Array.isArray(rw.days) ? rw.days : [];
+      const byDow = new Map<number, CustomDaySession>();
+      for (let i = 0; i < rwDays.length; i++) {
+        const normalizedDay = normalizeCustomDay(rwDays[i], DAY_ORDER_MON_FIRST[i % 7]);
+        byDow.set(normalizedDay.dayOfWeek, normalizedDay);
+      }
+
+      const days = DAY_ORDER_MON_FIRST.map((dow) => {
+        if (restDaysRaw.includes(dow)) {
+          const existing = byDow.get(dow);
+          if (existing && (existing.sessionType === 'rest' || existing.sessionType === 'race' || existing.checkpointRole)) {
+            return existing;
+          }
+          return makeDefaultRestDay(dow);
+        }
+        return byDow.get(dow) ?? makeDefaultActiveDay(dow, dow === 6 ? 'long_run' : dow === 2 ? 'quality_8020' : 'easy_z2');
+      });
+
+      weeks.push({
+        weekNumber: wIdx + 1,
+        theme: typeof rw.theme === 'string' && rw.theme.trim() ? rw.theme.trim() : `Minggu ${wIdx + 1}`,
+        isDeload: rw.isDeload === true,
+        days,
+      });
+    }
   }
 
-  const startDate = isValidIso(r.startDate) ? r.startDate : getMondayIso(isoFromLocal(Date.now()));
   const generationLevel =
     typeof r.generationLevel === 'number' && Number.isInteger(r.generationLevel) && r.generationLevel >= 1
       ? r.generationLevel
@@ -336,6 +512,11 @@ export function normalizeCustomProgram(raw: unknown): CustomProgram | null {
     restDays: restDaysRaw,
     weeks,
     startDate,
+    ...(endDate ? { endDate } : {}),
+    ...(targetTimeSec != null ? { targetTimeSec } : {}),
+    ...(targetRaceDate != null ? { targetRaceDate } : {}),
+    ...(importedSessions.length > 0 ? { importedSessions } : {}),
+    ...(importedCheckpoints.length > 0 ? { importedCheckpoints } : {}),
     status,
     generationLevel,
     ...(typeof r.sourceTemplateId === 'string' && r.sourceTemplateId.trim()
@@ -353,6 +534,12 @@ export function customProgramToPlanSessions(
   maxHr?: number | null,
   restingHr?: number | null,
 ): PlanSession[] {
+  if (program.importedSessions && program.importedSessions.length > 0) {
+    return program.importedSessions
+      .map((s) => structuredClone(s))
+      .sort((a, b) => dayNum(a.date) - dayNum(b.date));
+  }
+
   const week0Monday = getMondayIso(program.startDate);
   const startDayNum = dayNum(program.startDate);
   const isImported = program.id.startsWith('imp-');
@@ -472,6 +659,18 @@ export function applyCustomProgramToSchedule(
   const mergedCheckpoints: RaceCheckpoint[] = existingCheckpoints.filter((cp) => cp.workoutId != null);
   const mergedIds = new Set(mergedCheckpoints.map((cp) => cp.id));
 
+  if (program.importedCheckpoints && program.importedCheckpoints.length > 0) {
+    const rawSessionIds = new Set(rawSessions.map((s) => s.id));
+    for (const cp of program.importedCheckpoints) {
+      if (mergedIds.has(cp.id)) continue;
+      if (cp.workoutId != null || (cp.sessionId && rawSessionIds.has(cp.sessionId))) {
+        mergedCheckpoints.push(structuredClone(cp));
+        mergedIds.add(cp.id);
+        if (cp.sessionId) existingBySession.set(cp.sessionId, cp);
+      }
+    }
+  }
+
   const customSessions = rawSessions.map((session) => {
     if (!session.checkpointRole) return session;
     const prev = existingBySession.get(session.id);
@@ -525,13 +724,20 @@ export function applyCustomProgramToSchedule(
 
 export function exportCustomProgramJson(program: CustomProgram): string {
   const normalized = normalizeCustomProgram(program) ?? program;
+  const exportPayload: Record<string, unknown> = { ...normalized };
+  if (normalized.importedSessions && normalized.importedSessions.length > 0) {
+    exportPayload.customSessions = normalized.importedSessions;
+  }
+  if (normalized.importedCheckpoints && normalized.importedCheckpoints.length > 0) {
+    exportPayload.raceCheckpoints = normalized.importedCheckpoints;
+  }
   return JSON.stringify(
     {
       app: 'LAJU',
       kind: 'custom_program',
       version: 1,
       exportedAt: Date.now(),
-      program: normalized,
+      program: exportPayload,
     },
     null,
     2,
@@ -558,9 +764,42 @@ export function importCustomProgramJson(
     throw new Error('Format program kustom tidak valid.');
   }
   const obj = raw as Record<string, unknown>;
-  const candidate = 'program' in obj && typeof obj.program === 'object' && obj.program !== null
-    ? (obj.program as Record<string, unknown>)
-    : obj;
+  const nested =
+    'program' in obj && typeof obj.program === 'object' && obj.program !== null
+      ? (obj.program as Record<string, unknown>)
+      : 'scheduleState' in obj && typeof obj.scheduleState === 'object' && obj.scheduleState !== null
+        ? (obj.scheduleState as Record<string, unknown>)
+        : null;
+
+  const candidate: Record<string, unknown> = nested ? { ...nested } : { ...obj };
+  // Wariskan metadata tingkat root bila tidak ada di dalam objek program/scheduleState.
+  for (const key of [
+    'name',
+    'programTitle',
+    'startDate',
+    'endDate',
+    'totalWeeks',
+    'targetTimeSec',
+    'targetRaceDate',
+    'customSessions',
+    'importedSessions',
+    'raceCheckpoints',
+    'importedCheckpoints',
+    'restDays',
+    'level',
+    'goalType',
+  ] as const) {
+    if (candidate[key] === undefined && obj[key] !== undefined) {
+      candidate[key] = obj[key];
+    }
+  }
+
+  const hasValidWeeks =
+    Array.isArray(candidate.weeks) && candidate.weeks.some((w) => typeof w === 'object' && w !== null);
+  const rawImportedSessions = extractImportedSessions(candidate);
+  if (!hasValidWeeks && rawImportedSessions.length === 0) {
+    throw new Error('Struktur JSON program kustom tidak valid: tidak ditemukan daftar minggu (weeks) maupun sesi (customSessions).');
+  }
 
   const withFallbackId = {
     ...candidate,

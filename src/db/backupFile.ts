@@ -92,15 +92,24 @@ const isCancelled = (err: unknown): boolean => {
  *  - 'cancelled'  : user menutup dialog (AbortError) — pemanggil tidak boleh menampilkan pesan apa pun
  * Error selain AbortError pada strategi 1 atau 2 jatuh ke strategi berikutnya; strategi 3 melempar bila gagal.
  */
+export interface SaveFileOptions {
+  title?: string;
+  description?: string;
+}
+
 export async function saveBackupFile(
   json: string,
   filename: string,
   env: SaveEnv = browserEnv(),
+  opts?: SaveFileOptions,
 ): Promise<SaveOutcome> {
+  const shareTitle = opts?.title?.trim() || SHARE_TITLE;
+  const fileDescription = opts?.description?.trim() || 'File Cadangan LAJU (JSON)';
+
   // ── 0. Capacitor native: tulis ke cache aplikasi lalu buka menu Bagikan/Simpan Android
   if (env.native?.isNative()) {
     try {
-      await env.native.save(json, filename, SHARE_TITLE);
+      await env.native.save(json, filename, shareTitle);
       return 'shared';
     } catch (err) {
       if (isCancelled(err)) return 'cancelled';
@@ -115,7 +124,7 @@ export async function saveBackupFile(
     try {
       const handle = await env.win.showSaveFilePicker({
         suggestedName: filename,
-        types: [{ description: 'File Cadangan LAJU (JSON)', accept: { [MIME]: ['.json'] } }],
+        types: [{ description: fileDescription, accept: { [MIME]: ['.json'] } }],
       });
       writable = await handle.createWritable();
       await writable.write(json);
@@ -132,7 +141,7 @@ export async function saveBackupFile(
   const file = new File([blob], filename, { type: MIME });
   if (typeof env.nav.share === 'function' && env.nav.canShare?.({ files: [file] }) === true) {
     try {
-      await env.nav.share({ files: [file], title: SHARE_TITLE });
+      await env.nav.share({ files: [file], title: shareTitle });
       return 'shared';
     } catch (err) {
       if (isAbortError(err)) return 'cancelled';

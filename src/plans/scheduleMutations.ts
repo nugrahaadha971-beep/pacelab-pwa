@@ -199,7 +199,7 @@ function normalizeSessionMetaEntry(raw: unknown): ScheduleSessionMeta | null {
   };
 }
 
-function normalizeStoredSession(raw: unknown): PlanSession | null {
+export function normalizeStoredSession(raw: unknown): PlanSession | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
   const id = typeof r.id === 'string' ? r.id.trim() : '';
@@ -320,7 +320,7 @@ function normalizeStoredSession(raw: unknown): PlanSession | null {
   };
 }
 
-function normalizeRaceCheckpoint(raw: unknown): RaceCheckpoint | null {
+export function normalizeRaceCheckpoint(raw: unknown): RaceCheckpoint | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
   const id = typeof r.id === 'string' ? r.id.trim() : '';

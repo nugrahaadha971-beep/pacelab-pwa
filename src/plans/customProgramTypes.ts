@@ -1,7 +1,8 @@
 // Tipe data, konstanta hari, dan pembuat hari default untuk CustomProgram.
 import type { HrZoneNumber } from './hrZones.ts';
 import type { IsoDate } from './scheduleDates.ts';
-import type { CheckpointRole } from './scheduleTemplates.ts';
+import type { CheckpointRole, PlanSession } from './scheduleTemplates.ts';
+import type { RaceCheckpoint } from './scheduleMutations.ts';
 import type { ExecutionTip, PlanSessionPattern, PrimaryMetric } from './sessionGuidance.ts';
 
 export type CustomProgramLevel = 'beginner' | 'intermediate' | 'advanced' | 'custom';
@@ -90,6 +91,11 @@ export interface CustomProgram {
   restDays: number[]; // array 0..6, default [1, 4] (Senin & Kamis)
   weeks: CustomProgramWeek[];
   startDate: IsoDate;
+  endDate?: IsoDate;
+  targetTimeSec?: number;
+  targetRaceDate?: number;
+  importedSessions?: PlanSession[];
+  importedCheckpoints?: RaceCheckpoint[];
   status: CustomProgramStatus;
   generationLevel: number; // default 1
   sourceTemplateId?: string;
