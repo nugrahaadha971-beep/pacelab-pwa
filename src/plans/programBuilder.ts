@@ -6,6 +6,7 @@ import {
   PREDICTION_RIEGEL_EXPONENT,
   projectRiegelTimeSec,
 } from '../analytics/racePrediction.ts';
+import { getWorkoutWalkShare } from '../engine/core/walkShare.ts';
 import { calcWeeklyVolumeKm28 } from '../analytics/workload.ts';
 import { DEFAULT_MAX_HR, resolveMaxHr, zoneRestingHr, type HrZoneNumber } from './hrZones.ts';
 import { addDays, dayNum, getMondayIso, isoFromLocal, isoFromRaceTs, isValidIso, remaining } from './scheduleDates.ts';
@@ -512,8 +513,8 @@ function resolveCurrentFitnessEasyPace(
   const NINETY_DAYS_MS = 90 * 86_400_000;
   const validAll = workouts.filter((w) => {
     if (w.workoutType === 'walk') return false;
-    const walkShare = (w as Workout & { walkShare?: number }).walkShare;
-    if (typeof walkShare === 'number' && Number.isFinite(walkShare) && walkShare > 0.15) return false;
+    const walkShare = getWorkoutWalkShare(w);
+    if (walkShare != null && walkShare > 0.15) return false;
     if (!Number.isFinite(w.distanceKm) || w.distanceKm <= 0) return false;
     if (!Number.isFinite(w.durationSec) || w.durationSec <= 0) return false;
     const pace = w.avgPaceSecPerKm > 0 ? w.avgPaceSecPerKm : w.durationSec / w.distanceKm;

@@ -1,6 +1,7 @@
 // Utilitas murni: Laporan Hasil Program otomatis (Post-Program Report) & generator draf program lanjutan (rule-based, tanpa AI/server/Dexie).
 import { riegelProject } from '../analytics/predictor.ts';
 import type { Workout, WorkoutType } from '../analytics/types.ts';
+import { getWorkoutWalkShare } from '../engine/core/walkShare.ts';
 import { efficiencyFactor } from '../analytics/workload.ts';
 import { customProgramToPlanSessions } from '../plans/customProgramModel.ts';
 import {
@@ -136,14 +137,7 @@ function mean(vals: readonly number[]): number | null {
 }
 
 function computeWalkShare(w: Workout): number | null {
-  const moveSec = (w.runSec ?? 0) + (w.walkSec ?? 0);
-  if (moveSec > 0 && w.walkSec != null && Number.isFinite(w.walkSec)) {
-    return Math.max(0, Math.min(1, w.walkSec / moveSec));
-  }
-  if (w.walkSec != null && Number.isFinite(w.walkSec) && w.walkSec > 0 && w.durationSec > 0) {
-    return Math.max(0, Math.min(1, w.walkSec / w.durationSec));
-  }
-  return null;
+  return getWorkoutWalkShare(w);
 }
 
 function inferTargetDistanceKm(program: CustomProgram, sessions: readonly PlanSession[], fallback?: number): number {
@@ -511,7 +505,7 @@ export function buildProgramReport(
         date: cpWorkout ? isoFromLocal(cpWorkout.date) : (cpDate ?? startDate),
         distanceKm: round1(cpDist),
         actualTimeSec: cpTime,
-        predictedRaceSec: predicted > 0 ? Math.round(predicted) : null,
+        predictedRaceSec: predicted != null && predicted > 0 ? Math.round(predicted) : null,
       };
     }
   }

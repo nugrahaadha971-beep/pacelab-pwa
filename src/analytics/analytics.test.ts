@@ -35,7 +35,8 @@ test('Tren EF naik ≥ 2% → Kapasitas Aerobik Meningkat', () => {
 });
 
 test('Riegel (eksponen 1,09): 5K 21:40 → 10K ≈ 46:07', () => {
-  assert.ok(Math.abs(riegelProject(1300, 5, 10) - 2767) < 2);
+  const proj = riegelProject(1300, 5, 10);
+  assert.ok(proj != null && Math.abs(proj - 2767) < 2);
 });
 
 test('Parser durasi HH:MM:SS dan MM:SS', () => {

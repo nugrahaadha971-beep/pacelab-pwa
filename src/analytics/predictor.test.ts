@@ -25,16 +25,16 @@ const mk = (overrides: Partial<Workout> = {}): Workout => ({
   ...overrides,
 });
 
-test('riegelProject menghitung proyeksi valid dan mengembalikan 0 untuk input nol, negatif, atau non-finit', () => {
+test('riegelProject menghitung proyeksi valid dan mengembalikan null untuk input nol, negatif, atau non-finit', () => {
   const tenKmFromFive = riegelProject(1500, 5, 10);
-  assert.ok(Number.isFinite(tenKmFromFive) && tenKmFromFive > 3000 && tenKmFromFive < 3250);
+  assert.ok(tenKmFromFive != null && Number.isFinite(tenKmFromFive) && tenKmFromFive > 3000 && tenKmFromFive < 3250);
 
-  assert.equal(riegelProject(0, 5, 10), 0);
-  assert.equal(riegelProject(1500, 0, 10), 0);
-  assert.equal(riegelProject(1500, 5, 0), 0);
-  assert.equal(riegelProject(-1500, 5, 10), 0);
-  assert.equal(riegelProject(NaN, 5, 10), 0);
-  assert.equal(riegelProject(1500, Infinity, 10), 0);
+  assert.equal(riegelProject(0, 5, 10), null);
+  assert.equal(riegelProject(1500, 0, 10), null);
+  assert.equal(riegelProject(1500, 5, 0), null);
+  assert.equal(riegelProject(-1500, 5, 10), null);
+  assert.equal(riegelProject(NaN, 5, 10), null);
+  assert.equal(riegelProject(1500, Infinity, 10), null);
 });
 
 test('vdot, velocityFor, dan currentVdot menolak nilai <= 0 atau non-finit tanpa NaN', () => {

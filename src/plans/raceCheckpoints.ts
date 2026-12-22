@@ -235,7 +235,7 @@ export function matchWorkoutToCheckpoints(
           linkedCp.distanceKm,
           CHECKPOINT_CONTINUOUS_DIST_TOLERANCE,
         );
-        if (distOk && walkShare <= DRIFT_MAX_WALK_SHARE) {
+        if (distOk && (walkShare == null || walkShare <= DRIFT_MAX_WALK_SHARE)) {
           const nextState = applyCheckpointMatch(state, linkedCp.id, workout, targetDistanceKm);
           const updated = nextState.raceCheckpoints?.find((c) => c.id === linkedCp.id) ?? linkedCp;
           return {
@@ -278,7 +278,7 @@ export function matchWorkoutToCheckpoints(
         workout.distanceKm,
         cand.checkpoint.distanceKm,
         CHECKPOINT_CONTINUOUS_DIST_TOLERANCE,
-      ) && walkShare <= DRIFT_MAX_WALK_SHARE
+      ) && (walkShare == null || walkShare <= DRIFT_MAX_WALK_SHARE)
     );
   });
 

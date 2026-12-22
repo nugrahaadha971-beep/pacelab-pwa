@@ -2,6 +2,7 @@
 import {
   ACWR_SWEET_SPOT_MAX,
   ACWR_SWEET_SPOT_MIN,
+  CHRONIC_BASELINE_MIN_TRIMP,
   DRIFT_GOOD_MAX_PCT,
   EF_DECLINE_PCT,
   SLEEP_LOW_THRESHOLD,
@@ -111,6 +112,7 @@ export function pbOutlook(projectedSec: number, targetSec: number, weeksRemainin
 
 export interface AdaptiveInput {
   acwrRatio: number | null;
+  ewmaChronic?: number | null;
   lastEf: number | null;
   avgEf14: number | null;
   lastDriftPct: number | null;
@@ -126,8 +128,10 @@ export interface AdaptiveDecision {
 
 export function evaluateAdaptation(i: AdaptiveInput): AdaptiveDecision {
   const efGainPct = i.lastEf != null && i.avgEf14 != null && i.avgEf14 > 0 ? ((i.lastEf - i.avgEf14) / i.avgEf14) * 100 : null;
+  const hasMatureChronic =
+    i.ewmaChronic == null || !Number.isFinite(i.ewmaChronic) || i.ewmaChronic >= CHRONIC_BASELINE_MIN_TRIMP;
   return {
-    highLoad: i.acwrRatio != null && i.acwrRatio > ACWR_HIGH,
+    highLoad: hasMatureChronic && i.acwrRatio != null && i.acwrRatio > ACWR_HIGH,
     efUp: efGainPct != null && efGainPct >= EF_GAIN_PCT - 1e-9,
     efGainPct,
     driftHigh: i.lastDriftPct != null && i.lastDriftPct > DRIFT_LIMIT_PCT,
@@ -140,6 +144,7 @@ export type UnifiedReadinessLevel = 'prima' | 'optimal' | 'waspada' | 'pemulihan
 
 export interface ReadinessEvaluationInput {
   acwrRatio: number | null;
+  ewmaChronic?: number | null;
   sleepScore: number | null | undefined;
   lastDriftPct: number | null;
   efGainPct?: number | null;
@@ -184,7 +189,15 @@ export function evaluateReadiness(input: ReadinessEvaluationInput): ReadinessEva
           : 'cukup';
 
   const reasons: string[] = [];
-  const highAcwr = input.acwrRatio != null && Number.isFinite(input.acwrRatio) && input.acwrRatio > ACWR_HIGH;
+  const hasMatureChronic =
+    input.ewmaChronic == null ||
+    !Number.isFinite(input.ewmaChronic) ||
+    input.ewmaChronic >= CHRONIC_BASELINE_MIN_TRIMP;
+  const highAcwr =
+    hasMatureChronic &&
+    input.acwrRatio != null &&
+    Number.isFinite(input.acwrRatio) &&
+    input.acwrRatio > ACWR_HIGH;
   const highDrift = input.lastDriftPct != null && Number.isFinite(input.lastDriftPct) && input.lastDriftPct > DRIFT_LIMIT_PCT;
   const efDeclined = input.efGainPct != null && Number.isFinite(input.efGainPct) && input.efGainPct < EF_DECLINE_PCT;
 

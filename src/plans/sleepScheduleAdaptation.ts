@@ -39,6 +39,14 @@ import {
   DEFAULT_BASE_CADENCE_SPM,
   type PlanSessionPattern,
 } from './sessionGuidance.ts';
+import {
+  canonicalToSleepCondition,
+  canonicalToSleepStatus,
+  sleepConditionToCanonical,
+  sleepStatusToCanonical,
+} from '../engine/recovery/sleepModel.ts';
+import { computeSleepDebtStatus } from '../engine/recovery/sleepDebt.ts';
+import type { CanonicalSleepStatus } from '../engine/types.ts';
 import type {
   PlanSession,
   ScheduleSessionMeta,
@@ -634,15 +642,13 @@ export {
 };
 
 export function sleepConditionToStatus(cond: SleepCondition | SleepStatus): SleepStatus {
-  if (cond === 'cukup' || cond === 'adequate') return 'adequate';
-  if (cond === 'kurang' || cond === 'low') return 'low';
-  return 'short';
+  const canonical = sleepStatusToCanonical(cond);
+  return canonicalToSleepStatus(canonical) ?? 'short';
 }
 
 export function sleepStatusToCondition(status: SleepStatus | SleepCondition): SleepCondition {
-  if (status === 'adequate' || status === 'cukup') return 'cukup';
-  if (status === 'low' || status === 'kurang') return 'kurang';
-  return 'pendek';
+  const canonical = sleepStatusToCanonical(status);
+  return canonicalToSleepCondition(canonical) ?? 'pendek';
 }
 
 export interface AdaptationHrZones {
@@ -789,39 +795,7 @@ export function resolveAdaptationTargetDate(
   return null;
 }
 
-export function computeSleepDebtStatus(
-  sleepHistory: Readonly<Record<IsoDate, SleepStatus>> | undefined,
-  refDateIso: IsoDate,
-  overrideTodayStatus?: SleepStatus | null,
-): SleepDebtStatus {
-  const map: Record<IsoDate, SleepStatus> = { ...(sleepHistory ?? {}) };
-  if (overrideTodayStatus) {
-    map[refDateIso] = overrideTodayStatus;
-  }
-  const refDn = dayNum(refDateIso);
-
-  let lowOrShortLast3Days = 0;
-  for (let d = 0; d < 3; d++) {
-    const val = map[addDays(refDateIso, -d)];
-    if (val === 'low' || val === 'short') lowOrShortLast3Days++;
-  }
-
-  let shortLast7Days = 0;
-  for (let d = 0; d < 7; d++) {
-    const val = map[addDays(refDateIso, -d)];
-    if (val === 'short') shortLast7Days++;
-  }
-
-  // Fallback jika ada key di luar rentang -6..0 yang valid secara kronologis
-  void refDn;
-
-  return {
-    lowOrShortLast3Days,
-    shortLast7Days,
-    sleepDebtActive: lowOrShortLast3Days >= 2,
-    chronicShortSleep: shortLast7Days >= 3,
-  };
-}
+export { computeSleepDebtStatus };
 
 export function resolveAdaptationHrZones(
   profile: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'hrMethod'>,
@@ -1668,7 +1642,7 @@ export function buildSessionVariant(input: {
  * tidur (`adequate`/`low`/`short`), jenis sesi, `sleepDebtActive`, dan Dual-Guard ACWR.
  */
 export function decideSleepAdaptationMode(input: {
-  sleepStatus: SleepStatus;
+  sleepStatus: SleepStatus | CanonicalSleepStatus;
   targetSession: PlanSession;
   sleepDebt: SleepDebtStatus;
   dualGuard: DualGuardAcwrResult;
@@ -1676,7 +1650,7 @@ export function decideSleepAdaptationMode(input: {
   const { sleepStatus, targetSession, sleepDebt, dualGuard } = input;
 
   if (targetSession.kind === 'race') {
-    const needsWarn = sleepStatus !== 'adequate' || dualGuard.isRealOverload;
+    const needsWarn = (sleepStatus !== 'adequate' && sleepStatus !== 'unknown') || dualGuard.isRealOverload;
     return {
       mode: 'normal',
       allowSwap: false,
@@ -1694,8 +1668,8 @@ export function decideSleepAdaptationMode(input: {
     const peak = dualGuard.peakAcwr ?? 0;
     const acwrTxt =
       dualGuard.peakAcwr != null ? dualGuard.peakAcwr.toFixed(2).replace('.', ',') : '> 1,50';
-    // Eskalasi bertahap: bila ACWR masih <= 1,60, tidur cukup, atau sesi bukan intensitas tinggi -> sarankan Ringan (light) lebih dulu
-    if (peak <= 1.6 || sleepStatus === 'adequate' || !isKeySession) {
+    // Eskalasi bertahap: bila ACWR masih <= 1,60, tidur cukup/belum diisi, atau sesi bukan intensitas tinggi -> sarankan Ringan (light) lebih dulu
+    if (peak <= 1.6 || sleepStatus === 'adequate' || sleepStatus === 'unknown' || !isKeySession) {
       if (!(sleepStatus === 'short' && isKeySession)) {
         return {
           mode: 'light',
@@ -1712,6 +1686,17 @@ export function decideSleepAdaptationMode(input: {
         reason: `Proyeksi ACWR mencapai ${acwrTxt} (>1,60) dengan tidur kurang/pendek pada sesi kunci; istirahat penuh mencegah overload.`,
       };
     }
+  }
+
+  if (sleepStatus === 'unknown') {
+    return {
+      mode: 'normal',
+      allowSwap: false,
+      severeRecovery: false,
+      reason: dualGuard.cautionLowBaseline
+        ? 'Beban dasar kronis masih rendah (<30 TRIMP); lonjakan ACWR dipantau tanpa memangkas sesi.'
+        : 'Data tidur belum diisi; jadwal dipertahankan tanpa mengasumsikan tidur cukup.',
+    };
   }
 
   if (sleepStatus === 'adequate') {
@@ -2508,9 +2493,9 @@ export function inspectAdaptiveSleepContext(input: {
   now?: number;
 }): AdaptiveSleepContext {
   const now = input.now ?? Date.now();
-  const normalizedSleep: SleepStatus = input.sleepStatus
-    ? sleepConditionToStatus(input.sleepStatus)
-    : 'adequate';
+  const normalizedSleep: CanonicalSleepStatus = input.sleepStatus
+    ? sleepStatusToCanonical(input.sleepStatus)
+    : 'unknown';
 
   const { targetDate, targetSession } = findEffectiveTargetSession(
     input.todayIso,
@@ -2830,8 +2815,8 @@ export function applyAdaptiveSleepSchedule(input: {
     };
   }
 
-  const effectiveSleep: SleepStatus =
-    normalizedInputSleep ?? workingState.sleepHistory?.[input.todayIso] ?? 'adequate';
+  const effectiveSleep: CanonicalSleepStatus =
+    normalizedInputSleep ?? workingState.sleepHistory?.[input.todayIso] ?? 'unknown';
 
   const autoDecision = decideSleepAdaptationMode({
     sleepStatus: effectiveSleep,

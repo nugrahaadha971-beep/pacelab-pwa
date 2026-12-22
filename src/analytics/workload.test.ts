@@ -47,7 +47,7 @@ test('sessionTrimp dan banisterTrimp aman terhadap ketiadaan HR/RPE serta input 
   assert.equal(sessionTrimp({ durationSec: NaN, avgHr: 150, rpe: 5 }, HR_PROFILE), 0);
   assert.equal(banisterTrimp(30, 150, 185, 185), 0);
   assert.equal(banisterTrimp(-10, 150, 55, 185), 0);
-  assert.equal(tanakaMaxHr(0), 180);
+  assert.equal(tanakaMaxHr(0), 195);
 });
 
 test('efficiencyFactor, efTrend, dan cardiacDrift aman terhadap nilai nol dan non-finit', () => {

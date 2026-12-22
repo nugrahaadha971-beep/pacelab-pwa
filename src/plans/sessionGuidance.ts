@@ -1,5 +1,6 @@
 // Tipe metadata pola sesi, kalkulasi kadens dasar, dan generator panduan dinamis (murni tanpa UI/DB).
 import { DRIFT_MAX_WALK_SHARE, PREDICTION_RIEGEL_EXPONENT } from '../analytics/thresholds.ts';
+import { getWorkoutWalkShare } from '../engine/core/walkShare.ts';
 import type { Workout } from '../analytics/types.ts';
 
 export type PlanSessionPattern =
@@ -81,21 +82,7 @@ type CadenceWorkoutInput = Pick<Workout, 'workoutType' | 'avgCadence'> &
   };
 
 function resolveWalkShare(w: CadenceWorkoutInput): number {
-  if (typeof w.walkShare === 'number' && Number.isFinite(w.walkShare)) {
-    return w.walkShare;
-  }
-  const walkSec =
-    w.walkSec != null && Number.isFinite(w.walkSec) && w.walkSec > 0 ? w.walkSec : 0;
-  if (walkSec <= 0) return 0;
-  const runSec =
-    w.runSec != null && Number.isFinite(w.runSec) && w.runSec > 0 ? w.runSec : 0;
-  const denom =
-    runSec + walkSec > 0
-      ? runSec + walkSec
-      : w.durationSec != null && Number.isFinite(w.durationSec) && w.durationSec > 0
-        ? w.durationSec
-        : 0;
-  return denom > 0 ? walkSec / denom : 0;
+  return getWorkoutWalkShare(w) ?? 0;
 }
 
 /**

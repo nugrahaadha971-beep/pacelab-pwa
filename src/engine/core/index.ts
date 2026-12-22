@@ -1,0 +1,78 @@
+// Barrel ekspor untuk grup murni src/engine/core/ (fisiologi, zona HR, MAF, prediksi lomba).
+export * from './math.ts';
+export * from './riegel.ts';
+export * from './walkShare.ts';
+export * from './hrBounds.ts';
+export * from './driftMath.ts';
+export * from './sessionPatternBase.ts';
+export {
+  ACWR_MIN_HISTORY_DAYS,
+  calcWeeklyVolumeKm28,
+  currentVdot,
+  defaultWeeklyKmFor,
+  distanceToKm,
+  formatRaceDistanceLabel,
+  isStandardRaceDistance,
+  MAX_CUSTOM_RACE_KM,
+  MIN_CUSTOM_RACE_KM,
+  normalizeRaceDistance,
+  parseCustomDistanceKm,
+  PENALTY_RULES,
+  penaltyPct,
+  RACE_KM,
+  RACE_SUITE_WINDOW_DAYS,
+  vdot,
+  velocityFor,
+  ZONE_FRACTION,
+} from './physiology.ts';
+export {
+  buildHrZoneTable,
+  calcHrZonePresetRange,
+  DEFAULT_MAX_HR,
+  DEFAULT_RESTING_HR,
+  detectHrZoneLabel,
+  detectPeakHr,
+  formatHrWithZone,
+  HR_FIRST_RULE,
+  HR_ZONE_PRESETS,
+  HR_ZONES,
+  hrRange,
+  MAF_BAND_BPM,
+  speedHrSegments,
+  ZONE_LABEL,
+  zoneRestingHr,
+  type HrMethod,
+  type HrZoneNumber,
+  type HrZonePreset,
+  type HrZonePresetResult,
+  type HrZoneRow,
+  type SpeedHrSegment,
+  type Zone,
+} from './hrZones.ts';
+export * from './maf.ts';
+export {
+  calculate5KPrediction,
+  evaluateGapProbability,
+  evaluateTargetProbabilityWithHorizon,
+  extractActiveRunSegmentFor5K,
+  fmtRaceClock,
+  fmtShortDateId,
+  PREDICTION_ACTIVE_PACE_MAX_SEC,
+  PREDICTION_MIN_SEGMENT_KM,
+  PREDICTION_RIEGEL_EXPONENT,
+  PREDICTION_WINDOW_DAYS,
+  predictAllStandardDistancesFrom5K,
+  predictRaceDistance,
+  scaleDistanceFrom5KPrediction,
+  TARGET_5K_SUB40_SEC,
+  type ActiveRunSegment,
+  type Calculate5KPredictionOptions,
+  type PredictionConfidence,
+  type PredictionExclusionStats,
+  type PredictionReadinessStatus,
+  type PredictRaceDistanceOptions,
+  type ScaledDistancePrediction,
+  type TargetProbabilityHorizon,
+  type Unified5KPrediction,
+  type UnifiedRaceDistancePrediction,
+} from './racePrediction.ts';

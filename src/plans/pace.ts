@@ -1,4 +1,7 @@
 // Pace Chart PDF: [mile best, 5K total, 5K avg mile, 10K avg mile, tempo avg mile, recovery day pace], detik.
+import { fmtKm, fmtPace, fmtRangeKm } from '../engine/format.ts';
+export { fmtKm, fmtPace, fmtRangeKm };
+
 export const PACE_CHART: number[][] = [
   [300, 1025, 330, 345, 365, 420], [330, 1125, 360, 375, 395, 455], [360, 1215, 390, 405, 425, 490],
   [390, 1320, 425, 440, 460, 525], [420, 1425, 460, 475, 495, 560], [450, 1515, 485, 505, 530, 595],
@@ -9,12 +12,6 @@ export const PACE_CHART: number[][] = [
 
 export type PaceKey = 'mile' | 'k5' | 'k10' | 'tempo' | 'rec' | 'best';
 const COL = { mile: 0, k5: 2, k10: 3, tempo: 4, rec: 5 } as const;
-
-export function fmtPace(sec: number): string {
-  if (!Number.isFinite(sec) || sec <= 0) return '0:00';
-  const x = Math.max(0, Math.round(sec));
-  return `${Math.floor(x / 60)}:${String(x % 60).padStart(2, '0')}`;
-}
 
 /** Baris Pace Chart dengan waktu 5K terdekat. */
 export function nearestRow(k5TotalSec: number): number[] {
@@ -55,9 +52,4 @@ export function paceSecPerKm(key: PaceKey | null, row: number[] | null, deltaSec
   if (!key || key === 'best' || !row) return null;
   return row[COL[key]] / MI + deltaSecPerKm;
 }
-/** "5:45 /km" untuk satu pace. */
-export const fmtKm = (secPerKm: number): string => `${fmtPace(secPerKm)} /km`;
-/** Rentang pace santai, mis. "8:46–9:16 /km". */
-export function fmtRangeKm(centerSecPerKm: number, spread = 15): string {
-  return `${fmtPace(centerSecPerKm - spread)}–${fmtPace(centerSecPerKm + spread)} /km`;
-}
+
