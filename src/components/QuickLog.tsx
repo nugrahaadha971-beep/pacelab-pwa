@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Check } from 'lucide-react';
 import { db } from '../db/database';
 import { isDuplicate } from '../db/validate';
 import { finalizeWorkout } from '../analytics/workload';
@@ -140,8 +141,9 @@ function RpeScale({ value, onChange, error, hint, warn }: { value: number | null
 
 function Notice({ msg }: { msg: Msg }) {
   return msg.ok ? (
-    <p role="status" className="rounded-2xl border border-[#BEF264]/25 bg-[#BEF264]/10 px-3 py-2 text-sm font-semibold text-[#BEF264]">
-      ✓ {msg.text}
+    <p role="status" className="flex items-center gap-2 rounded-xl border border-[#C6F432]/25 bg-[#C6F432]/10 px-3 py-2 text-sm font-semibold text-[#C6F432]">
+      <Check size={15} strokeWidth={1.75} className="shrink-0" aria-hidden />
+      <span>{msg.text}</span>
     </p>
   ) : (
     <p role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-400">

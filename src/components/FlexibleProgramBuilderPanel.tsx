@@ -49,10 +49,10 @@ function DarkToggle({
       aria-checked={checked}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`flex w-full cursor-pointer items-center justify-between gap-2 border border-white/10 text-left text-zinc-200 transition hover:border-white/25 disabled:cursor-not-allowed disabled:opacity-45 ${
+      className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 border border-white/[0.08] text-left text-zinc-200 transition hover:border-white/20 disabled:cursor-not-allowed disabled:opacity-45 ${
         compact
-          ? 'rounded-lg bg-[#121215] px-2.5 py-2 text-[11px]'
-          : 'rounded-xl bg-[#18181D] px-3 py-2 text-xs'
+          ? 'rounded-lg bg-[#0C0C0E] px-2.5 py-2 text-[11px]'
+          : 'rounded-xl bg-[#0C0C0E] px-3 py-2 text-xs'
       }`}
     >
       <span className="min-w-0 leading-snug">{label}</span>
@@ -60,14 +60,14 @@ function DarkToggle({
         aria-hidden
         className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors ${
           checked
-            ? 'border-[#BEF264] bg-[#BEF264]'
-            : 'border-white/15 bg-[#09090B]'
+            ? 'border-[#C6F432] bg-[#C6F432]'
+            : 'border-white/15 bg-[#151518]'
         }`}
       >
         <span
           className={`inline-block h-3.5 w-3.5 rounded-full transition-transform ${
             checked
-              ? 'translate-x-[18px] bg-[#09090B]'
+              ? 'translate-x-[18px] bg-[#0C0C0E]'
               : 'translate-x-[3px] bg-zinc-400'
           }`}
         />
@@ -155,11 +155,12 @@ export default function FlexibleProgramBuilderPanel({
   };
 
   return (
-    <div className="space-y-3 rounded-2xl border border-white/10 bg-[#121215] p-3.5 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
+    <div className="flex max-h-[90dvh] flex-col overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151518]">
+      {/* Header */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-3.5 py-3 sm:px-4">
+        <div className="min-w-0">
           <h3 className="flex items-center gap-1.5 font-display text-sm font-extrabold text-white">
-            <Sparkles size={14} className="text-[#BEF264]" aria-hidden />
+            <Sparkles size={14} strokeWidth={1.75} className="shrink-0 text-[#C6F432]" aria-hidden />
             <span>Buat dari Preset Fleksibel</span>
           </h3>
           <p className="mt-0.5 text-[11px] text-zinc-400">
@@ -169,11 +170,14 @@ export default function FlexibleProgramBuilderPanel({
           </p>
         </div>
         {preview.rotationBadge && (
-          <span className="inline-flex items-center rounded-md border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-bold text-sky-300">
+          <span className="inline-flex shrink-0 items-center rounded-md border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-sky-300">
             {preview.rotationBadge}
           </span>
         )}
       </div>
+
+      {/* Scrollable Body */}
+      <div className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-3.5 py-3 sm:px-4">
 
       {/* 1. Preset Cepat */}
       <div className="space-y-1.5">
@@ -188,10 +192,10 @@ export default function FlexibleProgramBuilderPanel({
                 key={preset.id}
                 type="button"
                 onClick={() => handleSelectPreset(preset.id)}
-                className={`min-h-[34px] rounded-xl border px-2.5 text-xs font-semibold transition ${
+                className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-semibold transition ${
                   active
-                    ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
-                    : 'border-white/10 bg-[#18181D] text-zinc-200 hover:border-white/25 hover:text-white'
+                    ? 'border-[#C6F432]/60 bg-[#C6F432]/15 text-[#C6F432]'
+                    : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-200 hover:border-white/20 hover:text-white'
                 }`}
               >
                 {preset.label}
@@ -211,10 +215,10 @@ export default function FlexibleProgramBuilderPanel({
             <button
               type="button"
               onClick={() => updateConfig({ mode: 'target_race', autoCheckpoints: true })}
-              className={`min-h-[36px] flex-1 rounded-xl border px-2.5 text-xs font-bold transition ${
+              className={`min-h-[44px] flex-1 rounded-xl border px-2.5 text-xs font-bold transition ${
                 config.mode === 'target_race'
-                  ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
-                  : 'border-white/10 bg-[#18181D] text-zinc-300 hover:text-white'
+                  ? 'border-[#C6F432]/60 bg-[#C6F432]/15 text-[#C6F432]'
+                  : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300 hover:text-white'
               }`}
             >
               Ikut Target Aktif
@@ -222,27 +226,27 @@ export default function FlexibleProgramBuilderPanel({
             <button
               type="button"
               onClick={() => updateConfig({ mode: 'focus_block', autoCheckpoints: false })}
-              className={`min-h-[36px] flex-1 rounded-xl border px-2.5 text-xs font-bold transition ${
+              className={`min-h-[44px] flex-1 rounded-xl border px-2.5 text-xs font-bold transition ${
                 config.mode === 'focus_block'
-                  ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
-                  : 'border-white/10 bg-[#18181D] text-zinc-300 hover:text-white'
+                  ? 'border-[#C6F432]/60 bg-[#C6F432]/15 text-[#C6F432]'
+                  : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300 hover:text-white'
               }`}
             >
               Blok Fokus Tanpa Lomba
             </button>
           </div>
           {config.mode === 'focus_block' && (
-            <div className="flex items-center gap-1.5 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span className="text-[11px] text-zinc-400">Durasi:</span>
               {([4, 6, 8] as const).map((w) => (
                 <button
                   key={w}
                   type="button"
                   onClick={() => updateConfig({ weeks: w })}
-                  className={`min-h-[30px] rounded-lg border px-2.5 font-mono text-[11px] font-bold ${
+                  className={`min-h-[44px] rounded-lg border px-3 font-mono text-[11px] font-bold tabular-nums ${
                     config.weeks === w
-                      ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
-                      : 'border-white/10 bg-[#18181D] text-zinc-300'
+                      ? 'border-[#C6F432]/60 bg-[#C6F432]/15 text-[#C6F432]'
+                      : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300'
                   }`}
                 >
                   {w} mgg
@@ -263,10 +267,10 @@ export default function FlexibleProgramBuilderPanel({
                 key={count}
                 type="button"
                 onClick={() => updateConfig({ daysPerWeek: count })}
-                className={`min-h-[36px] flex-1 rounded-xl border font-mono text-xs font-bold transition ${
+                className={`min-h-[44px] flex-1 rounded-xl border font-mono text-xs font-bold tabular-nums transition ${
                   config.daysPerWeek === count
-                    ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
-                    : 'border-white/10 bg-[#18181D] text-zinc-300 hover:text-white'
+                    ? 'border-[#C6F432]/60 bg-[#C6F432]/15 text-[#C6F432]'
+                    : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300 hover:text-white'
                 }`}
               >
                 {count} hari
@@ -296,10 +300,10 @@ export default function FlexibleProgramBuilderPanel({
                   key={id}
                   type="button"
                   onClick={() => handleSelectPrimaryFocus(id)}
-                  className={`min-h-[34px] rounded-xl border px-2.5 text-xs font-semibold transition ${
+                  className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-semibold transition ${
                     active
-                      ? 'border-[#BEF264] bg-[#BEF264] text-[#09090B]'
-                      : 'border-white/10 bg-[#18181D] text-zinc-200 hover:border-white/25'
+                      ? 'border-[#C6F432] bg-[#C6F432] text-[#0C0C0E]'
+                      : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-200 hover:border-white/20'
                   }`}
                 >
                   {meta.shortLabel}
@@ -315,7 +319,7 @@ export default function FlexibleProgramBuilderPanel({
               Fokus Pendamping
             </span>
             {isThreeDayHardPair && (
-              <span className="font-mono text-[10px] font-bold text-sky-300">
+              <span className="font-mono text-[10px] font-bold tabular-nums text-sky-300">
                 {config.hardPairMode === 'alternate_1_1' ? 'Rotasi 1:1' : 'Rotasi 2:1'} · ubah di Atur Lanjutan
               </span>
             )}
@@ -324,10 +328,10 @@ export default function FlexibleProgramBuilderPanel({
             <button
               type="button"
               onClick={() => updateConfig({ focusSecondary: 'none' })}
-              className={`min-h-[34px] rounded-xl border px-2.5 text-xs font-semibold transition ${
+              className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-semibold transition ${
                 config.focusSecondary === 'none'
-                  ? 'border-white/40 bg-white/15 text-white'
-                  : 'border-white/10 bg-[#18181D] text-zinc-300 hover:text-white'
+                  ? 'border-white/35 bg-white/10 text-white'
+                  : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300 hover:text-white'
               }`}
             >
               Tanpa Pendamping
@@ -340,10 +344,10 @@ export default function FlexibleProgramBuilderPanel({
                   key={id}
                   type="button"
                   onClick={() => updateConfig({ focusSecondary: id })}
-                  className={`min-h-[34px] rounded-xl border px-2.5 text-xs font-semibold transition ${
+                  className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-semibold transition ${
                     active
                       ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
-                      : 'border-white/10 bg-[#18181D] text-zinc-200 hover:border-white/25'
+                      : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-200 hover:border-white/20'
                   }`}
                 >
                   {meta.shortLabel}
@@ -355,16 +359,17 @@ export default function FlexibleProgramBuilderPanel({
       </div>
 
       {/* 5. Akordeon Atur Lanjutan (default tertutup) */}
-      <div className="overflow-hidden rounded-xl border border-white/10 bg-[#18181D]">
+      <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#0C0C0E]">
         <button
           type="button"
           onClick={() => setAdvancedOpen((v) => !v)}
           aria-expanded={advancedOpen}
-          className="flex w-full items-center justify-between px-3 py-2.5 text-xs font-bold text-zinc-200 hover:text-white"
+          className="flex min-h-[44px] w-full items-center justify-between px-3 py-2.5 text-xs font-bold text-zinc-200 hover:text-white"
         >
           <span>Atur Lanjutan</span>
           <ChevronDown
             size={14}
+            strokeWidth={1.75}
             className={`transition-transform ${advancedOpen ? 'rotate-180' : ''}`}
             aria-hidden
           />
@@ -381,7 +386,7 @@ export default function FlexibleProgramBuilderPanel({
                   <button
                     type="button"
                     onClick={() => updateConfig({ hardPairMode: 'alternate_2_1' })}
-                    className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] font-bold ${
+                    className={`min-h-[44px] rounded-lg border px-2.5 text-[11px] font-bold ${
                       config.hardPairMode === 'alternate_2_1'
                         ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
                         : 'border-white/10 bg-[#121215] text-zinc-300'
@@ -392,7 +397,7 @@ export default function FlexibleProgramBuilderPanel({
                   <button
                     type="button"
                     onClick={() => updateConfig({ hardPairMode: 'alternate_1_1' })}
-                    className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] font-bold ${
+                    className={`min-h-[44px] rounded-lg border px-2.5 text-[11px] font-bold ${
                       config.hardPairMode === 'alternate_1_1'
                         ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
                         : 'border-white/10 bg-[#121215] text-zinc-300'
@@ -404,7 +409,7 @@ export default function FlexibleProgramBuilderPanel({
                     <button
                       type="button"
                       onClick={() => updateConfig({ hardPairMode: 'two_quality' })}
-                      className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] font-bold ${
+                      className={`min-h-[44px] rounded-lg border px-2.5 text-[11px] font-bold ${
                         config.hardPairMode === 'two_quality'
                           ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
                           : 'border-white/10 bg-[#121215] text-zinc-300'
@@ -427,7 +432,7 @@ export default function FlexibleProgramBuilderPanel({
                     key={opt.id}
                     type="button"
                     onClick={() => updateConfig({ progression: opt.id })}
-                    className={`min-h-[32px] rounded-lg border px-2.5 text-[11px] font-bold ${
+                    className={`min-h-[44px] rounded-lg border px-2.5 text-[11px] font-bold ${
                       config.progression === opt.id
                         ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
                         : 'border-white/10 bg-[#121215] text-zinc-300'
@@ -473,7 +478,7 @@ export default function FlexibleProgramBuilderPanel({
           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2.5 text-xs text-amber-100"
         >
           <div className="flex min-w-0 flex-1 items-start gap-2">
-            <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
+            <AlertTriangle size={14} strokeWidth={1.75} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
             <span>{preview.guardrail.message}</span>
           </div>
           {preview.guardrail.suggestedConfig && (
@@ -483,7 +488,7 @@ export default function FlexibleProgramBuilderPanel({
                 setActivePresetId(null);
                 setConfig(preview.guardrail.suggestedConfig!);
               }}
-              className="min-h-[32px] shrink-0 rounded-lg border border-amber-300/50 bg-[#09090B] px-2.5 text-[11px] font-bold text-amber-200"
+              className="min-h-[44px] shrink-0 rounded-lg border border-amber-300/50 bg-[#0C0C0E] px-3 text-[11px] font-bold text-amber-200"
             >
               Pakai Mode Taper
             </button>
@@ -564,16 +569,17 @@ export default function FlexibleProgramBuilderPanel({
           </div>
         )}
       </div>
+      </div>
 
-      {/* 7. Aksi Terapkan / Ubah Sisa Minggu */}
-      <div className="flex flex-wrap gap-2">
+      {/* Sticky Footer: Aksi Terapkan / Ubah Sisa Minggu */}
+      <div className="flex shrink-0 flex-wrap gap-2 border-t border-white/[0.08] bg-[#151518] px-3.5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-4">
         <button
           type="button"
           disabled={applying}
           onClick={() => void handleApply('replace')}
-          className="inline-flex min-h-[42px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#BEF264] px-4 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d4fc82] disabled:opacity-60"
+          className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-xl bg-[#C6F432] px-4 text-xs font-extrabold text-[#0C0C0E] transition hover:bg-[#d2f755] disabled:opacity-60"
         >
-          <Check size={14} strokeWidth={2.5} aria-hidden />
+          <Check size={14} strokeWidth={1.75} aria-hidden />
           <span>{applying ? 'Menerapkan…' : 'Terapkan Program'}</span>
         </button>
 
@@ -582,9 +588,9 @@ export default function FlexibleProgramBuilderPanel({
             type="button"
             disabled={applying}
             onClick={() => void handleApply('remaining_weeks')}
-            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-[#18181D] px-3.5 text-xs font-bold text-zinc-200 transition hover:border-[#BEF264]/50 hover:text-white disabled:opacity-60"
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3.5 text-xs font-bold text-zinc-200 transition hover:border-[#C6F432]/50 hover:text-white disabled:opacity-60"
           >
-            <RefreshCw size={13} aria-hidden />
+            <RefreshCw size={13} strokeWidth={1.75} aria-hidden />
             <span>Ubah Sisa Minggu</span>
           </button>
         )}

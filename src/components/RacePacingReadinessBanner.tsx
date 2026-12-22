@@ -31,6 +31,7 @@ export default function RacePacingReadinessBanner({
               <div className="flex items-start gap-2.5">
                 <AlertTriangle
                   size={18}
+                  strokeWidth={1.75}
                   className={`mt-0.5 shrink-0 ${
                     readiness.status === 'unrealistic_danger'
                       ? 'text-rose-400'
@@ -131,6 +132,7 @@ export default function RacePacingReadinessBanner({
               <div className="flex items-start gap-2.5">
                 <AlertTriangle
                   size={17}
+                  strokeWidth={1.75}
                   className="mt-0.5 shrink-0 text-amber-300"
                   aria-hidden
                 />
@@ -202,7 +204,7 @@ export default function RacePacingReadinessBanner({
           {readiness.status === 'realistic' &&
             (readiness.validSessionCount === 0 ? (
               <div className="flex items-start gap-2.5 rounded-2xl border border-white/10 bg-[#111312]/70 px-4 py-3 text-xs leading-relaxed text-zinc-300">
-                <Info size={16} className="mt-0.5 shrink-0 text-zinc-400" aria-hidden />
+                <Info size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-zinc-400" aria-hidden />
                 <div>
                   <p className="font-bold text-zinc-200">{readiness.headline}</p>
                   <p className="mt-0.5 text-zinc-400">{readiness.detailMessage}</p>
@@ -211,9 +213,9 @@ export default function RacePacingReadinessBanner({
             ) : (
               <div className="space-y-2 rounded-2xl border border-[#BEF264]/35 bg-[#BEF264]/[0.07] px-4 py-3 text-xs text-zinc-200">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-bold text-[#BEF264]">
-                    <CheckCircle2 size={15} aria-hidden />
-                    <span>✓ {readiness.headline}</span>
+                  <span className="inline-flex items-center gap-1.5 font-bold text-[#C6F432]">
+                    <CheckCircle2 size={15} strokeWidth={1.75} aria-hidden />
+                    <span>{readiness.headline}</span>
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
                     {readiness.targetSuccessProbabilityPct != null && (
@@ -254,7 +256,7 @@ export default function RacePacingReadinessBanner({
               role="status"
               className="flex items-start gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-100"
             >
-              <AlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
+              <AlertTriangle size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
               <p>{strategy.acwrWarning}</p>
             </div>
           )}
@@ -266,7 +268,7 @@ export default function RacePacingReadinessBanner({
           role="status"
           className="flex items-start gap-2.5 rounded-2xl border border-amber-400/35 bg-amber-500/10 px-4 py-3 text-xs leading-relaxed text-amber-100"
         >
-          <ThermometerSun size={16} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
+          <ThermometerSun size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
           <div>
             <p className="font-bold text-amber-200">
               Kompensasi Cardiac Drift (+{strategy.hrDriftOffsetBpm} bpm) Aktif

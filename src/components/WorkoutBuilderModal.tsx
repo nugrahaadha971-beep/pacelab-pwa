@@ -482,10 +482,10 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121215] text-zinc-100 shadow-2xl sm:rounded-3xl"
+        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/[0.08] bg-[#151518] text-zinc-100 shadow-2xl sm:rounded-3xl"
       >
         {/* Header */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 px-4 py-3.5">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3.5">
           <div className="min-w-0">
             <h3 id={titleId} className="font-display text-sm font-bold text-white">
               {isEdit ? 'Edit Sesi' : 'Tambah Sesi'}
@@ -503,9 +503,9 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 type="button"
                 onClick={onDelete}
                 aria-label="Hapus Sesi"
-                className="inline-flex min-h-[40px] items-center gap-1 whitespace-nowrap rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
               >
-                <Trash2 size={13} aria-hidden />
+                <Trash2 size={13} strokeWidth={1.75} aria-hidden />
                 <span>Hapus Sesi</span>
               </button>
             )}
@@ -513,15 +513,15 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
               type="button"
               onClick={onClose}
               aria-label="Tutup modal"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
             >
-              <X size={18} aria-hidden />
+              <X size={18} strokeWidth={1.75} aria-hidden />
             </button>
           </div>
         </div>
 
         {/* Single Scrollable Form */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
           <div className="space-y-1 text-xs">
             <label htmlFor={dateInputId} className="block font-semibold text-zinc-400">
               Tanggal Sesi
@@ -532,11 +532,11 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
+                className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 [color-scheme:dark]"
               />
-              <div className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#18181D] px-3 text-sm font-medium tabular-nums text-zinc-100 peer-focus-visible:border-[#BEF264] peer-focus-visible:ring-2 peer-focus-visible:ring-[#BEF264]/35">
+              <div className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-sm font-medium tabular-nums text-zinc-100 peer-focus-visible:border-[#C6F432] peer-focus-visible:ring-2 peer-focus-visible:ring-[#C6F432]/35">
                 <span>{displayDate}</span>
-                <CalendarDays size={16} className="shrink-0 text-zinc-400" aria-hidden />
+                <CalendarDays size={16} strokeWidth={1.75} className="shrink-0 text-zinc-400" aria-hidden />
               </div>
             </div>
           </div>
@@ -693,23 +693,23 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/10 bg-[#18181D] px-3.5 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
               >
                 <span>Atur Blok Interval / Langkah Garmin</span>
-                <ChevronDown size={15} aria-hidden />
+                <ChevronDown size={15} strokeWidth={1.75} aria-hidden />
               </button>
             </div>
           )}
 
           {/* Expandable Garmin Builder Mode */}
           {builderOpen && (
-            <div className="space-y-3 border-t border-white/10 pt-3">
+            <div className="space-y-3 border-t border-white/[0.08] pt-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-zinc-300">Blok Langkah Garmin</span>
                 <button
                   type="button"
                   onClick={() => setBuilderOpen(false)}
-                  className="inline-flex min-h-[36px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-zinc-400 hover:text-zinc-200"
+                  className="inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2 text-xs font-semibold text-zinc-400 hover:text-zinc-200"
                 >
                   <span>Mode Ringkas</span>
-                  <ChevronUp size={14} aria-hidden />
+                  <ChevronUp size={14} strokeWidth={1.75} aria-hidden />
                 </button>
               </div>
 
@@ -777,7 +777,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                             {...makeBlockDragHandleProps(block.id)}
                             className="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
                           >
-                            <GripVertical size={15} aria-hidden />
+                            <GripVertical size={15} strokeWidth={1.75} aria-hidden />
                           </button>
                           <span className="whitespace-nowrap font-mono font-bold tabular-nums text-sky-400">
                             Repeat {block.count}×
@@ -827,7 +827,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                             title="Pindah ke atas"
                             className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
                           >
-                            <ArrowUp size={14} aria-hidden />
+                            <ArrowUp size={14} strokeWidth={1.75} aria-hidden />
                           </button>
                           <button
                             type="button"
@@ -839,7 +839,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                             title="Pindah ke bawah"
                             className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
                           >
-                            <ArrowDown size={14} aria-hidden />
+                            <ArrowDown size={14} strokeWidth={1.75} aria-hidden />
                           </button>
                           <button
                             type="button"
@@ -1012,14 +1012,11 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
         </div>
 
         {/* Sticky Footer */}
-        <div
-          className="flex shrink-0 gap-2 border-t border-white/10 bg-[#121215] px-4 pt-3"
-          style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
-        >
+        <div className="flex shrink-0 gap-2 border-t border-white/[0.08] bg-[#151518] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] flex-1 rounded-xl border border-white/10 bg-[#18181D] text-xs font-semibold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="min-h-[44px] flex-1 rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-xs font-semibold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
           >
             Batal
           </button>
@@ -1069,7 +1066,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
               });
               onClose();
             }}
-            className="min-h-[44px] flex-1 rounded-xl bg-[#BEF264] text-xs font-extrabold text-[#09090B] transition hover:bg-[#d4fc82] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="min-h-[44px] flex-1 rounded-xl bg-[#C6F432] text-xs font-extrabold text-[#0C0C0E] transition hover:bg-[#d2f755] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
           >
             Simpan
           </button>

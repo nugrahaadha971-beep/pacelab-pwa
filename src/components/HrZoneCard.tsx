@@ -40,13 +40,13 @@ export function HrZoneCard({
   const showDetected = detectedMaxHr != null && maxHr != null && detectedMaxHr > maxHr && onUseDetected;
 
   return (
-    <section className="sport-card space-y-3 p-5" aria-labelledby="zona-hr-judul">
-      <div className="flex items-start justify-between gap-3">
-        <div>
+    <section className="sport-card overflow-hidden" aria-labelledby="zona-hr-judul">
+      <div className="flex flex-wrap items-start justify-between gap-3 px-4 py-3.5 sm:px-5">
+        <div className="min-w-0">
           <h2 id="zona-hr-judul" className="font-display text-base font-bold text-white">
             Zona Detak Jantung
           </h2>
-          <p className="mt-0.5 text-xs text-zinc-400">
+          <p className="mt-0.5 text-xs tabular-nums text-zinc-400">
             {method === 'hrr' && validHrr && maxHr != null && restingHr != null
               ? `Karvonen · cadangan HR (HRR) ${maxHr - restingHr} bpm`
               : method === 'hrr'
@@ -54,7 +54,7 @@ export function HrZoneCard({
                 : 'Persentase dari HR maksimal'}
           </p>
         </div>
-        <div role="radiogroup" aria-label="Metode zona" className="flex shrink-0 rounded-xl border border-white/10 bg-[#09090B] p-0.5 text-xs">
+        <div role="radiogroup" aria-label="Metode zona" className="flex shrink-0 rounded-xl border border-white/[0.08] bg-[#0C0C0E] p-0.5 text-xs">
           {METHODS.map((m) => (
             <button
               key={m.value}
@@ -62,8 +62,8 @@ export function HrZoneCard({
               role="radio"
               aria-checked={method === m.value}
               onClick={() => onMethodChange(m.value)}
-              className={`min-h-[36px] rounded-lg px-3 font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                method === m.value ? 'bg-[#BEF264] text-[#09090B]' : 'text-zinc-400'
+              className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                method === m.value ? 'bg-[#C6F432] text-[#0C0C0E]' : 'text-zinc-400 hover:text-zinc-100'
               }`}
             >
               {m.label}
@@ -73,37 +73,43 @@ export function HrZoneCard({
       </div>
 
       {fallsBack && (
-        <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-          Resting HR belum valid, jadi zona sementara memakai % HRmaks.
-        </p>
+        <div className="border-t border-white/[0.08] px-4 py-2.5 sm:px-5">
+          <p role="status" className="text-xs text-amber-300">
+            Resting HR belum valid, jadi zona sementara memakai % HRmaks.
+          </p>
+        </div>
       )}
 
       {showDetected && (
-        <button
-          type="button"
-          onClick={() => onUseDetected(detectedMaxHr)}
-          className="min-h-[44px] w-full rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-left text-xs text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-        >
-          Rekor sesi mencatat HR maks <b>{detectedMaxHr} bpm</b> (lebih tinggi dari Max HR sekarang). Ketuk untuk memakainya.
-        </button>
+        <div className="border-t border-white/[0.08] px-4 py-2.5 sm:px-5">
+          <button
+            type="button"
+            onClick={() => onUseDetected(detectedMaxHr)}
+            className="min-h-[44px] w-full rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-left text-xs tabular-nums text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+          >
+            Rekor sesi mencatat HR maks <b>{detectedMaxHr} bpm</b> (lebih tinggi dari Max HR sekarang). Ketuk untuk memakainya.
+          </button>
+        </div>
       )}
 
       {rows.length === 0 ? (
-        <p className="text-sm text-zinc-400">Isi Max HR pada kartu di atas untuk melihat zona.</p>
+        <p className="border-t border-white/[0.08] px-4 py-3.5 text-sm text-zinc-400 sm:px-5">
+          Isi Max HR pada bagian di atas untuk melihat zona.
+        </p>
       ) : (
-        <ul className="space-y-1.5">
+        <ul className="divide-y divide-white/[0.08] border-t border-white/[0.08]">
           {rows.map((z) => (
             <li
               key={z.zone}
-              className="flex items-center justify-between gap-2 rounded-xl border border-white/5 bg-[#09090B]/80 px-3 py-2 text-xs"
+              className="flex items-center justify-between gap-2 px-4 py-3 text-xs sm:px-5"
             >
-              <div className="flex items-center gap-2">
-                <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${ZONE_BADGE[z.zone]}`}>{z.code}</span>
-                <div>
-                  <div className="font-semibold tabular-nums text-zinc-100">
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${ZONE_BADGE[z.zone]}`}>{z.code}</span>
+                <div className="min-w-0">
+                  <div className="font-mono font-semibold tabular-nums text-zinc-100">
                     {z.min}–{z.max} bpm
                   </div>
-                  <div className="text-[10px] text-zinc-400">
+                  <div className="truncate text-[10px] tabular-nums text-zinc-400">
                     {z.zone === 2
                       ? z.method === 'hrr'
                         ? 'Zona 2 Aerobik (Karvonen HRR 60–70%)'
@@ -112,7 +118,7 @@ export function HrZoneCard({
                   </div>
                 </div>
               </div>
-              <span className="text-right text-[11px] text-zinc-400">{z.name}</span>
+              <span className="shrink-0 text-right text-[11px] text-zinc-400">{z.name}</span>
             </li>
           ))}
         </ul>

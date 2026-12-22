@@ -1,5 +1,5 @@
 import { useRef, useState, type ChangeEvent, type FormEvent } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { clearAll, db, exportBackup, importBackup, type ImportMode } from '../db/database';
 import { markBackupDone } from '../db/backupReminder';
 import { assertBackupFileSize, saveBackupFile, type SaveOutcome } from '../db/backupFile';
@@ -30,7 +30,7 @@ import { Button, Field, PrimaryButton, ScreenHeader, SelectField, StatusPill, To
 
 interface Msg { text: string; ok: boolean }
 
-// Notice menambahkan "✓ " sendiri untuk pesan sukses, jadi teks di sini tanpa tanda centang.
+// Notice menampilkan ikon Lucide Check sendiri untuk pesan sukses.
 const SAVE_MESSAGE: Record<Exclude<SaveOutcome, 'cancelled'>, string> = {
   saved: 'Cadangan berhasil disimpan.',
   shared: 'Cadangan siap disimpan.',
@@ -40,11 +40,12 @@ interface Errs { age?: string; restingHr?: string; maxHr?: string }
 
 function Notice({ msg }: { msg: Msg }) {
   return msg.ok ? (
-    <p role="status" className="rounded-2xl border border-[#BEF264]/25 bg-[#BEF264]/10 px-3 py-2 text-sm font-semibold text-[#BEF264]">
-      ✓ {msg.text}
+    <p role="status" className="flex items-center gap-2 rounded-xl border border-[#C6F432]/25 bg-[#C6F432]/10 px-3 py-2 text-sm font-semibold text-[#C6F432]">
+      <Check size={15} strokeWidth={1.75} className="shrink-0" aria-hidden />
+      <span>{msg.text}</span>
     </p>
   ) : (
-    <p role="alert" className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-400">
+    <p role="alert" className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-sm text-rose-400">
       {msg.text}
     </p>
   );
@@ -281,41 +282,51 @@ export default function Profil({
       )}
 
       {/* Kartu 1: Data Diri & Detak Jantung */}
-      <form onSubmit={save} noValidate className="space-y-4 sport-card p-5" aria-labelledby="profil-data-judul">
-        <h2 id="profil-data-judul" className="font-display text-base font-bold text-white">1. Data Diri &amp; Detak Jantung</h2>
-
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Usia" hint="Tahun" type="number" inputMode="numeric" value={age || ''} onChange={(e) => setAge(Number(e.target.value))} error={errs.age} />
-          <Field label="Resting HR" term="bpm" type="number" inputMode="numeric" value={restingText} onChange={(e) => setRestingText(e.target.value)} error={errs.restingHr} />
+      <form onSubmit={save} noValidate className="sport-card overflow-hidden" aria-labelledby="profil-data-judul">
+        <div className="border-b border-white/[0.08] px-4 py-3.5 sm:px-5">
+          <h2 id="profil-data-judul" className="font-display text-base font-bold text-white">1. Data Diri &amp; Detak Jantung</h2>
         </div>
 
-        <div className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#121216] px-3.5 text-sm font-semibold text-zinc-200">
-          <span>Hitung Max HR otomatis (Tanaka)</span>
-          <ToggleSwitch
-            checked={auto}
-            onChange={setAuto}
-            label="Hitung Max HR otomatis (Tanaka)"
-          />
+        <div className="divide-y divide-white/[0.08]">
+          <div className="grid grid-cols-2 gap-3 px-4 py-3.5 sm:px-5">
+            <Field label="Usia" hint="Tahun" type="number" inputMode="numeric" value={age || ''} onChange={(e) => setAge(Number(e.target.value))} error={errs.age} />
+            <Field label="Resting HR" term="bpm" type="number" inputMode="numeric" value={restingText} onChange={(e) => setRestingText(e.target.value)} error={errs.restingHr} />
+          </div>
+
+          <div className="flex min-h-[56px] items-center justify-between gap-3 px-4 py-3 text-sm font-semibold text-zinc-200 sm:px-5">
+            <span>Hitung Max HR otomatis (Tanaka)</span>
+            <ToggleSwitch
+              checked={auto}
+              onChange={setAuto}
+              label="Hitung Max HR otomatis (Tanaka)"
+            />
+          </div>
+
+          <div className="px-4 py-3.5 sm:px-5">
+            <Field
+              label="Max HR"
+              term="bpm"
+              type="number"
+              inputMode="numeric"
+              disabled={auto}
+              value={auto ? (age > 0 ? String(tanakaMaxHr(age)) : '') : maxHrText}
+              onChange={(e) => setMaxHrText(e.target.value)}
+              error={errs.maxHr}
+            />
+          </div>
+
+          <div className="px-4 py-3.5 sm:px-5">
+            <SelectField label="Jenis kelamin" hint="Dipakai untuk rumus beban latihan (TRIMP)." name="sex" defaultValue={profile?.sex ?? 'male'}>
+              <option value="male">Pria</option>
+              <option value="female">Wanita</option>
+            </SelectField>
+          </div>
+
+          <div className="space-y-3 px-4 py-3.5 sm:px-5">
+            {formMsg && <Notice msg={formMsg} />}
+            <PrimaryButton type="submit">Simpan profil</PrimaryButton>
+          </div>
         </div>
-
-        <Field
-          label="Max HR"
-          term="bpm"
-          type="number"
-          inputMode="numeric"
-          disabled={auto}
-          value={auto ? (age > 0 ? String(tanakaMaxHr(age)) : '') : maxHrText}
-          onChange={(e) => setMaxHrText(e.target.value)}
-          error={errs.maxHr}
-        />
-
-        <SelectField label="Jenis kelamin" hint="Dipakai untuk rumus beban latihan (TRIMP)." name="sex" defaultValue={profile?.sex ?? 'male'}>
-          <option value="male">Pria</option>
-          <option value="female">Wanita</option>
-        </SelectField>
-
-        {formMsg && <Notice msg={formMsg} />}
-        <PrimaryButton type="submit">Simpan profil</PrimaryButton>
       </form>
 
       <HrZoneCard
@@ -328,32 +339,32 @@ export default function Profil({
       />
 
       {/* Kartu 2: Sepatu Lari */}
-      <section className="space-y-3 sport-card p-5" aria-labelledby="shoe-tracker-judul">
-        <div className="flex items-center justify-between gap-2">
+      <section className="sport-card overflow-hidden" aria-labelledby="shoe-tracker-judul">
+        <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3 sm:px-5">
           <h2 id="shoe-tracker-judul" className="font-display text-base font-bold text-white">2. Sepatu Lari</h2>
           <Button
             variant="secondary"
             block={false}
             onClick={() => { setShowAddShoe((v) => !v); setShoeMsg(null); }}
-            className="px-3.5 text-xs"
+            className="min-h-[44px] px-3.5 text-xs"
           >
             {showAddShoe ? 'Tutup' : '+ Tambah'}
           </Button>
         </div>
 
         {activeShoeEntries.length === 0 ? (
-          <p className="sport-subcard p-3 text-xs text-zinc-400">Belum ada sepatu aktif.</p>
+          <p className="px-4 py-4 text-xs text-zinc-400 sm:px-5">Belum ada sepatu aktif.</p>
         ) : (
-          <div className="space-y-2.5">
+          <div className="divide-y divide-white/[0.08]">
             {activeShoeEntries.map((entry) => {
               const style = SHOE_BAR_STYLE[entry.status];
               return (
-                <div key={entry.shoe.id} className="sport-subcard space-y-2.5 p-3.5">
+                <div key={entry.shoe.id} className="space-y-2.5 px-4 py-3.5 sm:px-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="truncate font-display text-sm font-bold text-white">{entry.shoe.name}</span>
                       {entry.shoe.isDefault && (
-                        <span className="shrink-0 rounded-full bg-[#BEF264]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#BEF264]">
+                        <span className="shrink-0 rounded-full bg-[#C6F432]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#C6F432]">
                           Utama
                         </span>
                       )}
@@ -392,7 +403,7 @@ export default function Profil({
                     <form
                       onSubmit={(e) => handleSaveEditKm(e, entry.shoe.id, entry.shoe.name)}
                       noValidate
-                      className="space-y-2 rounded-xl border border-white/10 bg-[#121215] p-3"
+                      className="space-y-2 border-t border-white/[0.08] pt-3"
                     >
                       <Field
                         label="Km Awal"
@@ -418,18 +429,18 @@ export default function Profil({
                   )}
 
                   <div className="flex flex-wrap gap-2 pt-0.5">
-                    <Button variant="secondary" block={false} onClick={() => handleOpenEditKm(entry.shoe.id, entry.shoe.initialKm)} className="px-3 text-xs">
+                    <Button variant="secondary" block={false} onClick={() => handleOpenEditKm(entry.shoe.id, entry.shoe.initialKm)} className="min-h-[44px] px-3 text-xs">
                       Edit KM
                     </Button>
                     {!entry.shoe.isDefault && (
-                      <Button variant="secondary" block={false} onClick={() => handleSetDefaultShoe(entry.shoe.id)} className="px-3 text-xs">
+                      <Button variant="secondary" block={false} onClick={() => handleSetDefaultShoe(entry.shoe.id)} className="min-h-[44px] px-3 text-xs">
                         Utama
                       </Button>
                     )}
-                    <Button variant="secondary" block={false} onClick={() => handleRetireShoe(entry.shoe.id)} className="px-3 text-xs">
+                    <Button variant="secondary" block={false} onClick={() => handleRetireShoe(entry.shoe.id)} className="min-h-[44px] px-3 text-xs">
                       Pensiun
                     </Button>
-                    <Button variant="danger" block={false} onClick={() => handleDeleteShoe(entry.shoe.id)} className="px-3 text-xs">
+                    <Button variant="danger" block={false} onClick={() => handleDeleteShoe(entry.shoe.id)} className="min-h-[44px] px-3 text-xs">
                       Hapus
                     </Button>
                   </div>
@@ -440,7 +451,7 @@ export default function Profil({
         )}
 
         {showAddShoe && (
-          <form onSubmit={handleAddShoe} noValidate className="space-y-3 rounded-2xl border border-white/[0.08] bg-[#18181D]/80 p-3.5">
+          <form onSubmit={handleAddShoe} noValidate className="space-y-3 border-t border-white/[0.08] bg-[#0C0C0E]/40 px-4 py-4 sm:px-5">
             <Field
               label="Nama Sepatu"
               placeholder="Nama sepatu lari"
@@ -455,7 +466,11 @@ export default function Profil({
           </form>
         )}
 
-        {shoeMsg && <Notice msg={shoeMsg} />}
+        {shoeMsg && (
+          <div className="border-t border-white/[0.08] px-4 py-3 sm:px-5">
+            <Notice msg={shoeMsg} />
+          </div>
+        )}
       </section>
 
       {profile && achievements.length > 0 && (
@@ -463,24 +478,26 @@ export default function Profil({
       )}
 
       {/* Kartu 3: Cadangan & Reset Data */}
-      <details className="group sport-card p-5">
-        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-2 font-display text-base font-bold text-white">
-          <span>3. Cadangan & Reset Data</span>
-          <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
+      <details className="group sport-card overflow-hidden">
+        <summary className="flex min-h-[52px] cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 font-display text-base font-bold text-white sm:px-5">
+          <span>3. Cadangan &amp; Reset Data</span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400 transition-transform group-open:rotate-180" strokeWidth={1.75} aria-hidden />
         </summary>
 
-        <div className="mt-3 space-y-3 border-t border-white/[0.06] pt-3">
-          <Button variant="secondary" onClick={() => void exportJson()} disabled={exporting} aria-busy={exporting}>
-            {exporting ? 'Menyimpan…' : 'Ekspor cadangan (.json)'}
-          </Button>
-          <label className="flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-2xl border border-dashed border-white/15 px-4 py-2 text-sm font-semibold text-zinc-300 focus-within:ring-2 focus-within:ring-[#BEF264]">
-            Pulihkan dari cadangan (.json)
-            <input type="file" accept=".json" onChange={pickImport} className="sr-only" />
-          </label>
-          {backupMsg && <Notice msg={backupMsg} />}
+        <div className="divide-y divide-white/[0.08] border-t border-white/[0.08]">
+          <div className="space-y-3 px-4 py-3.5 sm:px-5">
+            <Button variant="secondary" onClick={() => void exportJson()} disabled={exporting} aria-busy={exporting}>
+              {exporting ? 'Menyimpan…' : 'Ekspor cadangan (.json)'}
+            </Button>
+            <label className="flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-xl border border-dashed border-white/15 px-4 py-2 text-sm font-semibold text-zinc-300 transition hover:border-white/25 focus-within:ring-2 focus-within:ring-[#C6F432]">
+              Pulihkan dari cadangan (.json)
+              <input type="file" accept=".json" onChange={pickImport} className="sr-only" />
+            </label>
+            {backupMsg && <Notice msg={backupMsg} />}
+          </div>
 
           {profile && (
-            <div className="border-t border-rose-500/20 pt-3">
+            <div className="px-4 py-3.5 sm:px-5">
               <Button variant="danger" onClick={() => setAskWipe(true)}>Hapus semua data lokal</Button>
             </div>
           )}
@@ -490,24 +507,24 @@ export default function Profil({
       {pendingImport && (
         <ConfirmDialog id="impor" title="Pulihkan dari cadangan?" confirmLabel="Ya, pulihkan" onConfirm={doImport} onCancel={() => setPendingImport(null)}>
           <p>Berkas: <strong>{pendingImport.name}</strong></p>
-          <div role="radiogroup" aria-label="Mode pemulihan" className="mt-2 space-y-2 text-sm">
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-white/10 bg-[#18181D] p-2.5">
+          <div role="radiogroup" aria-label="Mode pemulihan" className="mt-2 divide-y divide-white/[0.08] overflow-hidden rounded-xl border border-white/[0.08] bg-[#151518] text-sm">
+            <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 px-3 py-2.5">
               <input
                 type="radio"
                 name="import-mode"
                 checked={importMode === 'merge'}
                 onChange={() => setImportMode('merge')}
-                className="mt-0.5 h-4 w-4 accent-[#BEF264]"
+                className="mt-0.5 h-4 w-4 accent-[#C6F432] [color-scheme:dark]"
               />
               <span><strong>Gabung</strong> — tambahkan sesi baru, lewati duplikat.</span>
             </label>
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-white/10 bg-[#18181D] p-2.5">
+            <label className="flex min-h-[44px] cursor-pointer items-start gap-2.5 px-3 py-2.5">
               <input
                 type="radio"
                 name="import-mode"
                 checked={importMode === 'replace'}
                 onChange={() => setImportMode('replace')}
-                className="mt-0.5 h-4 w-4 accent-[#BEF264]"
+                className="mt-0.5 h-4 w-4 accent-[#C6F432] [color-scheme:dark]"
               />
               <span><strong>Ganti semua</strong> — hapus sesi saat ini (salinan pengaman diunduh otomatis).</span>
             </label>

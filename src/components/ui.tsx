@@ -62,8 +62,8 @@ export function PrimaryButton(props: Omit<ButtonProps, 'variant'>) {
 /* ----------------------------------------------------------------- Field */
 
 const CONTROL =
-  'mt-1 block min-h-[44px] w-full rounded-2xl border bg-[#121215] px-3.5 py-2 text-zinc-100 tabular-nums ' +
-  'placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#BEF264]/35 disabled:opacity-60';
+  'mt-1 block min-h-[44px] w-full rounded-xl border bg-[#0C0C0E] px-3.5 py-2 text-zinc-100 tabular-nums [color-scheme:dark] ' +
+  'placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#C6F432]/35 disabled:opacity-60';
 
 interface FieldFrameProps {
   label: string;

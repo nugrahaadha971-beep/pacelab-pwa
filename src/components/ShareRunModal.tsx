@@ -370,7 +370,7 @@ export default function ShareRunModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[60] flex flex-col justify-end bg-black/85 sm:items-center sm:justify-center sm:p-4"
+      className="fixed inset-0 z-[100] flex flex-col justify-end bg-black/85 sm:items-center sm:justify-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -379,15 +379,15 @@ export default function ShareRunModal({
         aria-modal="true"
         aria-labelledby="share-poster-judul"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-white/10 bg-[#121216] shadow-2xl sm:rounded-[28px] sm:border"
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-white/[0.08] bg-[#151518] shadow-2xl sm:rounded-[28px] sm:border"
       >
         {/* Header Modal */}
-        <div className="flex shrink-0 items-center justify-between border-b border-white/10 px-5 pb-3 pt-3.5">
-          <div>
-            <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#BEF264] tabular-nums">
+        <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-5 pb-3 pt-3.5">
+          <div className="min-w-0">
+            <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#C6F432] tabular-nums">
               Poster Generator • {ratio === '9:16' ? '1080×1920' : '1080×1350'} PNG
             </span>
-            <h3 id="share-poster-judul" className="font-display text-base font-extrabold text-white">
+            <h3 id="share-poster-judul" className="truncate font-display text-base font-extrabold text-white">
               Bagikan Kartu Hasil Lari
             </h3>
           </div>
@@ -395,25 +395,22 @@ export default function ShareRunModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup share poster"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-[#09090B] text-zinc-300 transition hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
           >
-            <X size={16} aria-hidden />
+            <X size={18} strokeWidth={1.75} aria-hidden />
           </button>
         </div>
 
-        {/* Scrollable Body (pb-10 agar tombol tidak tertutup) */}
-        <div
-          className="min-h-0 flex-1 space-y-3.5 overflow-y-auto px-5 pb-10 pt-3.5"
-          style={{ paddingBottom: 'calc(2.5rem + env(safe-area-inset-bottom))' }}
-        >
+        {/* Scrollable Body */}
+        <div className="min-h-0 flex-1 space-y-3.5 overflow-y-auto overscroll-contain px-5 py-3.5">
           {toastMsg && (
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center gap-2 rounded-2xl border border-[#BEF264]/50 bg-[#171E13] px-3.5 py-2.5 text-xs font-semibold text-white"
+              className="flex items-center gap-2 rounded-xl border border-[#C6F432]/40 bg-[#C6F432]/10 px-3.5 py-2.5 text-xs font-semibold text-white"
             >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#BEF264] text-[#09090B]">
-                <Check size={12} strokeWidth={3} aria-hidden />
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#C6F432] text-[#0C0C0E]">
+                <Check size={12} strokeWidth={1.75} aria-hidden />
               </span>
               <span>{toastMsg}</span>
             </div>
@@ -433,9 +430,9 @@ export default function ShareRunModal({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setTheme(t.id)}
-                  className={`min-h-[38px] rounded-lg px-2 text-[11px] transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  className={`min-h-[44px] rounded-lg px-2 text-[11px] transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
                     active
-                      ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
+                      ? 'bg-[#C6F432] font-extrabold text-[#0C0C0E]'
                       : 'font-bold text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -449,7 +446,7 @@ export default function ShareRunModal({
           <div
             role="group"
             aria-label="Pilih rasio kartu poster"
-            className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-[#09090B] p-1"
+            className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/[0.08] bg-[#0C0C0E] p-1"
           >
             {RATIO_OPTIONS.map((r) => {
               const active = ratio === r.id;
@@ -459,9 +456,9 @@ export default function ShareRunModal({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setRatio(r.id)}
-                  className={`min-h-[36px] rounded-lg px-2 font-mono text-[11px] tabular-nums transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  className={`min-h-[44px] rounded-lg px-2 font-mono text-[11px] tabular-nums transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
                     active
-                      ? 'bg-sky-400 font-extrabold text-[#09090B]'
+                      ? 'bg-sky-400 font-extrabold text-[#0C0C0E]'
                       : 'font-bold text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -619,28 +616,29 @@ export default function ShareRunModal({
             </div>
           </div>
 
-          {/* 2 Action Buttons: Unduh PNG & Share Sheet */}
-          <div className="grid grid-cols-2 gap-2.5 pt-1">
-            <button
-              type="button"
-              disabled={busyMode !== null}
-              onClick={() => void renderCanvasAndExport('download')}
-              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl border border-white/15 bg-[#09090B] px-3 py-2.5 text-xs font-extrabold text-white transition hover:bg-white/10 active:scale-[0.97] disabled:opacity-50"
-            >
-              <Download size={15} aria-hidden />
-              <span>{busyMode === 'download' ? 'Menyimpan...' : 'Unduh PNG'}</span>
-            </button>
+        </div>
 
-            <button
-              type="button"
-              disabled={busyMode !== null}
-              onClick={() => void renderCanvasAndExport('share')}
-              className="flex min-h-[46px] items-center justify-center gap-1.5 rounded-2xl bg-[#BEF264] px-3 py-2.5 text-xs font-extrabold text-[#09090B] shadow-lg shadow-[#BEF264]/20 transition hover:bg-[#d2f88c] active:scale-[0.97] disabled:opacity-50"
-            >
-              <Share2 size={15} aria-hidden />
-              <span>{busyMode === 'share' ? 'Membuka...' : 'Share Sheet'}</span>
-            </button>
-          </div>
+        {/* Sticky Footer: 2 Action Buttons (Unduh PNG & Share Sheet) */}
+        <div className="grid shrink-0 grid-cols-2 gap-2.5 border-t border-white/[0.08] bg-[#151518] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            disabled={busyMode !== null}
+            onClick={() => void renderCanvasAndExport('download')}
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 py-2.5 text-xs font-extrabold text-white transition hover:bg-white/10 active:scale-[0.97] disabled:opacity-50"
+          >
+            <Download size={15} strokeWidth={1.75} aria-hidden />
+            <span>{busyMode === 'download' ? 'Menyimpan...' : 'Unduh PNG'}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={busyMode !== null}
+            onClick={() => void renderCanvasAndExport('share')}
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#C6F432] px-3 py-2.5 text-xs font-extrabold text-[#0C0C0E] transition hover:bg-[#d2f755] active:scale-[0.97] disabled:opacity-50"
+          >
+            <Share2 size={15} strokeWidth={1.75} aria-hidden />
+            <span>{busyMode === 'share' ? 'Membuka...' : 'Share Sheet'}</span>
+          </button>
         </div>
 
         {/* Hidden High-Res Offscreen Canvas (1080×1350 atau 1080×1920) */}
