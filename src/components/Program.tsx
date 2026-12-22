@@ -6,6 +6,7 @@ import {
   Download,
   FileBarChart2,
   Moon,
+  MoreVertical,
   Pencil,
   Plus,
   RefreshCw,
@@ -167,7 +168,28 @@ export default function Program({
   const [deleteDialogProg, setDeleteDialogProg] = useState<CustomProgram | null>(null);
   const [alsoClearTarget, setAlsoClearTarget] = useState(false);
   const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [otherProgramsOpen, setOtherProgramsOpen] = useState(false);
+  const [openMenuProgramId, setOpenMenuProgramId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!openMenuProgramId) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target?.closest('[data-program-menu-root]')) {
+        setOpenMenuProgramId(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenuProgramId(null);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [openMenuProgramId]);
 
   const refreshCustomPrograms = async () => {
     const list = await loadCustomPrograms();
@@ -224,6 +246,15 @@ export default function Program({
     customPrograms.find((p) => p.status === 'active') ??
     null;
   const otherPrograms = customPrograms.filter((p) => p.id !== activeProgram?.id);
+  const isArchivedProgram = (prog: CustomProgram): boolean => {
+    const endIso =
+      prog.endDate && isValidIso(prog.endDate)
+        ? prog.endDate
+        : addDays(getMondayIso(prog.startDate), Math.max(1, prog.totalWeeks) * 7 - 1);
+    return dayNum(endIso) < dayNum(todayIso);
+  };
+  const activeOtherPrograms = otherPrograms.filter((p) => !isArchivedProgram(p));
+  const archivedPrograms = otherPrograms.filter((p) => isArchivedProgram(p));
   const showBuilderPanel = !activeProgram || builderPanelOpen;
 
   const programReport = useMemo(() => {
@@ -844,7 +875,7 @@ export default function Program({
   return (
     <div className="space-y-3">
       {/* Header Ringkas Gabungan: Program Aktif + Target Lomba + Accordion Atur Program */}
-      <section aria-label="Ringkasan Program dan Target Lomba" className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151518]">
+      <section aria-label="Ringkasan Program dan Target Lomba" className="rounded-2xl border border-white/[0.08] bg-[#151518]">
         <div className="flex items-center justify-between gap-2.5 px-4 py-2.5">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
             <h1 className="truncate font-display text-sm font-bold tracking-tight text-white sm:text-base">
@@ -858,7 +889,10 @@ export default function Program({
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setProgramPanelOpen((v) => !v)}
+              onClick={() => {
+                setOpenMenuProgramId(null);
+                setProgramPanelOpen((v) => !v);
+              }}
               aria-expanded={programPanelOpen}
               className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
             >
@@ -926,71 +960,105 @@ export default function Program({
             </div>
 
             {activeProgram ? (
-              <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#BEF264]/25 bg-[#BEF264]/[0.06] px-3.5 py-2.5 text-xs">
-                <div className="min-w-0 flex-1 space-y-1">
-                  <div className="truncate font-semibold text-white">
+              <div className="space-y-3 rounded-xl border border-[#C6F432]/25 bg-[#0C0C0E] p-3.5 text-xs">
+                <div className="space-y-1">
+                  <div className="break-words font-display text-sm font-semibold leading-snug text-white">
                     {activeProgram.name}
                   </div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="font-mono text-[11px] tabular-nums text-zinc-300">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-zinc-400">
+                    <span>
                       {activeProgram.totalWeeks} mgg · Mulai {activeProgram.startDate}
                     </span>
                     {activeProgram.generatorConfig?.mode === 'focus_block' ? (
-                      <span className="inline-flex items-center rounded-md border border-white/15 bg-white/[0.06] px-2 py-0.5 font-mono text-[10px] font-bold text-zinc-300">
-                        Blok Fokus Mandiri (tanpa lomba)
-                      </span>
+                      <span>· Blok Fokus Mandiri</span>
                     ) : validRaceIso ? (
                       <button
                         type="button"
                         onClick={() => setTargetModalOpen(true)}
-                        className="inline-flex items-center rounded-md border border-[#BEF264]/30 bg-[#BEF264]/10 px-2 py-0.5 font-mono text-[10px] font-bold text-[#BEF264] transition hover:bg-[#BEF264]/20"
+                        className="text-left font-medium text-[#C6F432] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                       >
-                        Terhubung ke Target {distanceTitle} • {formatDayMonthYear(validRaceIso)}
+                        · Target {distanceTitle} {formatDayMonthYear(validRaceIso)}
                       </button>
                     ) : null}
                   </div>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setProgramModalState({ open: true, initialProgram: activeProgram })}
-                    aria-label={`Edit ${activeProgram.name}`}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 hover:border-white/30"
-                  >
-                    <Pencil size={12} aria-hidden />
-                    <span>Edit</span>
-                  </button>
+
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setReportModalOpen(true)}
                     aria-label={`Lihat laporan ${activeProgram.name}`}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 hover:border-white/30"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#151518] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                   >
-                    <FileBarChart2 size={12} strokeWidth={1.75} aria-hidden />
+                    <FileBarChart2 size={14} strokeWidth={1.75} aria-hidden />
                     <span>Laporan</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleExportProgram(activeProgram)}
-                    aria-label={`Ekspor JSON ${activeProgram.name}`}
-                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 hover:border-white/30"
-                  >
-                    <Download size={12} aria-hidden />
-                    <span>Ekspor JSON</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCustomProgram(activeProgram)}
-                    aria-label={`Hapus ${activeProgram.name}`}
-                    title="Putuskan tautan / Hapus program"
-                    className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20"
-                  >
-                    <Trash2 size={13} aria-hidden />
-                  </button>
+
+                  <div className="relative shrink-0" data-program-menu-root>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOpenMenuProgramId((prev) =>
+                          prev === activeProgram.id ? null : activeProgram.id,
+                        )
+                      }
+                      aria-label={`Menu opsi ${activeProgram.name}`}
+                      aria-haspopup="menu"
+                      aria-expanded={openMenuProgramId === activeProgram.id}
+                      className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#151518] text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                    >
+                      <MoreVertical size={16} strokeWidth={1.75} aria-hidden />
+                    </button>
+
+                    {openMenuProgramId === activeProgram.id && (
+                      <div
+                        role="menu"
+                        aria-label={`Opsi untuk ${activeProgram.name}`}
+                        className="absolute right-0 top-full z-30 mt-1.5 w-44 divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#151518] shadow-xl"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuProgramId(null);
+                            setProgramModalState({ open: true, initialProgram: activeProgram });
+                          }}
+                          className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.04] hover:text-white"
+                        >
+                          <Pencil size={14} strokeWidth={1.75} aria-hidden />
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuProgramId(null);
+                            void handleExportProgram(activeProgram);
+                          }}
+                          className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.04] hover:text-white"
+                        >
+                          <Download size={14} strokeWidth={1.75} aria-hidden />
+                          <span>Ekspor JSON</span>
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setOpenMenuProgramId(null);
+                            handleDeleteCustomProgram(activeProgram);
+                          }}
+                          className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
+                        >
+                          <Trash2 size={14} strokeWidth={1.75} aria-hidden />
+                          <span>Hapus</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-white/15 bg-[#18181D]/60 px-3.5 py-3 text-xs text-zinc-300">
+              <div className="rounded-xl border border-dashed border-white/[0.12] bg-[#0C0C0E] px-3.5 py-3 text-xs text-zinc-300">
                 Belum ada program aktif. Susun jadwal baru di bawah atau impor berkas JSON.
               </div>
             )}
@@ -1085,73 +1153,224 @@ export default function Program({
               />
             )}
 
-            {/* Daftar Program Lainnya (hanya tampil bila >1 program tersimpan) */}
+            {/* Daftar Program Lainnya & Arsip (terlipat default agar panel ringkas di 390px) */}
             {otherPrograms.length > 0 && (
-              <div>
-                <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-zinc-400">
-                  Program Lainnya ({otherPrograms.length})
-                </h3>
-                <div className="space-y-2">
-                  {otherPrograms.map((prog) => (
-                    <div
-                      key={prog.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#18181D] px-3.5 py-2.5"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-bold text-white">
-                          {prog.name}
-                          {prog.status === 'completed' ? ' · Selesai' : ''}
-                        </div>
-                        <div className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
-                          {prog.totalWeeks} mgg · Mulai {prog.startDate}
-                        </div>
-                      </div>
+              <div className="border-t border-white/[0.08] pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpenMenuProgramId(null);
+                    setOtherProgramsOpen((v) => !v);
+                  }}
+                  aria-expanded={otherProgramsOpen}
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left text-xs font-semibold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                >
+                  <span className="tabular-nums">Program Lainnya ({otherPrograms.length})</span>
+                  <ChevronDown
+                    size={16}
+                    strokeWidth={1.75}
+                    className={`shrink-0 text-zinc-400 transition-transform ${otherProgramsOpen ? 'rotate-180' : ''}`}
+                    aria-hidden
+                  />
+                </button>
 
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            activateAndApplyProgram(
-                              prog,
-                              `Program "${prog.name}" diaktifkan kembali.`,
-                            )
-                          }
-                          className="min-h-[34px] rounded-lg border border-[#BEF264]/40 bg-[#BEF264]/10 px-2.5 text-xs font-bold text-[#BEF264]"
-                        >
-                          Aktifkan
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setProgramModalState({ open: true, initialProgram: prog })
-                          }
-                          aria-label={`Edit ${prog.name}`}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/10 bg-[#121215] px-2.5 text-xs font-semibold text-zinc-300 hover:text-white"
-                        >
-                          <Pencil size={12} aria-hidden />
-                          <span>Edit</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleExportProgram(prog)}
-                          aria-label={`Ekspor JSON ${prog.name}`}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-white/10 bg-[#121215] px-2.5 text-xs font-semibold text-zinc-300 hover:text-white"
-                        >
-                          <Download size={12} aria-hidden />
-                          <span>Ekspor</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteCustomProgram(prog)}
-                          aria-label={`Hapus ${prog.name}`}
-                          className="inline-flex h-[34px] w-[34px] items-center justify-center rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20"
-                        >
-                          <Trash2 size={12} aria-hidden />
-                        </button>
+                {otherProgramsOpen && (
+                  <div className="mt-1 space-y-3">
+                    {activeOtherPrograms.length > 0 && (
+                      <div className="divide-y divide-white/[0.08]">
+                        {activeOtherPrograms.map((prog) => (
+                          <div
+                            key={prog.id}
+                            className="flex items-center justify-between gap-2.5 py-3"
+                          >
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="break-words text-xs font-semibold leading-snug text-zinc-100">
+                                {prog.name}
+                                {prog.status === 'completed' ? ' · Selesai' : ''}
+                              </div>
+                              <div className="text-[11px] tabular-nums text-zinc-400">
+                                {prog.totalWeeks} mgg · Mulai {prog.startDate}
+                              </div>
+                            </div>
+
+                            <div className="relative flex shrink-0 items-center gap-1.5" data-program-menu-root>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  activateAndApplyProgram(
+                                    prog,
+                                    `Program "${prog.name}" diaktifkan kembali.`,
+                                  )
+                                }
+                                className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-[#C6F432]/35 bg-[#C6F432]/10 px-3 text-xs font-semibold text-[#C6F432] transition hover:bg-[#C6F432]/20"
+                              >
+                                Aktifkan
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setOpenMenuProgramId((prev) =>
+                                    prev === prog.id ? null : prog.id,
+                                  )
+                                }
+                                aria-label={`Menu opsi ${prog.name}`}
+                                aria-haspopup="menu"
+                                aria-expanded={openMenuProgramId === prog.id}
+                                className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/20 hover:text-white"
+                              >
+                                <MoreVertical size={16} strokeWidth={1.75} aria-hidden />
+                              </button>
+
+                              {openMenuProgramId === prog.id && (
+                                <div
+                                  role="menu"
+                                  aria-label={`Opsi untuk ${prog.name}`}
+                                  className="absolute right-0 top-full z-30 mt-1.5 w-44 divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#151518] shadow-xl"
+                                >
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenMenuProgramId(null);
+                                      setProgramModalState({ open: true, initialProgram: prog });
+                                    }}
+                                    className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.04] hover:text-white"
+                                  >
+                                    <Pencil size={14} strokeWidth={1.75} aria-hidden />
+                                    <span>Edit</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenMenuProgramId(null);
+                                      void handleExportProgram(prog);
+                                    }}
+                                    className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.04] hover:text-white"
+                                  >
+                                    <Download size={14} strokeWidth={1.75} aria-hidden />
+                                    <span>Ekspor JSON</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    role="menuitem"
+                                    onClick={() => {
+                                      setOpenMenuProgramId(null);
+                                      handleDeleteCustomProgram(prog);
+                                    }}
+                                    className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
+                                  >
+                                    <Trash2 size={14} strokeWidth={1.75} aria-hidden />
+                                    <span>Hapus</span>
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        ))}
                       </div>
-                    </div>
-                  ))}
-                </div>
+                    )}
+
+                    {archivedPrograms.length > 0 && (
+                      <div className="space-y-1 border-t border-white/[0.08] pt-3">
+                        <div className="text-xs font-medium tabular-nums text-zinc-400">
+                          Arsip ({archivedPrograms.length})
+                        </div>
+                        <div className="divide-y divide-white/[0.08]">
+                          {archivedPrograms.map((prog) => (
+                            <div
+                              key={prog.id}
+                              className="flex items-center justify-between gap-2.5 py-3"
+                            >
+                              <div className="min-w-0 flex-1 space-y-0.5">
+                                <div className="break-words text-xs font-semibold leading-snug text-zinc-300">
+                                  {prog.name}
+                                </div>
+                                <div className="text-[11px] tabular-nums text-zinc-400">
+                                  {prog.totalWeeks} mgg · Mulai {prog.startDate}
+                                </div>
+                              </div>
+
+                              <div className="relative flex shrink-0 items-center gap-1.5" data-program-menu-root>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    activateAndApplyProgram(
+                                      prog,
+                                      `Program "${prog.name}" diaktifkan kembali.`,
+                                    )
+                                  }
+                                  className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-white/[0.12] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white"
+                                >
+                                  Aktifkan
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setOpenMenuProgramId((prev) =>
+                                      prev === prog.id ? null : prog.id,
+                                    )
+                                  }
+                                  aria-label={`Menu opsi ${prog.name}`}
+                                  aria-haspopup="menu"
+                                  aria-expanded={openMenuProgramId === prog.id}
+                                  className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/20 hover:text-white"
+                                >
+                                  <MoreVertical size={16} strokeWidth={1.75} aria-hidden />
+                                </button>
+
+                                {openMenuProgramId === prog.id && (
+                                  <div
+                                    role="menu"
+                                    aria-label={`Opsi untuk ${prog.name}`}
+                                    className="absolute right-0 top-full z-30 mt-1.5 w-44 divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-[#151518] shadow-xl"
+                                  >
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenMenuProgramId(null);
+                                        setProgramModalState({ open: true, initialProgram: prog });
+                                      }}
+                                      className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.04] hover:text-white"
+                                    >
+                                      <Pencil size={14} strokeWidth={1.75} aria-hidden />
+                                      <span>Edit</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenMenuProgramId(null);
+                                        void handleExportProgram(prog);
+                                      }}
+                                      className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-xs font-medium text-zinc-200 transition hover:bg-white/[0.04] hover:text-white"
+                                    >
+                                      <Download size={14} strokeWidth={1.75} aria-hidden />
+                                      <span>Ekspor JSON</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setOpenMenuProgramId(null);
+                                        handleDeleteCustomProgram(prog);
+                                      }}
+                                      className="flex min-h-[44px] w-full items-center gap-2.5 px-3.5 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
+                                    >
+                                      <Trash2 size={14} strokeWidth={1.75} aria-hidden />
+                                      <span>Hapus</span>
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>
