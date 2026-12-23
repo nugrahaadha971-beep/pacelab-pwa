@@ -166,6 +166,25 @@ test('evaluateProgramProgression menerapkan urutan aturan: ACWR > 1.30 -> deload
 test('applyProgramProgressionDecision: Terima/Tolak, Deload -15%, & Naik Level hanya ubah 1 variabel', () => {
   const prog = instantiatePreset8020('beginner_80_20', '2026-10-05');
   const origDay = prog.weeks[0].days.find((d) => d.dayOfWeek === 6)!; // Long run 4.2 km
+  assert.equal(origDay.targetPaceMinSecPerKm, null);
+  assert.equal(origDay.targetPaceMaxSecPerKm, null);
+
+  const progWithPace = {
+    ...prog,
+    weeks: prog.weeks.map((w, wi) =>
+      wi !== 0
+        ? w
+        : {
+            ...w,
+            days: w.days.map((d) =>
+              d.dayOfWeek === 6
+                ? { ...d, targetPaceMinSecPerKm: 560, targetPaceMaxSecPerKm: 620 }
+                : d,
+            ),
+          },
+    ),
+  };
+  const origPaceDay = progWithPace.weeks[0].days.find((d) => d.dayOfWeek === 6)!;
 
   const baseEval = {
     status: 'level_up' as const,
@@ -197,7 +216,7 @@ test('applyProgramProgressionDecision: Terima/Tolak, Deload -15%, & Naik Level h
   assert.equal(rejected.nextProgram, null);
 
   // Terima Naik Level (Volume +9% saja, pace tidak berubah)
-  const upVol = applyProgramProgressionDecision(prog, baseEval, {
+  const upVol = applyProgramProgressionDecision(progWithPace, baseEval, {
     action: 'accept',
     levelUpMode: 'volume',
     nextStartDate: '2026-11-16',
@@ -205,21 +224,19 @@ test('applyProgramProgressionDecision: Terima/Tolak, Deload -15%, & Naik Level h
   const volDay = upVol.nextProgram!.weeks[0].days.find((d) => d.dayOfWeek === 6)!;
   assert.equal(upVol.completedSource.status, 'completed');
   assert.equal(upVol.nextProgram!.generationLevel, 2);
-  assert.ok((volDay.distanceKm ?? 0) > (origDay.distanceKm ?? 0));
-  assert.equal(volDay.targetPaceMinSecPerKm, origDay.targetPaceMinSecPerKm);
+  assert.ok((volDay.distanceKm ?? 0) > (origPaceDay.distanceKm ?? 0));
+  assert.equal(volDay.targetPaceMinSecPerKm, origPaceDay.targetPaceMinSecPerKm);
 
   // Terima Naik Level (Pace -8 dtk/km saja, volume tidak berubah)
-  const upPace = applyProgramProgressionDecision(prog, baseEval, {
+  const upPace = applyProgramProgressionDecision(progWithPace, baseEval, {
     action: 'accept',
     levelUpMode: 'pace',
     nextStartDate: '2026-11-16',
   });
   const paceDay = upPace.nextProgram!.weeks[0].days.find((d) => d.dayOfWeek === 6)!;
-  assert.equal(paceDay.distanceKm, origDay.distanceKm);
-  assert.equal(
-    paceDay.targetPaceMinSecPerKm,
-    (origDay.targetPaceMinSecPerKm ?? 0) - 8,
-  );
+  assert.equal(paceDay.distanceKm, origPaceDay.distanceKm);
+  assert.equal(paceDay.targetPaceMinSecPerKm, 552);
+  assert.equal(paceDay.targetPaceMaxSecPerKm, 612);
 
   // Terima Naik Tier (Beginner -> Intermediate)
   const upTier = applyProgramProgressionDecision(prog, baseEval, {

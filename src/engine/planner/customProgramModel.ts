@@ -589,6 +589,7 @@ export function customProgramToPlanSessions(
 
       const id = `cp-${program.id}-w${week.weekNumber}-d${day.dayOfWeek}-${date}`;
       const structuredSteps = customDayToWorkoutBlocks(day, id, preferHrZone, maxHr, restingHr ?? null);
+      const hasPace = pace != null;
       const paceForEstimate = pace ? Math.round((pace[0] + pace[1]) / 2) : 390;
       const blocksSummary =
         structuredSteps.length > 0
@@ -603,11 +604,11 @@ export function customProgramToPlanSessions(
           ? (blocksSummary?.durationMin ?? day.durationMin)
           : day.durationMin;
       const effectiveDistanceKm =
-        !isFixedTargetSession && blocksSummary && blocksSummary.distanceKm > 0
+        !isFixedTargetSession && hasPace && blocksSummary && blocksSummary.distanceKm > 0
           ? blocksSummary.distanceKm
           : day.distanceKm != null && day.distanceKm > 0
             ? day.distanceKm
-            : (blocksSummary?.distanceKm ?? null);
+            : null;
 
       sessions.push(
         buildCustomSessionRecord(

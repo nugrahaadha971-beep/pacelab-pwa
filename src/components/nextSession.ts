@@ -3,15 +3,15 @@ import { currentVdot, defaultWeeklyKmFor, distanceToKm, velocityFor, ZONE_FRACTI
 import { predictRaceDistance } from '../engine/core/racePrediction.ts';
 import { fmtKm, fmtPace, fmtRangeKm } from '../engine/format.ts';
 import { nearestRow, paceSecPerKm } from '../engine/core/pace.ts';
-import { hrRange, resolveMaxHr } from '../engine/core/hrZones.ts';
+import { hrRange, resolveMaxHr, zoneRestingHr } from '../engine/core/hrZones.ts';
 import { calcWeeklyVolumeKm28, safeDivide } from '../engine/analytics/workloadBase.ts';
 import {
   applyAcceptedSuggestions,
   buildAdaptiveSuggestions,
   evaluateAdaptation,
   gatherAdaptiveInput,
-  weekPace,
 } from '../engine/planner/adaptiveEngine.ts';
+import { resolveZoneHistoryPace } from '../engine/planner/programBuilder.ts';
 import {
   applyScheduleState, buildPlan, completedIds, dayNum, flattenPlan, formatDayMonth, isoFromLocal, isoFromRaceTs,
 } from '../engine/planner/schedule.ts';
@@ -234,9 +234,15 @@ export function buildNextSessionView(
   if (!isRest) {
     if (s.pace) {
       paceText = s.pace[0] === s.pace[1] ? fmtKm(s.pace[0]) : `${fmtPace(s.pace[0])}–${fmtPace(s.pace[1])} /km`;
-    } else if (easy) paceText = fmtRangeKm(easyPace + (s.paceDeltaSec ?? 0));
-    else if (s.kind === 'race') paceText = fmtKm(targetPace);
-    else if (currentPace != null) paceText = fmtKm(weekPace(currentPace, targetPace, s.weekNo, totalWeeks));
+    } else if (s.kind === 'race') {
+      paceText = fmtKm(targetPace);
+    } else if (easy && maxHr != null && maxHr > 0) {
+      const restHr = zoneRestingHr(profile);
+      const historyMid = resolveZoneHistoryPace(workouts, [2], maxHr, restHr, now);
+      if (historyMid != null) {
+        paceText = fmtRangeKm(historyMid + (s.paceDeltaSec ?? 0));
+      }
+    }
   }
 
   const fallbackHr = s.zone ? hrRange(s.zone, maxHr) : hrRange(easy ? 'easy' : s.kind === 'race' ? 'race' : 'interval', maxHr);

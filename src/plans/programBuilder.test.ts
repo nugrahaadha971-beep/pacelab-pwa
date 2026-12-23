@@ -22,9 +22,12 @@ import {
 } from './programBuilder.ts';
 import {
   customProgramToPlanSessions,
+  makeDefaultActiveDay,
   normalizeCustomProgram,
 } from './customProgramModel.ts';
 import { resolveCustomDayHrZone } from './customProgramBlocks.ts';
+import { PRESET_8020_TIERS } from '../engine/planner/templates/preset8020Templates.ts';
+import { BEGINNER_80_20_TEMPLATE } from '../engine/planner/templates/beginner8020Template.ts';
 import { getDisplayZoneBpm } from './workoutTypes.ts';
 import { DEFAULT_SCHEDULE_STATE, normalizeScheduleState } from './scheduleMutations.ts';
 import { isValidIso, weekdayOf } from './scheduleDates.ts';
@@ -530,4 +533,164 @@ test('BH-10: batas HR sesi tersimpan (long/tempo/race_pace) memakai getDisplayZo
   assert.ok(longRun.targetHrMax! < tempo.targetHrMin!, `Z2 max ${longRun.targetHrMax} harus < Z3 min ${tempo.targetHrMin}`);
   assert.ok(z3Display[1] < racePace.targetHrMin!, `Z3 max ${z3Display[1]} harus < Z4 min ${racePace.targetHrMin}`);
 });
+
+test('Decouple targetTimeSec: perubahan targetTimeSec (2700→1800→1500) tidak mengubah pace, HR, durasi, atau jarak sesi latihan', () => {
+  const cfg: ProgramGeneratorConfig = {
+    ...defaultConfigFromPreset('5k_target_3d'),
+    mode: 'target_race',
+    weeks: 8,
+    focusPrimary: 'tempo',
+    focusSecondary: 'vo2max',
+    hardPairMode: 'alternate_1_1',
+    includeOptionalDay: true,
+  };
+  const targets = [2700, 1800, 1500];
+  const snapshots = targets.map((targetTimeSec) => {
+    const prog = generateFlexibleProgram({
+      config: cfg,
+      profile: { ...BASE_PROFILE, targetTimeSec },
+      workouts: SAMPLE_WORKOUTS,
+      todayIso: TODAY_ISO,
+      now: NOW_MS,
+    });
+    return prog.weeks
+      .flatMap((w) => w.days)
+      .filter((d) => d.sessionType !== 'rest' && d.sessionType !== 'race' && !d.checkpointRole)
+      .map((d) => ({
+        title: d.title,
+        sessionType: d.sessionType,
+        targetPaceMinSecPerKm: d.targetPaceMinSecPerKm,
+        targetPaceMaxSecPerKm: d.targetPaceMaxSecPerKm,
+        targetHrMin: d.targetHrMin,
+        targetHrMax: d.targetHrMax,
+        durationMin: d.durationMin,
+        distanceKm: d.distanceKm,
+      }));
+  });
+
+  assert.ok(snapshots[0].length > 0);
+  assert.deepEqual(snapshots[1], snapshots[0]);
+  assert.deepEqual(snapshots[2], snapshots[0]);
+
+  // Pastikan pula tidak ada pace/jarak buatan saat riwayat kosong pada mode target_race
+  const emptySnapshots = targets.map((targetTimeSec) => {
+    const prog = generateFlexibleProgram({
+      config: cfg,
+      profile: { ...BASE_PROFILE, targetTimeSec },
+      workouts: [],
+      todayIso: TODAY_ISO,
+      now: NOW_MS,
+    });
+    return prog.weeks
+      .flatMap((w) => w.days)
+      .filter((d) => d.sessionType !== 'rest' && d.sessionType !== 'race' && !d.checkpointRole);
+  });
+
+  const easyEmpty = emptySnapshots[0].find((d) => d.sessionType === 'easy_z2');
+  assert.ok(easyEmpty, 'Harus ada sesi easy_z2');
+  assert.deepEqual(
+    [easyEmpty.targetHrMin, easyEmpty.targetHrMax],
+    getDisplayZoneBpm(2, BASE_PROFILE.maxHr, BASE_PROFILE.restingHr),
+  );
+  assert.equal(easyEmpty.targetPaceMinSecPerKm, null);
+  assert.equal(easyEmpty.targetPaceMaxSecPerKm, null);
+  assert.equal(easyEmpty.distanceKm, null);
+
+  for (const list of emptySnapshots) {
+    for (const d of list) {
+      assert.equal(d.targetPaceMinSecPerKm, null);
+      assert.equal(d.targetPaceMaxSecPerKm, null);
+      assert.equal(d.distanceKm, null);
+    }
+  }
+  assert.deepEqual(emptySnapshots[1], emptySnapshots[0]);
+  assert.deepEqual(emptySnapshots[2], emptySnapshots[0]);
+});
+
+test('Riwayat 60 hari zona HR: Easy Z2 mengambil median pace aktual Z2 dan mengabaikan Z4 serta lari >60 hari', () => {
+  // BASE_PROFILE maxHr 190 / restingHr 55 (HRR) -> display Z2 sekitar [136, 149]
+  const z2Display = getDisplayZoneBpm(2, BASE_PROFILE.maxHr, BASE_PROFILE.restingHr);
+  const z2MidHr = Math.round((z2Display[0] + z2Display[1]) / 2);
+  const z4Display = getDisplayZoneBpm(4, BASE_PROFILE.maxHr, BASE_PROFILE.restingHr);
+
+  const mixedWorkouts: Workout[] = [
+    // Valid Z2 <= 60 hari: pace 580, 600, 620 -> median 600
+    { ...makeWorkout(5, 5, 2900), avgHr: z2MidHr, avgPaceSecPerKm: 580 },
+    { ...makeWorkout(15, 5, 3000), avgHr: z2MidHr, avgPaceSecPerKm: 600 },
+    { ...makeWorkout(40, 5, 3100), avgHr: z2MidHr, avgPaceSecPerKm: 620 },
+    // Z4 dalam 60 hari -> HARUS diabaikan untuk Easy Z2
+    { ...makeWorkout(3, 5, 1500), avgHr: z4Display[0] + 2, avgPaceSecPerKm: 300, workoutType: 'tempo' },
+    // Z2 terlalu lama (> 60 hari) -> HARUS diabaikan
+    { ...makeWorkout(75, 5, 2000), avgHr: z2MidHr, avgPaceSecPerKm: 400 },
+    { ...makeWorkout(90, 5, 2000), avgHr: z2MidHr, avgPaceSecPerKm: 400 },
+  ];
+
+  const prog = generateFlexibleProgram({
+    config: {
+      ...defaultConfigFromPreset('5k_target_3d'),
+      mode: 'focus_block',
+      weeks: 4,
+    },
+    profile: { ...BASE_PROFILE, targetTimeSec: 1500 }, // 5:00/km tidak boleh bocor ke Easy Z2
+    workouts: mixedWorkouts,
+    todayIso: TODAY_ISO,
+    now: NOW_MS,
+  });
+
+  const easyDay = prog.weeks.flatMap((w) => w.days).find((d) => d.sessionType === 'easy_z2');
+  assert.ok(easyDay, 'Harus ada sesi easy_z2');
+  assert.equal(easyDay.targetPaceMinSecPerKm, Math.round(600 * 0.96)); // 576
+  assert.equal(easyDay.targetPaceMaxSecPerKm, Math.round(600 * 1.04)); // 624
+});
+
+test('Template & default hari aktif tidak menyimpan pace latihan hardcoded dan sesi tanpa pace mempertahankan distanceKm: null', () => {
+  const sessionTypes = ['easy_z2', 'run_walk', 'quality_8020', 'tempo', 'long_run', 'recovery', 'race'] as const;
+  for (const type of sessionTypes) {
+    const day = makeDefaultActiveDay(2, type);
+    assert.equal(day.targetPaceMinSecPerKm, null, `makeDefaultActiveDay(${type}) min pace harus null`);
+    assert.equal(day.targetPaceMaxSecPerKm, null, `makeDefaultActiveDay(${type}) max pace harus null`);
+    if (type !== 'race') {
+      assert.equal(day.distanceKm, null, `makeDefaultActiveDay(${type}) distanceKm harus null`);
+    }
+  }
+
+  for (const preset of PRESET_8020_TIERS) {
+    assert.equal(preset.paceRangeLowSecPerKm, null, `${preset.id} paceRangeLowSecPerKm harus null`);
+    assert.equal(preset.paceRangeHighSecPerKm, null, `${preset.id} paceRangeHighSecPerKm harus null`);
+    for (const week of preset.weeks) {
+      for (const day of week.days) {
+        assert.equal(day.targetPaceMinSecPerKm, null, `${preset.id} W${week.weekNumber} ${day.title} min pace`);
+        assert.equal(day.targetPaceMaxSecPerKm, null, `${preset.id} W${week.weekNumber} ${day.title} max pace`);
+      }
+    }
+  }
+
+  for (const week of BEGINNER_80_20_TEMPLATE.weeks) {
+    for (const day of week.days) {
+      for (const step of day.steps) {
+        assert.equal(step.targetPaceMinSecPerKm, null, `BEGINNER W${week.weekNumber} ${day.title} step min pace`);
+        assert.equal(step.targetPaceMaxSecPerKm, null, `BEGINNER W${week.weekNumber} ${day.title} step max pace`);
+      }
+    }
+  }
+
+  const prog = generateFlexibleProgram({
+    config: {
+      ...defaultConfigFromPreset('5k_target_3d'),
+      mode: 'focus_block',
+      weeks: 4,
+    },
+    profile: BASE_PROFILE,
+    workouts: [],
+    todayIso: TODAY_ISO,
+    now: NOW_MS,
+  });
+  const sessions = customProgramToPlanSessions(prog, BASE_PROFILE.maxHr, BASE_PROFILE.restingHr);
+  assert.ok(sessions.length > 0);
+  for (const s of sessions) {
+    assert.equal(s.pace ?? null, null);
+    assert.equal(s.distanceKm, null);
+  }
+});
+
 

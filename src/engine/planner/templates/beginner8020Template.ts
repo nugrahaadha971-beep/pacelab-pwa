@@ -9,8 +9,8 @@ export interface WorkoutIntervalStep {
   durationSec: number;
   targetHrMin: number;
   targetHrMax: number;
-  targetPaceMinSecPerKm: number;
-  targetPaceMaxSecPerKm: number;
+  targetPaceMinSecPerKm: number | null;
+  targetPaceMaxSecPerKm: number | null;
   instruction: string;
 }
 
@@ -60,8 +60,8 @@ const WARMUP_3M: WorkoutIntervalStep = {
   durationSec: 180,
   targetHrMin: 105,
   targetHrMax: 124,
-  targetPaceMinSecPerKm: 660, // 11:00/km
-  targetPaceMaxSecPerKm: 750, // 12:30/km
+  targetPaceMinSecPerKm: null,
+  targetPaceMaxSecPerKm: null,
   instruction: 'Jalan santai pemanasan, napas lewat hidung.',
 };
 
@@ -70,8 +70,8 @@ const COOLDOWN_3M: WorkoutIntervalStep = {
   durationSec: 180,
   targetHrMin: 105,
   targetHrMax: 124,
-  targetPaceMinSecPerKm: 660,
-  targetPaceMaxSecPerKm: 750,
+  targetPaceMinSecPerKm: null,
+  targetPaceMaxSecPerKm: null,
   instruction: 'Jalan santai pendinginan hingga detak jantung turun.',
 };
 
@@ -107,8 +107,8 @@ function buildRunWalkZ2(
         durationSec: runSec,
         targetHrMin: 125,
         targetHrMax: maxHr,
-        targetPaceMinSecPerKm: 555, // 09:15/km
-        targetPaceMaxSecPerKm: 630, // 10:30/km
+        targetPaceMinSecPerKm: null,
+        targetPaceMaxSecPerKm: null,
         instruction: `Shuffle jog pelan (langkah pendek). Set Garmin High HR Alert di ${maxHr + 1} bpm.`,
       },
       {
@@ -116,8 +116,8 @@ function buildRunWalkZ2(
         durationSec: walkSec,
         targetHrMin: 105,
         targetHrMax: 125,
-        targetPaceMinSecPerKm: 660,
-        targetPaceMaxSecPerKm: 720,
+        targetPaceMinSecPerKm: null,
+        targetPaceMaxSecPerKm: null,
         instruction: 'Jalan kaki aktif sampai napas dan HR stabil kembali.',
       },
       COOLDOWN_3M,
@@ -151,8 +151,8 @@ function buildQuality20(
         durationSec: workSec,
         targetHrMin: hrMin,
         targetHrMax: hrMax,
-        targetPaceMinSecPerKm: 435, // 07:15/km
-        targetPaceMaxSecPerKm: 495, // 08:15/km
+        targetPaceMinSecPerKm: null,
+        targetPaceMaxSecPerKm: null,
         instruction: `Joging bertenaga ke zona ${hrMin}–${hrMax} bpm (bukan sprint maksimal).`,
       },
       {
@@ -160,8 +160,8 @@ function buildQuality20(
         durationSec: walkSec,
         targetHrMin: 105,
         targetHrMax: 128,
-        targetPaceMinSecPerKm: 660,
-        targetPaceMaxSecPerKm: 750,
+        targetPaceMinSecPerKm: null,
+        targetPaceMaxSecPerKm: null,
         instruction: 'Jalan santai pemulihan penuh sebelum repetisi berikutnya.',
       },
       COOLDOWN_4M,
@@ -209,8 +209,8 @@ const EASY_WALK_RABU: DaySessionTemplate = {
       durationSec: 1200,
       targetHrMin: 115,
       targetHrMax: 130,
-      targetPaceMinSecPerKm: 660,
-      targetPaceMaxSecPerKm: 720,
+      targetPaceMinSecPerKm: null,
+      targetPaceMaxSecPerKm: null,
       instruction: 'Jalan cepat ritme konstan untuk sirkulasi pemulihan.',
     },
   ],
@@ -231,8 +231,8 @@ const RECOVERY_MINGGU = (durationMin = 20): DaySessionTemplate => ({
       durationSec: durationMin * 60,
       targetHrMin: 105,
       targetHrMax: 122,
-      targetPaceMinSecPerKm: 690,
-      targetPaceMaxSecPerKm: 750,
+      targetPaceMinSecPerKm: null,
+      targetPaceMaxSecPerKm: null,
       instruction: 'Jalan santai pemulihan pasca sesi utama Sabtu.',
     },
   ],
@@ -366,8 +366,8 @@ export const BEGINNER_80_20_TEMPLATE: ProgramTemplate8020 = {
               durationSec: 1440, // 24 menit bebas run-walk Z2
               targetHrMin: 128,
               targetHrMax: 144,
-              targetPaceMinSecPerKm: 540, // 09:00/km
-              targetPaceMaxSecPerKm: 615, // 10:15/km
+              targetPaceMinSecPerKm: null,
+              targetPaceMaxSecPerKm: null,
               instruction: 'Atur rasio joging-jalan secara alami sambil menjaga Avg HR ≤ 144 bpm.',
             },
             COOLDOWN_3M,
@@ -419,8 +419,8 @@ export function adaptBeginnerSessionBySleepScore(
           durationSec: 1200,
           targetHrMin: recHrMin,
           targetHrMax: recHrMax,
-          targetPaceMinSecPerKm: 690,
-          targetPaceMaxSecPerKm: 750,
+          targetPaceMinSecPerKm: null,
+          targetPaceMaxSecPerKm: null,
           instruction: `Sleep Score < ${SLEEP_LOW_THRESHOLD}: tunda intensitas tinggi, fokus pemulihan ringan.`,
         },
       ],

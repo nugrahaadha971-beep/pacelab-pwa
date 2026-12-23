@@ -586,7 +586,7 @@ test('structuredSteps: parsing WU/CD dari notes, fallback dinamis (bukan 3:00 Z1
   const tue = sessions.find((s) => weekdayOf(s.date) === 2)!;
   assert.deepEqual(tue.hr, [168, 182]);
   assert.equal(tue.durationMin, 27);
-  assert.ok((tue.distanceKm ?? 0) > 0);
+  assert.equal(tue.distanceKm, null);
   assert.equal(tue.structuredSteps?.length, 3);
   const [tueWu, tueRep, tueCd] = tue.structuredSteps!;
   assert.equal(tueWu.type, 'step');

@@ -493,9 +493,12 @@ export type ProgramPaceSource = 'target_race' | 'history' | 'hr_rpe';
 
 const PACE_SOURCE_LABEL: Record<ProgramPaceSource, string> = {
   target_race: 'Target Aktif',
-  history: 'Kondisi lari saat ini (riwayat)',
+  history: 'Riwayat aktual zona HR',
   hr_rpe: 'Panduan HR + RPE',
 };
+
+const SIXTY_DAYS_MS = 60 * 86_400_000;
+const MIN_HISTORY_SAMPLES = 2;
 
 function calcMedianNumber(values: readonly number[]): number | null {
   if (values.length === 0) return null;
@@ -506,123 +509,174 @@ function calcMedianNumber(values: readonly number[]): number | null {
     : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-function resolveCurrentFitnessEasyPace(
+function getZoneBoundsSpan(
+  zones: readonly HrZoneNumber[],
+  maxHr: number,
+  restingHr: number | null,
+): [number, number] {
+  const first = getDisplayZoneBpm(zones[0], maxHr, restingHr);
+  const last = getDisplayZoneBpm(zones[zones.length - 1], maxHr, restingHr);
+  return [first[0], last[1]];
+}
+
+function workoutMatchesZones(
+  w: Workout,
+  zones: readonly HrZoneNumber[],
+  maxHr: number,
+  restingHr: number | null,
+): boolean {
+  const [zMin, zMax] = getZoneBoundsSpan(zones, maxHr, restingHr);
+  if (w.hrZonePct && w.hrZonePct.length === 5) {
+    const pctSum = w.hrZonePct.reduce((s, v) => s + (Number.isFinite(v) ? v : 0), 0);
+    if (pctSum > 0) {
+      const targetShare = zones.reduce((s, z) => s + (w.hrZonePct![z - 1] ?? 0), 0);
+      // Easy Z2: toleransi kecil di Z1 tidak masalah selama dominan Z1+Z2 dan ada porsi Z2 nyata.
+      if (zones.length === 1 && zones[0] === 2) {
+        const z1PlusZ2 = (w.hrZonePct[0] ?? 0) + (w.hrZonePct[1] ?? 0);
+        return z1PlusZ2 >= 65 && (w.hrZonePct[1] ?? 0) >= 35;
+      }
+      const threshold = zones.length === 1 ? 50 : 40;
+      return targetShare >= threshold;
+    }
+  }
+  if (w.avgHr != null && Number.isFinite(w.avgHr) && w.avgHr > 0) {
+    return w.avgHr >= zMin && w.avgHr <= zMax;
+  }
+  return false;
+}
+
+export function resolveZoneHistoryPace(
   workouts: readonly Workout[],
+  zones: readonly HrZoneNumber[],
+  maxHr: number,
+  restingHr: number | null,
   now: number,
 ): number | null {
-  const NINETY_DAYS_MS = 90 * 86_400_000;
-  const validAll = workouts.filter((w) => {
+  const [zMin, zMax] = getZoneBoundsSpan(zones, maxHr, restingHr);
+  const isHighZone = zones.some((z) => z >= 4);
+  const recent = workouts.filter((w) => {
     if (w.workoutType === 'walk') return false;
-    const walkShare = getWorkoutWalkShare(w);
-    if (walkShare != null && walkShare > 0.15) return false;
-    if (!Number.isFinite(w.distanceKm) || w.distanceKm <= 0) return false;
-    if (!Number.isFinite(w.durationSec) || w.durationSec <= 0) return false;
-    const pace = w.avgPaceSecPerKm > 0 ? w.avgPaceSecPerKm : w.durationSec / w.distanceKm;
-    return Number.isFinite(pace) && pace >= 180 && pace <= 900;
+    if (!Number.isFinite(w.date) || w.date < now - SIXTY_DAYS_MS || w.date > now + 86_400_000) {
+      return false;
+    }
+    return true;
   });
-  const recent = validAll.filter((w) => w.date >= now - NINETY_DAYS_MS && w.date <= now + 86_400_000);
-  const pool = recent.length >= 2 ? recent : validAll;
-  if (pool.length < 2) return null;
 
-  const easyRuns = pool.filter(
-    (w) => w.workoutType === 'easy' || w.workoutType === 'long_run',
-  );
-  const sample = easyRuns.length >= 2 ? easyRuns : pool;
-  const paces = sample.map((w) =>
-    w.avgPaceSecPerKm > 0 ? w.avgPaceSecPerKm : w.durationSec / w.distanceKm,
-  );
-  const median = calcMedianNumber(paces);
+  const paceSamples: number[] = [];
+
+  for (const w of recent) {
+    // Untuk zona tinggi (Z4/Z5), utamakan segmen kerja intervalLaps bila tersedia.
+    if (isHighZone && Array.isArray(w.intervalLaps) && w.intervalLaps.length > 0) {
+      let matchedLap = false;
+      for (const lap of w.intervalLaps) {
+        if (lap.stepType === 'warmup' || lap.stepType === 'cooldown' || lap.stepType === 'recover') {
+          continue;
+        }
+        if (!Number.isFinite(lap.durationSec) || lap.durationSec < 20) continue;
+        if (lap.paceSec == null || !Number.isFinite(lap.paceSec) || lap.paceSec < 180 || lap.paceSec > 900) {
+          continue;
+        }
+        if (lap.avgHr != null && Number.isFinite(lap.avgHr) && lap.avgHr >= zMin && lap.avgHr <= zMax) {
+          paceSamples.push(lap.paceSec);
+          matchedLap = true;
+        }
+      }
+      if (matchedLap) continue;
+    }
+
+    const walkShare = getWorkoutWalkShare(w);
+    if (walkShare != null && walkShare > 0.15) continue;
+    if (!Number.isFinite(w.distanceKm) || w.distanceKm <= 0) continue;
+    if (!Number.isFinite(w.durationSec) || w.durationSec <= 0) continue;
+    const pace = w.avgPaceSecPerKm > 0 ? w.avgPaceSecPerKm : w.durationSec / w.distanceKm;
+    if (!Number.isFinite(pace) || pace < 180 || pace > 900) continue;
+    if (workoutMatchesZones(w, zones, maxHr, restingHr)) {
+      paceSamples.push(pace);
+    }
+  }
+
+  if (paceSamples.length < MIN_HISTORY_SAMPLES) return null;
+  const median = calcMedianNumber(paceSamples);
   return median != null && Number.isFinite(median) ? Math.round(median) : null;
+}
+
+type PacePair = [number, number] | null;
+
+function buildRangeAround(
+  midPace: number | null,
+  lowFactor: number,
+  highFactor: number,
+  heatAdjusted: boolean,
+): PacePair {
+  if (midPace == null || !Number.isFinite(midPace) || midPace <= 0) return null;
+  const clamped = Math.max(180, Math.min(900, midPace));
+  return [
+    applyHeatAdjustment(clamped * lowFactor, heatAdjusted),
+    applyHeatAdjustment(clamped * highFactor, heatAdjusted),
+  ];
 }
 
 function resolveTargetPaces(
   profile: Pick<UserProfile, 'targetDistance' | 'customDistanceKm' | 'targetTimeSec'>,
   heatAdjusted: boolean,
-  mode: ProgramGeneratorMode = 'target_race',
+  _mode: ProgramGeneratorMode = 'target_race',
   workouts: readonly Workout[] = [],
   now = Date.now(),
+  hrBounds: { maxHr: number; restingHr: number | null } = { maxHr: DEFAULT_MAX_HR, restingHr: null },
 ): {
   paceSource: ProgramPaceSource;
   hasPaceTarget: boolean;
   raceDistKm: number;
   raceTimeSec: number;
   racePaceSecPerKm: number;
-  easyMin: number;
-  easyMax: number;
-  tempoMin: number;
-  tempoMax: number;
-  vo2Min: number;
-  vo2Max: number;
-  longMin: number;
-  longMax: number;
+  recovery: PacePair;
+  easy: PacePair;
+  long: PacePair;
+  tempo: PacePair;
+  vo2: PacePair;
+  racePaceTraining: PacePair;
 } {
-  if (mode === 'focus_block') {
-    const historyEasyMid = resolveCurrentFitnessEasyPace(workouts, now);
-    if (historyEasyMid == null) {
-      const refEasy = applyHeatAdjustment(480, heatAdjusted);
-      return {
-        paceSource: 'hr_rpe',
-        hasPaceTarget: false,
-        raceDistKm: 5,
-        raceTimeSec: Math.round(refEasy * 0.8 * 5),
-        racePaceSecPerKm: applyHeatAdjustment(refEasy * 0.8, heatAdjusted),
-        easyMin: applyHeatAdjustment(refEasy * 0.96, heatAdjusted),
-        easyMax: applyHeatAdjustment(refEasy * 1.04, heatAdjusted),
-        tempoMin: applyHeatAdjustment(refEasy * 0.82, heatAdjusted),
-        tempoMax: applyHeatAdjustment(refEasy * 0.88, heatAdjusted),
-        vo2Min: applyHeatAdjustment(refEasy * 0.72, heatAdjusted),
-        vo2Max: applyHeatAdjustment(refEasy * 0.78, heatAdjusted),
-        longMin: applyHeatAdjustment(refEasy * 0.98, heatAdjusted),
-        longMax: applyHeatAdjustment(refEasy * 1.06, heatAdjusted),
-      };
-    }
-
-    const baseEasy = Math.max(240, Math.min(840, historyEasyMid));
-    return {
-      paceSource: 'history',
-      hasPaceTarget: true,
-      raceDistKm: 5,
-      raceTimeSec: Math.round(baseEasy * 0.80 * 5),
-      racePaceSecPerKm: applyHeatAdjustment(baseEasy * 0.80, heatAdjusted),
-      easyMin: applyHeatAdjustment(baseEasy * 0.96, heatAdjusted),
-      easyMax: applyHeatAdjustment(baseEasy * 1.04, heatAdjusted),
-      tempoMin: applyHeatAdjustment(baseEasy * 0.82, heatAdjusted),
-      tempoMax: applyHeatAdjustment(baseEasy * 0.88, heatAdjusted),
-      vo2Min: applyHeatAdjustment(baseEasy * 0.72, heatAdjusted),
-      vo2Max: applyHeatAdjustment(baseEasy * 0.78, heatAdjusted),
-      longMin: applyHeatAdjustment(baseEasy * 0.98, heatAdjusted),
-      longMax: applyHeatAdjustment(baseEasy * 1.06, heatAdjusted),
-    };
-  }
-
+  // targetTimeSec hanya dipakai untuk tujuan akhir lomba (Hari Lomba & Checkpoint Riegel),
+  // TIDAK PERNAH untuk menurunkan pace/HR latihan harian.
   const raceDistKm = Math.max(1, distanceToKm(profile.targetDistance, profile.customDistanceKm));
   const raceTimeSec =
     Number.isFinite(profile.targetTimeSec) && profile.targetTimeSec > 60
       ? Math.round(profile.targetTimeSec)
       : Math.round(raceDistKm * 480);
-  const baseRacePace = raceTimeSec / raceDistKm;
-  const racePaceSecPerKm = applyHeatAdjustment(baseRacePace, heatAdjusted);
-  // Konversi jarak target non-5K ke ekuivalen 5K via Riegel untuk target VO2max (0.88–0.92× pace 5K).
-  const equiv5kSec =
-    Math.abs(raceDistKm - 5) <= 0.25
-      ? raceTimeSec
-      : (projectRiegelTimeSec(raceTimeSec, raceDistKm, 5) ?? baseRacePace * 5);
-  const equiv5kPace = equiv5kSec / 5;
+  const racePaceSecPerKm = applyHeatAdjustment(raceTimeSec / raceDistKm, heatAdjusted);
+
+  const z1Mid = resolveZoneHistoryPace(workouts, [1], hrBounds.maxHr, hrBounds.restingHr, now);
+  const z2Mid = resolveZoneHistoryPace(workouts, [2], hrBounds.maxHr, hrBounds.restingHr, now);
+  const z34Mid = resolveZoneHistoryPace(workouts, [3, 4], hrBounds.maxHr, hrBounds.restingHr, now);
+  const z45Mid = resolveZoneHistoryPace(workouts, [4, 5], hrBounds.maxHr, hrBounds.restingHr, now);
+
+  const recovery = buildRangeAround(z1Mid, 0.96, 1.04, heatAdjusted);
+  const easy = buildRangeAround(z2Mid, 0.96, 1.04, heatAdjusted);
+  const long = buildRangeAround(z2Mid, 0.98, 1.06, heatAdjusted);
+  const tempo = buildRangeAround(z34Mid, 0.97, 1.03, heatAdjusted);
+  const vo2 = buildRangeAround(z45Mid, 0.97, 1.03, heatAdjusted);
+  const racePaceTraining = buildRangeAround(z45Mid, 0.98, 1.04, heatAdjusted);
+
+  const hasAnyHistoryPace =
+    recovery != null ||
+    easy != null ||
+    long != null ||
+    tempo != null ||
+    vo2 != null ||
+    racePaceTraining != null;
 
   return {
-    paceSource: 'target_race',
-    hasPaceTarget: true,
+    paceSource: hasAnyHistoryPace ? 'history' : 'hr_rpe',
+    hasPaceTarget: hasAnyHistoryPace,
     raceDistKm,
     raceTimeSec,
     racePaceSecPerKm,
-    easyMin: applyHeatAdjustment(baseRacePace * 1.18, heatAdjusted),
-    easyMax: applyHeatAdjustment(baseRacePace * 1.32, heatAdjusted),
-    tempoMin: applyHeatAdjustment(baseRacePace * 1.03, heatAdjusted),
-    tempoMax: applyHeatAdjustment(baseRacePace * 1.08, heatAdjusted),
-    vo2Min: applyHeatAdjustment(equiv5kPace * 0.88, heatAdjusted),
-    vo2Max: applyHeatAdjustment(equiv5kPace * 0.92, heatAdjusted),
-    longMin: applyHeatAdjustment(baseRacePace * 1.20, heatAdjusted),
-    longMax: applyHeatAdjustment(baseRacePace * 1.35, heatAdjusted),
+    recovery,
+    easy,
+    long,
+    tempo,
+    vo2,
+    racePaceTraining,
   };
 }
 
@@ -642,16 +696,27 @@ function syncDayWithBlocks(
   }
   const blocks = customDayToWorkoutBlocks(day, `sync-w-d${day.dayOfWeek}`, true, maxHr, restingHr);
   if (blocks.length === 0) return day;
-  const paceMid =
-    day.targetPaceMinSecPerKm != null && day.targetPaceMaxSecPerKm != null
-      ? Math.round((day.targetPaceMinSecPerKm + day.targetPaceMaxSecPerKm) / 2)
-      : 390;
+  const hasPace =
+    day.targetPaceMinSecPerKm != null &&
+    day.targetPaceMaxSecPerKm != null &&
+    day.targetPaceMinSecPerKm > 0 &&
+    day.targetPaceMaxSecPerKm > 0;
+  const paceMid = hasPace
+    ? Math.round((day.targetPaceMinSecPerKm! + day.targetPaceMaxSecPerKm!) / 2)
+    : 390;
   const summary = summarizeWorkout(blocks, maxHr, restingHr, paceMid);
   return {
     ...day,
     durationMin: summary.durationMin,
-    distanceKm: summary.distanceKm > 0 ? summary.distanceKm : day.distanceKm,
+    // Jangan pernah mengarang jarak sintetis dari fallback 6:30/km bila pace aktual tidak tersedia.
+    distanceKm: hasPace
+      ? (summary.distanceKm > 0 ? summary.distanceKm : day.distanceKm)
+      : null,
   };
+}
+
+function roundToNearest5(min: number): number {
+  return Math.round(min / 5) * 5;
 }
 
 function buildQualityDay(opts: {
@@ -686,7 +751,8 @@ function buildQualityDay(opts: {
   const z5 = getDisplayZoneBpm(5, maxHr, restingHr);
 
   if (isTaper) {
-    const dKm = round1(Math.max(3.0, distanceKm * 0.72));
+    const taperPace = paces.racePaceTraining;
+    const dKm = taperPace ? round1(Math.max(3.0, distanceKm * 0.72)) : null;
     const guidance = buildPatternGuidance({
       pattern: 'race_pace',
       baseCadenceSpm,
@@ -695,12 +761,15 @@ function buildQualityDay(opts: {
       recoverSec: 120,
       heatAdjusted,
     });
+    const taperNote = taperPace
+      ? ' · Acuan pace dari riwayat zona HR.'
+      : ' · Sesuai HR Z4 / RPE 7–8 (pace mengikuti kondisi).';
     return syncDayWithBlocks({
       dayOfWeek: dow,
       dayLabel: DAY_LABEL_ID[dow],
       sessionType: 'quality_8020',
-      title: `Sharpening Race Pace (Taper M${weekNo})`,
-      durationMin: Math.round((dKm * paces.racePaceSecPerKm) / 60) + 10,
+      title: `Sharpening Taper (M${weekNo})`,
+      durationMin: 25,
       distanceKm: dKm,
       repeatCount: 3,
       workSec: 120,
@@ -708,21 +777,23 @@ function buildQualityDay(opts: {
       targetHrMin: z4[0],
       targetHrMax: z4[1],
       hrZone: 4,
-      targetPaceMinSecPerKm: paces.racePaceSecPerKm,
-      targetPaceMaxSecPerKm: applyHeatAdjustment(paces.racePaceSecPerKm / (heatAdjusted ? HEAT_ADJUSTMENT_FACTOR : 1) + 10, heatAdjusted),
+      targetPaceMinSecPerKm: taperPace ? taperPace[0] : null,
+      targetPaceMaxSecPerKm: taperPace ? taperPace[1] : null,
       warmupSec: 480,
       warmupZone: 2,
       cooldownSec: 300,
       cooldownZone: 1,
-      notes: `WU 8m Z2 · 3×2 menit di race pace ringan (santai terkontrol) · CD 5m Z1${heatSuffix}.`,
+      notes: `WU 8m Z2 · 3×2 menit cepat terkontrol · CD 5m Z1${heatSuffix}${taperNote}`,
       ...guidance,
     }, maxHr, restingHr);
   }
 
-  const hrRpeSuffix = paces.paceSource === 'hr_rpe' ? ' · Panduan HR + RPE (belum ada acuan pace riwayat).' : paces.paceSource === 'history' ? ' · Acuan pace dari riwayat saat ini.' : '';
-
   if (focus === 'vo2max') {
     const reps = isDeload ? 4 : Math.min(6, 4 + Math.floor((weekNo - 1) / 2));
+    const vo2Pace = paces.vo2;
+    const hrRpeSuffix = vo2Pace
+      ? ' · Acuan pace dari riwayat zona HR.'
+      : ' · Sesuai HR Z5 / RPE 8–9 (pace mengikuti kondisi).';
     const guidance = buildPatternGuidance({
       pattern: 'vo2max',
       baseCadenceSpm,
@@ -737,15 +808,15 @@ function buildQualityDay(opts: {
       sessionType: 'quality_8020',
       title: `VO2max Interval (${reps}×2 menit)`,
       durationMin: Math.round(14 + (reps * 4)),
-      distanceKm: round1(Math.max(3.5, distanceKm)),
+      distanceKm: vo2Pace ? round1(Math.max(3.5, distanceKm)) : null,
       repeatCount: reps,
       workSec: 120,
       recoverSec: 120,
       targetHrMin: z5[0],
       targetHrMax: z5[1],
       hrZone: 4,
-      targetPaceMinSecPerKm: paces.hasPaceTarget ? paces.vo2Min : null,
-      targetPaceMaxSecPerKm: paces.hasPaceTarget ? paces.vo2Max : null,
+      targetPaceMinSecPerKm: vo2Pace ? vo2Pace[0] : null,
+      targetPaceMaxSecPerKm: vo2Pace ? vo2Pace[1] : null,
       warmupSec: 480,
       warmupZone: 2,
       cooldownSec: 360,
@@ -758,6 +829,10 @@ function buildQualityDay(opts: {
   if (focus === 'tempo') {
     const workSec = isDeload ? 360 : 480;
     const reps = isDeload ? 2 : weekNo >= 4 ? 3 : 2;
+    const tempoPace = paces.tempo;
+    const hrRpeSuffix = tempoPace
+      ? ' · Acuan pace dari riwayat zona HR.'
+      : ' · Sesuai HR Z3–Z4 / RPE 6–7 (pace mengikuti kondisi).';
     const guidance = buildPatternGuidance({
       pattern: 'tempo',
       baseCadenceSpm,
@@ -772,15 +847,15 @@ function buildQualityDay(opts: {
       sessionType: 'tempo',
       title: `Tempo / Ambang (${reps}×${Math.round(workSec / 60)} menit)`,
       durationMin: Math.round(14 + (reps * (workSec + 120)) / 60),
-      distanceKm: round1(Math.max(4.0, distanceKm)),
+      distanceKm: tempoPace ? round1(Math.max(4.0, distanceKm)) : null,
       repeatCount: reps,
       workSec,
       recoverSec: 120,
       targetHrMin: z3[0],
       targetHrMax: z4[1],
       hrZone: 3,
-      targetPaceMinSecPerKm: paces.hasPaceTarget ? paces.tempoMin : null,
-      targetPaceMaxSecPerKm: paces.hasPaceTarget ? paces.tempoMax : null,
+      targetPaceMinSecPerKm: tempoPace ? tempoPace[0] : null,
+      targetPaceMaxSecPerKm: tempoPace ? tempoPace[1] : null,
       warmupSec: 480,
       warmupZone: 2,
       cooldownSec: 360,
@@ -790,8 +865,12 @@ function buildQualityDay(opts: {
     }, maxHr, restingHr);
   }
 
-  // race_pace
+  // race_pace (sesi latihan harian tetap tidak menarik pace dari targetTimeSec)
   const reps = isDeload ? 3 : Math.min(5, 3 + Math.floor((weekNo - 1) / 2));
+  const rpPace = paces.racePaceTraining;
+  const hrRpeSuffix = rpPace
+    ? ' · Acuan pace dari riwayat zona HR.'
+    : ' · Sesuai HR Z4 / RPE 7–8 (pace mengikuti kondisi).';
   const guidance = buildPatternGuidance({
     pattern: 'race_pace',
     baseCadenceSpm,
@@ -800,28 +879,26 @@ function buildQualityDay(opts: {
     recoverSec: 90,
     heatAdjusted,
   });
-  const paceCue =
-    paces.paceSource === 'target_race' ? 'di ritme target lomba' : 'di ritme cepat terkontrol';
   return syncDayWithBlocks({
     dayOfWeek: dow,
     dayLabel: DAY_LABEL_ID[dow],
     sessionType: 'quality_8020',
     title: `Race Pace (${reps}×3 menit)`,
     durationMin: Math.round(14 + reps * 4.5),
-    distanceKm: round1(Math.max(3.5, distanceKm)),
+    distanceKm: rpPace ? round1(Math.max(3.5, distanceKm)) : null,
     repeatCount: reps,
     workSec: 180,
     recoverSec: 90,
     targetHrMin: z4[0],
     targetHrMax: z4[1],
     hrZone: 4,
-    targetPaceMinSecPerKm: paces.hasPaceTarget ? paces.racePaceSecPerKm : null,
-    targetPaceMaxSecPerKm: paces.hasPaceTarget ? paces.tempoMax : null,
+    targetPaceMinSecPerKm: rpPace ? rpPace[0] : null,
+    targetPaceMaxSecPerKm: rpPace ? rpPace[1] : null,
     warmupSec: 480,
     warmupZone: 2,
     cooldownSec: 360,
     cooldownZone: 1,
-    notes: `WU 8m Z2 · ${reps}×3m ${paceCue} (rec 90 dtk mudah) · CD 6m Z1${heatSuffix}${hrRpeSuffix}`,
+    notes: `WU 8m Z2 · ${reps}×3m di ritme cepat terkontrol (rec 90 dtk mudah) · CD 6m Z1${heatSuffix}${hrRpeSuffix}`,
     ...guidance,
   }, maxHr, restingHr);
 }
@@ -859,15 +936,20 @@ function buildEasyOrLightDay(opts: {
   const hrZone: HrZoneNumber = isOptional ? 1 : 2;
   const [hrMin, hrMax] = getDisplayZoneBpm(hrZone, maxHr, restingHr);
   const km = round1(Math.max(2.0, distanceKm));
-  const avgPace = Math.round((paces.easyMin + paces.easyMax) / 2);
-  const durMin = Math.max(18, Math.round((km * avgPace) / 60));
+  const sessionPace = isOptional ? paces.recovery : paces.easy;
+  const durMin = sessionPace
+    ? Math.max(18, Math.round((km * Math.round((sessionPace[0] + sessionPace[1]) / 2)) / 60))
+    : Math.max(20, Math.min(60, roundToNearest5(km * 7.5)));
   const heatSuffix = heatAdjusted ? ' · Koreksi panas +3%' : '';
 
-  const easyPaceFields: { targetPaceMinSecPerKm: number | null; targetPaceMaxSecPerKm: number | null } = paces.hasPaceTarget
-    ? { targetPaceMinSecPerKm: paces.easyMin, targetPaceMaxSecPerKm: paces.easyMax }
+  const easyPaceFields: { targetPaceMinSecPerKm: number | null; targetPaceMaxSecPerKm: number | null } = sessionPace
+    ? { targetPaceMinSecPerKm: sessionPace[0], targetPaceMaxSecPerKm: sessionPace[1] }
     : { targetPaceMinSecPerKm: null, targetPaceMaxSecPerKm: null };
-  const hrRpeNote =
-    paces.paceSource === 'hr_rpe' ? ' · Panduan HR + RPE.' : '';
+  const hrRpeNote = sessionPace
+    ? ''
+    : isOptional
+      ? ' · Sesuai HR Z1 / RPE 2–3 (pace mengikuti kondisi).'
+      : ' · Sesuai HR Z2 / RPE 3–4 (pace mengikuti kondisi).';
 
   if (isOptional) {
     const cappedDur = Math.min(30, durMin);
@@ -883,7 +965,7 @@ function buildEasyOrLightDay(opts: {
       sessionType: 'recovery',
       title: 'Recovery Easy Z1 (Opsional)',
       durationMin: cappedDur,
-      distanceKm: Math.min(3.5, km),
+      distanceKm: sessionPace ? Math.min(3.5, km) : null,
       repeatCount: null,
       workSec: null,
       recoverSec: null,
@@ -922,7 +1004,7 @@ function buildEasyOrLightDay(opts: {
         sessionType: 'easy_z2',
         title: `Easy Z2 + Latihan Kadens (${reps}×2 menit)`,
         durationMin: Math.max(24, 8 + reps * 3 + 5),
-        distanceKm: km,
+        distanceKm: sessionPace ? km : null,
         repeatCount: reps,
         workSec,
         recoverSec,
@@ -957,7 +1039,7 @@ function buildEasyOrLightDay(opts: {
       sessionType: 'easy_z2',
       title: 'Easy Z2 + Strides',
       durationMin: durMin + Math.round((strideReps * (strideSec + strideRecSec)) / 60),
-      distanceKm: km,
+      distanceKm: sessionPace ? km : null,
       repeatCount: strideReps,
       workSec: strideSec,
       recoverSec: strideRecSec,
@@ -982,7 +1064,7 @@ function buildEasyOrLightDay(opts: {
     sessionType: 'easy_z2',
     title: 'Easy Z2 Aerobik',
     durationMin: durMin,
-    distanceKm: km,
+    distanceKm: sessionPace ? km : null,
     repeatCount: null,
     workSec: null,
     recoverSec: null,
@@ -1019,18 +1101,21 @@ function buildLongRunDay(opts: {
   } = opts;
   const [hrMin, hrMax] = getDisplayZoneBpm(2, maxHr, restingHr);
   const km = round1(Math.max(3.5, distanceKm));
-  const avgPace = Math.round((paces.longMin + paces.longMax) / 2);
-  const durMin = Math.max(25, Math.round((km * avgPace) / 60));
+  const longPace = paces.long;
+  const durMin = longPace
+    ? Math.max(25, Math.round((km * Math.round((longPace[0] + longPace[1]) / 2)) / 60))
+    : Math.max(30, Math.min(120, roundToNearest5(km * 7.8)));
   const heatSuffix = heatAdjusted ? ' · Koreksi panas +3%' : '';
   const stridesCue =
     lightInsert === 'cadence_strides'
       ? ` Sisipkan fokus kadens ringan di 10 menit terakhir. ${standingDrillNote(standingDrillsOnly)}`
       : '';
+  const hrRpeNote = longPace ? '' : ' · Sesuai HR Z2 / RPE 3–4 (pace mengikuti kondisi).';
   const guidance = buildPatternGuidance({
     pattern: 'long',
     baseCadenceSpm,
     durationMin: durMin,
-    distanceKm: km,
+    distanceKm: longPace ? km : null,
     heatAdjusted,
   });
 
@@ -1040,16 +1125,16 @@ function buildLongRunDay(opts: {
     sessionType: 'long_run',
     title: 'Long Run Z2',
     durationMin: durMin,
-    distanceKm: km,
+    distanceKm: longPace ? km : null,
     repeatCount: null,
     workSec: null,
     recoverSec: null,
     targetHrMin: hrMin,
     targetHrMax: hrMax,
     hrZone: 2,
-    targetPaceMinSecPerKm: paces.hasPaceTarget ? paces.longMin : null,
-    targetPaceMaxSecPerKm: paces.hasPaceTarget ? paces.longMax : null,
-    notes: `Lari panjang santai di Z2; fokus konsistensi & efisiensi langkah.${stridesCue}${heatSuffix}${paces.paceSource === 'hr_rpe' ? ' · Panduan HR + RPE.' : ''}`,
+    targetPaceMinSecPerKm: longPace ? longPace[0] : null,
+    targetPaceMaxSecPerKm: longPace ? longPace[1] : null,
+    notes: `Lari panjang santai di Z2; fokus konsistensi & efisiensi langkah.${stridesCue}${heatSuffix}${hrRpeNote}`,
     ...guidance,
   }, maxHr, restingHr);
 }
@@ -1179,15 +1264,16 @@ export function generateFlexibleProgram(input: GenerateProgramInput): CustomProg
   const normalizedCfg = normalizeProgramGeneratorConfig(input.config) ?? defaultConfigFromPreset('5k_target_3d');
   const todayIso = isValidIso(input.todayIso) ? input.todayIso : getMondayIso(isoFromLocal(now));
 
+  const maxHr = resolveMaxHr(input.profile, input.workouts as Workout[]) ?? DEFAULT_MAX_HR;
+  const restingHr = zoneRestingHr(input.profile);
   const paces = resolveTargetPaces(
     input.profile,
     normalizedCfg.heatAdjusted,
     normalizedCfg.mode,
     input.workouts,
     now,
+    { maxHr, restingHr },
   );
-  const maxHr = resolveMaxHr(input.profile, input.workouts as Workout[]) ?? DEFAULT_MAX_HR;
-  const restingHr = zoneRestingHr(input.profile);
   const baselineKm = calcBaselineWeeklyKm(input.workouts, now);
   const baseCadenceSpm = calcBaseCadenceSpm(input.workouts).spm;
   const growthRate = PROGRESSION_RATE_MAP[normalizedCfg.progression];
@@ -1535,7 +1621,9 @@ export function buildFlexibleProgramPreview(input: Omit<GenerateProgramInput, 'i
   const now = input.now ?? Date.now();
   const program = generateFlexibleProgram({ ...input, now });
   const cfg = program.generatorConfig!;
-  const paceMeta = resolveTargetPaces(input.profile, cfg.heatAdjusted, cfg.mode, input.workouts, now);
+  const maxHr = resolveMaxHr(input.profile, input.workouts as Workout[]) ?? DEFAULT_MAX_HR;
+  const restingHr = zoneRestingHr(input.profile);
+  const paceMeta = resolveTargetPaces(input.profile, cfg.heatAdjusted, cfg.mode, input.workouts, now, { maxHr, restingHr });
   const hardPair = isHardPair(cfg.focusPrimary, cfg.focusSecondary);
   const altWeek = hardPair
     ? program.weeks.find((w) => w.weekNumber > 1 && w.theme !== program.weeks[0]?.theme && !w.isDeload) ?? null

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { UserProfile, Workout } from '../analytics/types.ts';
-import { projectRiegelTimeSec } from '../analytics/racePrediction.ts';
 import {
   buildPatternGuidance,
   calcBaseCadenceSpm,
@@ -208,37 +207,82 @@ test('sesi cadence & easy_strides memiliki targetCadenceSpm, formCues, execution
   assert.deepEqual(standaloneStrides.targetCadenceSpm, [174, 182]);
 });
 
-test('vo2max memakai 0.88–0.92× pace target 5K (konversi Riegel untuk target 10K)', () => {
+test('vo2max tidak menurunkan pace dari targetTimeSec; gunakan riwayat aktual Z4/Z5 (intervalLaps) atau null', () => {
   const profile10k: UserProfile = {
     ...PROFILE_5K,
     targetDistance: '10K',
     targetTimeSec: 3600, // 60:00 10K
   };
-  const prog = generateFlexibleProgram({
-    config: {
-      ...defaultConfigFromPreset('5k_speed_up'),
-      mode: 'target_race',
-      weeks: 4,
-      focusPrimary: 'vo2max',
-      focusSecondary: 'none',
-    },
+  const cfg: ProgramGeneratorConfig = {
+    ...defaultConfigFromPreset('5k_speed_up'),
+    mode: 'target_race',
+    weeks: 4,
+    focusPrimary: 'vo2max',
+    focusSecondary: 'none',
+  };
+
+  // Tanpa riwayat Z4/Z5, pace tetap null (tidak ditebak dari Riegel/targetTimeSec)
+  const progEmpty = generateFlexibleProgram({
+    config: cfg,
     profile: profile10k,
     workouts: [makeRun(2, 165, 'easy')],
     todayIso: TODAY_ISO,
     now: NOW_MS,
   });
-  const vo2 = customProgramToPlanSessions(prog, 191, 59).find((s) => s.sessionPattern === 'vo2max');
-  assert.ok(vo2?.pace);
+  const vo2Empty = customProgramToPlanSessions(progEmpty, 191, 59).find(
+    (s) => s.sessionPattern === 'vo2max',
+  );
+  assert.ok(vo2Empty);
+  assert.equal(vo2Empty.pace ?? null, null);
+  assert.deepEqual(vo2Empty.targetRpe, [8, 9]);
+  assert.ok(vo2Empty.executionTips?.some((t) => /Repetisi Pertama|Abaikan HR/i.test(t.title)));
 
-  const equiv5kSec = projectRiegelTimeSec(3600, 10, 5)!;
-  const pace5k = equiv5kSec / 5;
-  assert.equal(vo2.pace[0], Math.round(pace5k * 0.88));
-  assert.equal(vo2.pace[1], Math.round(pace5k * 0.92));
-  assert.deepEqual(vo2.targetRpe, [8, 9]);
-  assert.ok(vo2.executionTips?.some((t) => /Repetisi Pertama|Abaikan HR/i.test(t.title)));
+  // Dengan riwayat intervalLaps aktual Z4/Z5 (<=60 hari), pace mengikuti median lap kerja
+  const z4z5History: Workout[] = [
+    {
+      ...makeRun(5, 180, 'interval', 6, 2200),
+      avgHr: 162,
+      intervalLaps: [
+        { durationSec: 120, paceSec: 310, avgHr: 175, kind: 'work' },
+        { durationSec: 120, paceSec: 320, avgHr: 176, kind: 'work' },
+      ],
+    } as Workout,
+    {
+      ...makeRun(12, 180, 'interval', 6, 2200),
+      avgHr: 164,
+      intervalLaps: [
+        { durationSec: 120, paceSec: 300, avgHr: 177, kind: 'work' },
+      ],
+    } as Workout,
+  ];
+  const progWithHist = generateFlexibleProgram({
+    config: cfg,
+    profile: profile10k,
+    workouts: z4z5History,
+    todayIso: TODAY_ISO,
+    now: NOW_MS,
+  });
+  const vo2Hist = customProgramToPlanSessions(progWithHist, 191, 59).find(
+    (s) => s.sessionPattern === 'vo2max',
+  );
+  assert.ok(vo2Hist?.pace, 'VO2max harus mendapat pace dari riwayat intervalLaps aktual');
+  assert.ok(vo2Hist.pace[0] < 320 && vo2Hist.pace[1] > 300);
+
+  // Mengubah targetTimeSec tidak boleh mengubah pace VO2max berbasis riwayat
+  const progFastTarget = generateFlexibleProgram({
+    config: cfg,
+    profile: { ...profile10k, targetTimeSec: 2100 },
+    workouts: z4z5History,
+    todayIso: TODAY_ISO,
+    now: NOW_MS,
+  });
+  const vo2Fast = customProgramToPlanSessions(progFastTarget, 191, 59).find(
+    (s) => s.sessionPattern === 'vo2max',
+  );
+  assert.deepEqual(vo2Fast?.pace, vo2Hist.pace);
 });
 
-test('estimatedDistanceKm cocok dengan akumulasi durasi & pace midpoint tiap blok (selisih <= 0.15 km)', () => {
+test('estimatedDistanceKm cocok dengan akumulasi blok saat pace tersedia dan null saat pace belum ada', () => {
   const prog = generateFlexibleProgram({
     config: {
       ...defaultConfigFromPreset('5k_target_3d'),
@@ -253,7 +297,15 @@ test('estimatedDistanceKm cocok dengan akumulasi durasi & pace midpoint tiap blo
   const sessions = customProgramToPlanSessions(prog, 191, 59);
   for (const s of sessions) {
     if (!s.structuredSteps?.length || s.kind === 'race' || s.checkpointRole) continue;
-    const midPace = s.pace ? Math.round((s.pace[0] + s.pace[1]) / 2) : 390;
+    if (!s.pace) {
+      assert.equal(
+        s.distanceKm,
+        null,
+        `Sesi "${s.name}" tanpa pace tidak boleh mengarang distanceKm=${s.distanceKm}`,
+      );
+      continue;
+    }
+    const midPace = Math.round((s.pace[0] + s.pace[1]) / 2);
     const expectedKm = sumBlocksDistanceKm(s.structuredSteps, midPace);
     assert.ok(
       s.distanceKm != null && Math.abs(s.distanceKm - expectedKm) <= 0.15,

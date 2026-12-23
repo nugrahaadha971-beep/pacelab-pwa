@@ -339,7 +339,10 @@ export function beginnerDayPrimaryTargets(day: DaySessionTemplate): {
   if (!work) return { hr: null, pace: null };
   return {
     hr: [work.targetHrMin, work.targetHrMax],
-    pace: [work.targetPaceMinSecPerKm, work.targetPaceMaxSecPerKm],
+    pace:
+      work.targetPaceMinSecPerKm != null && work.targetPaceMaxSecPerKm != null
+        ? [work.targetPaceMinSecPerKm, work.targetPaceMaxSecPerKm]
+        : null,
   };
 }
 

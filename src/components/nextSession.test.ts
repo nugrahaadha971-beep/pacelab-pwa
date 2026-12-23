@@ -45,13 +45,13 @@ const run = (daysAgo: number, o: Partial<Workout> = {}): Workout => ({
 
 beforeEach(() => store.clear());
 
-test('jadwal kalender dasar tanpa planMode menghasilkan sesi berikutnya dan rentang HR dari maxHr/usia', () => {
+test('jadwal kalender dasar tanpa planMode menghasilkan sesi berikutnya, HR fisiologis, dan paceText null bila riwayat kosong', () => {
   const n = nextSession(profile(40), [], NOW);
   assert.ok(n);
   assert.ok(n.session.kind === 'recovery' || n.session.kind === 'long' || n.session.kind === 'race');
   assert.deepEqual(n.hr, [128, 148], 'HR zona mudah 71–82% dari maxHr 180');
   if (n.session.kind === 'recovery' || n.session.kind === 'long') {
-    assert.notEqual(n.paceText, null);
+    assert.equal(n.paceText, null);
   }
 });
 

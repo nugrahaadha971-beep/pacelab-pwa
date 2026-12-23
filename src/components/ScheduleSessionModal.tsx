@@ -242,18 +242,20 @@ export default function ScheduleSessionModal({
         ? 'HR: diabaikan (fokus form)'
         : (formattedHr ?? (session.zone ? ZONE_LABEL[session.zone] : 'Sesuaikan RPE'));
 
-  // Sinkronisasi jarak/durasi dari penjumlahan tiap blok (durasi / pace midpoint) bila tersedia.
+  // Sinkronisasi jarak/durasi dari penjumlahan tiap blok bila pace aktual/target tersedia.
   const isFixedTarget = session.kind === 'race' || session.checkpointRole != null;
-  const defaultPaceMid =
-    session.pace && session.pace[0] > 0 && session.pace[1] > 0
-      ? Math.round((session.pace[0] + session.pace[1]) / 2)
-      : 390;
+  const hasSessionPace = Boolean(
+    session.pace && session.pace[0] > 0 && session.pace[1] > 0,
+  );
+  const defaultPaceMid = hasSessionPace
+    ? Math.round((session.pace![0] + session.pace![1]) / 2)
+    : 390;
   const blockSummary =
     session.kind !== 'rest' && session.structuredSteps && session.structuredSteps.length > 0
       ? summarizeWorkout(session.structuredSteps, maxHr ?? 195, restHr, defaultPaceMid)
       : null;
   const displayDistanceKm =
-    !isFixedTarget && blockSummary && blockSummary.distanceKm > 0
+    !isFixedTarget && hasSessionPace && blockSummary && blockSummary.distanceKm > 0
       ? blockSummary.distanceKm
       : session.distanceKm;
   const displayDurationMin =

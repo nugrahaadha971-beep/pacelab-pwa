@@ -166,22 +166,21 @@ export default function TrainingPlan({
     : weekRawSessions;
 
   const goalPaceFor = (s: PlanSession): number | null =>
-    s.kind === 'race'
-      ? targetPace
-      : currentPaceSecPerKm == null
-        ? null
-        : weekPace(currentPaceSecPerKm, targetPace, s.weekNo, totalWeeks);
+    s.kind === 'race' ? targetPace : null;
 
   const loadOf = (s: PlanSession): { min: number | null; km: number | null } => {
     const rawMin = s.adjDurationMin ?? s.durationMin;
     if (s.kind === 'speed' || s.kind === 'race') return { min: rawMin, km: s.distanceKm ?? null };
+    if (s.distanceKm == null && s.pace == null) {
+      return { min: rawMin, km: null };
+    }
     const min =
       rawMin ?? (s.distanceKm != null ? Math.round((s.distanceKm * easyPace) / 60) : null);
     if (min == null) return { min: null, km: s.distanceKm ?? null };
     const km =
       s.distanceKm != null && s.durationMin
         ? (s.distanceKm * min) / s.durationMin
-        : s.distanceKm ?? (min * 60) / easyPace;
+        : s.distanceKm ?? (s.pace ? (min * 60) / Math.round((s.pace[0] + s.pace[1]) / 2) : null);
     return { min, km };
   };
 
@@ -375,13 +374,11 @@ export default function TrainingPlan({
                     ? (formatHrWithZone(s.hr, s.zone, maxHr, zoneRestingHr(profile)) ?? `${s.hr[0]}–${s.hr[1]} bpm`)
                     : customPaceText
                       ? customPaceText
-                      : easy
-                        ? fmtRangeKm(easyPace + delta)
-                        : gp != null
-                          ? fmtKm(gp)
-                          : s.zone
-                            ? ZONE_LABEL[s.zone]
-                            : 'Target HR';
+                      : s.kind === 'race' && gp != null
+                        ? fmtKm(gp)
+                        : s.zone
+                          ? ZONE_LABEL[s.zone]
+                          : 'Target HR';
 
               const { day, dateNum } = parseIsoDayMeta(s.date);
               const remainingIfDeleted = flat.filter((item) => item.id !== s.id).length;
