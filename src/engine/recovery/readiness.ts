@@ -146,12 +146,12 @@ export function calcDailyReadinessV2(input: {
 
   let readinessLabel: DailyReadinessV2['readinessLabel'] = 'Prima';
   let readinessTone: DailyReadinessV2['readinessTone'] = 'good';
-  if (readinessScorePct < 60 || shouldDowngrade) {
-    readinessLabel = 'Perlu Ringankan';
-    readinessTone = 'bad';
-  } else if (todaySession?.kind === 'rest') {
+  if (todaySession?.kind === 'rest') {
     readinessLabel = 'Hari Istirahat';
     readinessTone = 'good';
+  } else if (readinessScorePct < 60 || shouldDowngrade) {
+    readinessLabel = 'Perlu Ringankan';
+    readinessTone = 'bad';
   } else if (sleepScore == null || readinessScorePct < 78) {
     readinessLabel = 'Cukup Siap';
     readinessTone = 'warn';

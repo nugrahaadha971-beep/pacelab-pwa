@@ -243,17 +243,17 @@ test('vo2max tidak menurunkan pace dari targetTimeSec; gunakan riwayat aktual Z4
       ...makeRun(5, 180, 'interval', 6, 2200),
       avgHr: 162,
       intervalLaps: [
-        { durationSec: 120, paceSec: 310, avgHr: 175, kind: 'work' },
-        { durationSec: 120, paceSec: 320, avgHr: 176, kind: 'work' },
+        { lap: 1, stepType: 'run', distanceKm: 0.39, durationSec: 120, paceSec: 310, avgHr: 175 },
+        { lap: 2, stepType: 'run', distanceKm: 0.38, durationSec: 120, paceSec: 320, avgHr: 176 },
       ],
-    } as Workout,
+    },
     {
       ...makeRun(12, 180, 'interval', 6, 2200),
       avgHr: 164,
       intervalLaps: [
-        { durationSec: 120, paceSec: 300, avgHr: 177, kind: 'work' },
+        { lap: 1, stepType: 'run', distanceKm: 0.4, durationSec: 120, paceSec: 300, avgHr: 177 },
       ],
-    } as Workout,
+    },
   ];
   const progWithHist = generateFlexibleProgram({
     config: cfg,

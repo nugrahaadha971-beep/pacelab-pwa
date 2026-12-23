@@ -5,14 +5,12 @@ import {
   BookOpen,
   CalendarDays,
   CheckCircle2,
-  Flame,
-  Footprints,
+  ChevronDown,
   HeartPulse,
   ShieldCheck,
   Sparkles,
   Upload,
   Watch,
-  Wind,
   X,
 } from 'lucide-react';
 import type { UserProfile, Workout, WorkoutType } from '../analytics/types';
@@ -23,15 +21,26 @@ import { db } from '../db/database';
 import { isDuplicate } from '../db/validate';
 import { analyzeFitImport, analyzeGpxImport } from '../parsers/analyzeImport';
 import { parseDuration } from '../parsers/manual';
-import { formatHrWithZone, resolveMaxHr, ZONE_LABEL, zoneRestingHr } from '../plans/hrZones';
+import { resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
 import { formatDateId, type PlanSession } from '../plans/schedule';
 import { getSessionTipsAndRules } from '../plans/scheduleAdherence';
 import {
   calcBaseCadenceSpm,
   PATTERN_BADGE_LABEL,
-  PRIMARY_METRIC_LABEL,
 } from '../plans/sessionGuidance';
-import { getDisplayZoneBpm, summarizeWorkout } from '../plans/workoutTypes';
+import {
+  buildFallbackGarminBlocks,
+  buildGarminMiniList,
+  buildSessionGuidancePack,
+  buildSessionHeroSpec,
+  describeRpe,
+  flattenInteractiveGarminBlocks,
+  pickDefaultGarminSegmentId,
+  resolveSessionModalCategory,
+} from '../engine/planner/sessionModalGuide';
+import { resolveEstimatedZonePaces } from '../engine/planner/programBuilder';
+import { fmtPace } from '../engine/format';
+import { summarizeWorkout } from '../plans/workoutTypes';
 import { distanceToKm } from '../analytics/predictor';
 import {
   applyCheckpointMatch,
@@ -55,7 +64,7 @@ import ImportConfirmationModal, {
 } from './ImportConfirmationModal';
 import type { NextSession } from './nextSession';
 import { KIND_LABEL } from './sessionMeta';
-import { StructuredWorkoutPreview } from './IntervalStepEditor';
+import { KIND_STYLE } from './workoutBuilderUtils';
 import { Field, PrimaryButton, SegmentedTabs, SelectField } from './ui';
 import { useDialog } from './useDialog';
 
@@ -67,7 +76,6 @@ const MODAL_TABS = [
   { id: 'input' as const, label: 'Input Hasil' },
 ];
 
-const RPE_VALUES = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 const MIN_PACE_SEC = 120;
 const MAX_PACE_SEC = 1200;
 
@@ -124,6 +132,7 @@ export default function ScheduleSessionModal({
 
   const [tab, setTab] = useState<ModalTab>('panduan');
   const [inputMode, setInputMode] = useState<InputMode>('manual');
+  const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
 
   const [activeShoes] = useState(() => loadShoes().filter((s) => !s.retired));
   const [shoeId, setShoeId] = useState(() => getDefaultShoeId(activeShoes) ?? '');
@@ -167,12 +176,13 @@ export default function ScheduleSessionModal({
     const hrMid = next.hr ? Math.round((next.hr[0] + next.hr[1]) / 2) : null;
     setTab('panduan');
     setInputMode('manual');
+    setSelectedSegmentId(null);
     setDate(session.date <= todayStr() ? session.date : todayStr());
     setDuration(fmtHms(Math.max(60, Math.round(dMin * 60))));
     setDistance(session.distanceKm != null ? session.distanceKm.toFixed(1).replace('.', ',') : '');
     setAvgHrInput(hrMid ? String(hrMid) : '');
     setWorkoutType(mapSessionKindToWorkoutType(session));
-    setRpe(5);
+    setRpe(session.targetRpe ? Math.round((session.targetRpe[0] + session.targetRpe[1]) / 2) : 5);
     setNotes('');
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -197,6 +207,11 @@ export default function ScheduleSessionModal({
     () => calcBaseCadenceSpm(workouts),
     [workouts],
   );
+  const estPaceMap = useMemo(() => {
+    const resolvedMax = resolveMaxHr(profile, workouts) ?? 195;
+    const resolvedRest = zoneRestingHr(profile);
+    return resolveEstimatedZonePaces(workouts, resolvedMax, resolvedRest, Date.now(), false);
+  }, [workouts, profile]);
 
   if (!open) return null;
 
@@ -217,31 +232,6 @@ export default function ScheduleSessionModal({
       ? [next.hr[0], session.hr?.[1] ?? next.hr[1]]
       : null;
 
-  // Gunakan rentang display non-overlap jika zona HR bisa dikenali dari blok utama atau session.hr
-  const primaryDisplayHr: [number, number] | null = (() => {
-    if (!hrTuple || session.kind === 'rest' || session.ignoreHr) return null;
-    if (session.structuredSteps?.length) {
-      const mainWork = session.structuredSteps
-        .flatMap((b) => (b.type === 'step' ? [b] : b.steps))
-        .find((s) => s.kind === 'run' && s.targetType === 'hr_zone' && s.hrZone && !s.ignoreHr);
-      if (mainWork?.hrZone) {
-        return getDisplayZoneBpm(mainWork.hrZone, maxHr ?? 195, restHr);
-      }
-    }
-    return hrTuple;
-  })();
-
-  const formattedHr =
-    session.kind !== 'rest' && !session.ignoreHr
-      ? formatHrWithZone(primaryDisplayHr, session.zone, maxHr, restHr)
-      : null;
-  const targetHrText =
-    session.kind === 'rest'
-      ? 'Tanpa beban lari'
-      : session.ignoreHr
-        ? 'HR: diabaikan (fokus form)'
-        : (formattedHr ?? (session.zone ? ZONE_LABEL[session.zone] : 'Sesuaikan RPE'));
-
   // Sinkronisasi jarak/durasi dari penjumlahan tiap blok bila pace aktual/target tersedia.
   const isFixedTarget = session.kind === 'race' || session.checkpointRole != null;
   const hasSessionPace = Boolean(
@@ -257,70 +247,151 @@ export default function ScheduleSessionModal({
   const displayDistanceKm =
     !isFixedTarget && hasSessionPace && blockSummary && blockSummary.distanceKm > 0
       ? blockSummary.distanceKm
-      : session.distanceKm;
+      : session.distanceKm != null && session.distanceKm > 0
+        ? session.distanceKm
+        : null;
   const displayDurationMin =
     !isFixedTarget && blockSummary && blockSummary.durationMin > 0
       ? blockSummary.durationMin
       : (next.durationMin ?? session.durationMin);
 
-  const targetDistanceOrDuration =
-    session.kind === 'rest'
-      ? 'Pemulihan Penuh'
-      : session.kind === 'race'
-        ? profile.targetDistance
-        : displayDistanceKm != null
-          ? `${displayDistanceKm.toFixed(1)} km${displayDurationMin != null ? ` · ${Math.round(displayDurationMin)} mnt` : ''}`
-          : displayDurationMin != null
-            ? `${Math.round(displayDurationMin)} menit`
-            : 'Sesuai panduan';
+  const hasDisplayDistance =
+    session.kind !== 'rest' && displayDistanceKm != null && displayDistanceKm > 0;
+  const headerMetaParts: string[] = [];
+  if (session.kind !== 'rest' && displayDurationMin != null && displayDurationMin > 0) {
+    headerMetaParts.push(`Durasi ${Math.round(displayDurationMin)} mnt`);
+  }
+  if (hasDisplayDistance) {
+    headerMetaParts.push(`Jarak ${displayDistanceKm!.toFixed(1)} km`);
+  }
 
   const cadenceText = session.targetCadenceSpm
     ? `${session.targetCadenceSpm[0]}–${session.targetCadenceSpm[1]} spm`
-    : null;
-  const rpeText = session.targetRpe
-    ? session.targetRpe[0] === session.targetRpe[1]
-      ? `RPE ${session.targetRpe[0]}`
-      : `RPE ${session.targetRpe[0]}–${session.targetRpe[1]}`
     : null;
   const headerBadgeLabel = session.sessionPattern
     ? PATTERN_BADGE_LABEL[session.sessionPattern]
     : PATTERN_PROFILES[detectPatternFromPlanSession(session)].chipLabel;
 
-  const hasSeparateCoreBlock =
-    session.kind !== 'rest' &&
-    Boolean(session.structuredSteps?.length) &&
-    (session.structuredSteps!.some((b) => b.type === 'repeat') ||
-      session.structuredSteps!.some(
-        (b) => b.type === 'step' && (b.kind === 'warmup' || b.kind === 'cooldown'),
-      ) ||
-      (session.sessionPattern != null &&
-        ['tempo', 'vo2max', 'race_pace', 'cadence', 'strides', 'easy_strides'].includes(
-          session.sessionPattern,
-        ) &&
-        session.structuredSteps!.length > 1));
-  const coreLabelSuffix = hasSeparateCoreBlock ? ' (Inti)' : '';
+  const modalCategory = resolveSessionModalCategory(session);
+  const estPaceEntry =
+    modalCategory === 'recovery'
+      ? estPaceMap.recovery
+      : modalCategory === 'easy'
+        ? estPaceMap.easy
+        : modalCategory === 'long'
+          ? estPaceMap.long
+          : modalCategory === 'tempo'
+            ? estPaceMap.tempo
+            : modalCategory === 'vo2max'
+              ? estPaceMap.vo2
+              : null;
 
-  const measurableTargets: string[] = [];
-  if (session.kind !== 'rest') {
-    if (session.primaryMetric) {
-      measurableTargets.push(`Prioritas utama: ${PRIMARY_METRIC_LABEL[session.primaryMetric]}`);
+  // Est. Pace non-race selalu berasal dari riwayat zona 60 hari / turunan lintas zona,
+  // TIDAK PERNAH dari targetTimeSec.
+  const effectiveEstPaceRange: [number, number] | null =
+    session.kind === 'race' || session.kind === 'rest'
+      ? null
+      : hasSessionPace
+        ? [session.pace![0], session.pace![1]]
+        : estPaceEntry?.range ?? null;
+  const estPaceText: string | null = effectiveEstPaceRange
+    ? effectiveEstPaceRange[0] === effectiveEstPaceRange[1]
+      ? `${fmtPace(effectiveEstPaceRange[0])} /km`
+      : `${fmtPace(effectiveEstPaceRange[0])}–${fmtPace(effectiveEstPaceRange[1])} /km`
+    : null;
+  const estPaceSourceLabel: string | null = (() => {
+    if (!effectiveEstPaceRange) return null;
+    if (
+      estPaceEntry &&
+      (!hasSessionPace ||
+        (session.pace![0] === estPaceEntry.range[0] &&
+          session.pace![1] === estPaceEntry.range[1]))
+    ) {
+      return estPaceEntry.sourceLabel;
     }
-    if (next.paceText) measurableTargets.push(`Pace: ${next.paceText}`);
-    measurableTargets.push(
-      session.ignoreHr ? 'HR: diabaikan (fokus form)' : `HR: ${targetHrText}`,
-    );
-    if (cadenceText) {
-      measurableTargets.push(
-        `Kadens: ${cadenceText}${baseCadenceInfo.isEstimated ? ' (estimasi awal)' : ''}`,
-      );
-    }
-    if (rpeText) measurableTargets.push(`Usaha: ${rpeText}`);
-  }
-  const hasStructureCard =
-    session.steps.length > 0 ||
-    measurableTargets.length > 0 ||
-    (session.formCues?.length ?? 0) > 0;
-  const hasPatternTips = (session.executionTips?.length ?? 0) > 0;
+    return hasSessionPace ? 'pace sesi' : (estPaceEntry?.sourceLabel ?? null);
+  })();
+
+  // Target pace lomba hanya boleh dihitung dari targetTimeSec untuk kind === 'race'.
+  const targetRaceKm = distanceToKm(profile.targetDistance, profile.customDistanceKm);
+  const racePaceSec =
+    session.kind === 'race' && profile.targetTimeSec > 0 && targetRaceKm > 0
+      ? Math.round(profile.targetTimeSec / targetRaceKm)
+      : null;
+  const racePaceText =
+    session.kind === 'race'
+      ? (next.paceText ?? (racePaceSec != null ? `${fmtHms(racePaceSec)} /km` : null))
+      : null;
+  const racePaceRange: [number, number] | null =
+    session.kind === 'race'
+      ? hasSessionPace
+        ? [session.pace![0], session.pace![1]]
+        : racePaceSec != null
+          ? [racePaceSec, racePaceSec]
+          : null
+      : null;
+
+  const sessionForGuide = {
+    ...session,
+    hr: hrTuple ?? session.hr,
+  };
+  const heroSpec = buildSessionHeroSpec({
+    session: sessionForGuide,
+    maxHr: maxHr ?? 195,
+    restingHr: restHr,
+    displayDurationMin,
+    displayDistanceKm,
+    paceText: session.kind === 'race' ? null : estPaceText,
+    paceSourceLabel: session.kind === 'race' ? null : estPaceSourceLabel,
+    racePaceText,
+    raceDistanceLabel: session.kind === 'race' ? profile.targetDistance : null,
+    cadenceText,
+    cadenceEstimated: baseCadenceInfo.cadenceEstimated,
+  });
+  const guidancePack = buildSessionGuidancePack(
+    sessionForGuide,
+    baseCadenceInfo.spm,
+    displayDurationMin,
+  );
+
+  const garminBlocks =
+    session.kind === 'rest'
+      ? []
+      : session.structuredSteps && session.structuredSteps.length > 0
+        ? session.structuredSteps
+        : buildFallbackGarminBlocks({
+            category: heroSpec.category,
+            durationMin: displayDurationMin,
+            distanceKm: displayDistanceKm,
+            maxHr: maxHr ?? 195,
+            restingHr: restHr,
+            estPaceRange: effectiveEstPaceRange,
+            racePaceRange,
+            raceDistanceKm: targetRaceKm > 0 ? targetRaceKm : null,
+          });
+  const garminMiniRows = buildGarminMiniList(
+    garminBlocks,
+    maxHr ?? 195,
+    restHr,
+    heroSpec.category,
+    {
+      estPaceRange: effectiveEstPaceRange,
+      racePaceText,
+      raceDistanceKm: session.kind === 'race' ? (displayDistanceKm ?? targetRaceKm) : null,
+    },
+  );
+  const garminSegments = flattenInteractiveGarminBlocks(
+    garminBlocks,
+    maxHr ?? 195,
+    restHr,
+    heroSpec.category,
+    effectiveEstPaceRange,
+  );
+  const defaultGarminSegId = pickDefaultGarminSegmentId(garminSegments);
+  const activeGarminSegment =
+    garminSegments.find((seg) => seg.id === (selectedSegmentId ?? defaultGarminSegId)) ??
+    garminSegments[0] ??
+    null;
 
   const dateText = next.isToday
     ? `Hari ini · ${formatDateId(session.date)}`
@@ -630,7 +701,7 @@ export default function ScheduleSessionModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
+      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/80 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -639,17 +710,17 @@ export default function ScheduleSessionModal({
         aria-modal="true"
         aria-labelledby="schedule-session-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-white/[0.08] bg-[#151518] shadow-2xl sm:rounded-2xl"
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#262A24] bg-[#0D0E0C] shadow-2xl sm:rounded-2xl"
       >
-        {/* Header Sesi (Fixed / Non-scrolling) */}
-        <div className="shrink-0 border-b border-white/[0.08] px-5 pb-3.5 pt-3 sm:pt-4">
-          <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-white/15 sm:hidden" />
+        {/* Header Ringkas (Fixed / Non-scrolling) */}
+        <div className="shrink-0 border-b border-[#262A24] bg-[#0D0E0C] px-5 pb-3.5 pt-3 sm:pt-4">
+          <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-[#262A24] sm:hidden" />
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-400">
-                <CalendarDays size={13} strokeWidth={1.75} className="text-[#C6F432]" aria-hidden />
+                <CalendarDays size={13} strokeWidth={1.75} className="text-[#C8F52E]" aria-hidden />
                 <span className="tabular-nums">{dateText}</span>
-                <span className="rounded-md border border-white/[0.12] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-200">
+                <span className="rounded-md border border-[#262A24] bg-[#171916] px-2 py-0.5 text-[10px] font-semibold text-zinc-200">
                   {headerBadgeLabel}
                 </span>
               </div>
@@ -659,12 +730,17 @@ export default function ScheduleSessionModal({
               >
                 {sessionTitle}
               </h2>
+              {headerMetaParts.length > 0 && (
+                <p className="mt-1 font-mono text-xs font-medium tabular-nums text-zinc-400">
+                  {headerMetaParts.join(' · ')}
+                </p>
+              )}
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label="Tutup modal detail sesi"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-[#171916] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F52E]"
             >
               <X size={20} strokeWidth={1.75} aria-hidden />
             </button>
@@ -672,65 +748,55 @@ export default function ScheduleSessionModal({
         </div>
 
         {/* Scrollable Body */}
-        <div className="flex-1 overflow-y-auto overscroll-contain px-5 py-4">
-          {/* Ringkasan Target (Flat divider grid, tanpa card-in-card) */}
-          <dl className="grid grid-cols-2 gap-x-4 gap-y-3 border-b border-white/[0.08] pb-4 sm:grid-cols-3">
-            <div>
-              <dt className="text-[11px] font-medium text-zinc-400">Durasi / Jarak</dt>
-              <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-white">
-                {targetDistanceOrDuration}
-              </dd>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-4">
+          {/* Kartu Hero "Fokus Utama": 1 metrik primer besar + 2 metrik pendukung */}
+          <section
+            aria-label="Fokus Utama"
+            className="rounded-2xl border border-[#262A24] bg-[#171916] p-4"
+          >
+            <div className="text-[10px] font-bold uppercase tracking-wider text-[#C8F52E]">
+              {heroSpec.eyebrow}
             </div>
-            <div>
-              <dt className="text-[11px] font-medium text-zinc-400">
-                Target HR{coreLabelSuffix}
-              </dt>
-              <dd
-                className={`mt-0.5 font-mono text-sm font-extrabold tabular-nums ${
-                  session.ignoreHr ? 'text-amber-300' : 'text-[#C6F432]'
-                }`}
-              >
-                {targetHrText}
-              </dd>
-            </div>
-            <div className={cadenceText || rpeText ? '' : 'col-span-2 sm:col-span-1'}>
-              <dt className="text-[11px] font-medium text-zinc-400">
-                Pace{coreLabelSuffix}
-              </dt>
-              <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-zinc-100">
-                {session.kind === 'rest'
-                  ? 'Istirahat'
-                  : (next.paceText ?? (session.primaryMetric === 'cadence' ? 'Fokus kadens' : 'Ikuti HR'))}
-              </dd>
-            </div>
-            {cadenceText && (
-              <div>
-                <dt className="text-[11px] font-medium text-zinc-400">
-                  Kadens{coreLabelSuffix}
-                </dt>
-                <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-zinc-100">
-                  {cadenceText}
-                  {baseCadenceInfo.cadenceEstimated && (
-                    <span className="ml-1 font-sans text-[10px] font-normal text-zinc-400">
-                      (est.)
-                    </span>
-                  )}
-                </dd>
+            <div className="mt-1.5 flex items-baseline justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-xs font-medium text-zinc-400">{heroSpec.primary.label}</div>
+                <div
+                  className={`mt-0.5 font-mono text-2xl font-extrabold leading-tight tabular-nums sm:text-[26px] ${
+                    heroSpec.primary.tone === 'neutral' ? 'text-zinc-100' : 'text-[#C8F52E]'
+                  }`}
+                >
+                  {heroSpec.primary.value}
+                </div>
+                {heroSpec.primary.sub && (
+                  <div className="mt-1 text-xs font-medium text-zinc-300">
+                    {heroSpec.primary.sub}
+                  </div>
+                )}
               </div>
-            )}
-            {rpeText && (
-              <div className={cadenceText ? 'col-span-2 sm:col-span-1' : ''}>
-                <dt className="text-[11px] font-medium text-zinc-400">
-                  Target RPE{coreLabelSuffix}
-                </dt>
-                <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-amber-300">
-                  {rpeText}
-                </dd>
-              </div>
-            )}
-          </dl>
+            </div>
 
-          {/* Tab Panduan vs Input Hasil */}
+            <div className="mt-3.5 grid grid-cols-2 gap-3 border-t border-[#262A24] pt-3">
+              {heroSpec.supporting.map((item) => (
+                <div key={item.label} className="min-w-0">
+                  <div className="text-[11px] font-medium text-zinc-400">{item.label}</div>
+                  <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-zinc-100">
+                    {item.value}
+                  </div>
+                  {item.sub && (
+                    <div className="mt-0.5 text-[10.5px] text-zinc-400">{item.sub}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {heroSpec.summaryNote && (
+              <p className="mt-3 border-t border-[#262A24] pt-2.5 text-[11px] leading-relaxed text-zinc-400">
+                {heroSpec.summaryNote}
+              </p>
+            )}
+          </section>
+
+          {/* Tab Panduan & Tips vs Input Hasil */}
           <div className="mt-4">
             <SegmentedTabs
               idBase="schedule-session"
@@ -749,13 +815,16 @@ export default function ScheduleSessionModal({
               id="schedule-session-panel-panduan"
               role="tabpanel"
               aria-labelledby="schedule-session-tab-panduan"
-              className="mt-4 divide-y divide-white/[0.08]"
+              className="mt-4 space-y-4"
             >
-              {/* Catatan Alasan Penyesuaian di atas panduan sesi */}
+              {/* Catatan Alasan Penyesuaian bila ada adaptasi */}
               {session.sleepAdaptation &&
                 (session.sleepAdaptation.mode !== 'normal' ||
                   Boolean(session.sleepAdaptation.swappedWithDate)) && (
-                  <section aria-label="Alasan penyesuaian sesi" className="pb-4 text-xs">
+                  <section
+                    aria-label="Alasan penyesuaian sesi"
+                    className="rounded-2xl border border-amber-400/25 bg-[#171916] p-3.5 text-xs"
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
                         {session.sleepAdaptation.mode === 'rest'
@@ -783,162 +852,234 @@ export default function ScheduleSessionModal({
                   </section>
                 )}
 
-              {/* Struktur Sesi (tanpa duplikasi note mentah) */}
-              {hasStructureCard && (
-                <section className="space-y-3 py-4 first:pt-0 text-xs">
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    <BookOpen size={13} strokeWidth={1.75} className="text-[#C6F432]" aria-hidden />
-                    <span>
-                      {session.kind === 'rest'
-                        ? 'Panduan Pemulihan Aktif'
-                        : 'Struktur Sesi'}
-                    </span>
+              {/* Struktur Sesi + Parameter Blok Garmin Interaktif */}
+              {(garminSegments.length > 0 || session.steps.length > 0) && (
+                <section
+                  aria-label="Struktur Sesi dan Parameter Blok Garmin"
+                  className="space-y-3 rounded-2xl border border-[#262A24] bg-[#171916] p-4 text-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+                      <Watch size={13} strokeWidth={1.75} className="text-[#C8F52E]" aria-hidden />
+                      <span>
+                        {session.kind === 'rest'
+                          ? 'Panduan Pemulihan Aktif'
+                          : 'Struktur & Blok Garmin'}
+                      </span>
+                    </div>
+                    {garminSegments.length > 0 && (
+                      <span className="text-[10.5px] text-zinc-400">Ketuk blok</span>
+                    )}
                   </div>
 
-                  {session.steps.length > 0 && (
-                    <div className="space-y-1.5">
-                      <div className="text-[11px] font-semibold text-zinc-300">
-                        Ringkasan Struktur
+                  {garminSegments.length > 0 ? (
+                    <div className="space-y-3">
+                      {/* Daftar mini siap-input Garmin (1 baris tipis per fase) */}
+                      {garminMiniRows.length > 0 && (
+                        <ul
+                          aria-label="Ringkasan fase siap input Garmin"
+                          className="divide-y divide-[#262A24]/70 border-y border-[#262A24]"
+                        >
+                          {garminMiniRows.map((row) => (
+                            <li
+                              key={row.id}
+                              className="flex items-start gap-2 py-1.5 font-mono text-xs tabular-nums text-zinc-100"
+                            >
+                              <span
+                                className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${KIND_STYLE[row.kind].dot}`}
+                                aria-hidden
+                              />
+                              <span className="leading-snug">{row.text}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+
+                      {/* Grafik Bar Warna Garmin Interaktif */}
+                      <div
+                        role="group"
+                        aria-label="Grafik blok latihan Garmin"
+                        className="flex h-16 items-end gap-1 rounded-xl border border-[#262A24] bg-[#0D0E0C] p-2"
+                      >
+                        {garminSegments.map((seg) => {
+                          const isSelected = activeGarminSegment?.id === seg.id;
+                          const color = KIND_STYLE[seg.kind].fill;
+                          return (
+                            <button
+                              key={seg.id}
+                              type="button"
+                              aria-pressed={isSelected}
+                              aria-label={`${seg.label}: ${seg.durationText}${seg.hrText ? `, ${seg.hrText}` : ''}`}
+                              onClick={() => setSelectedSegmentId(seg.id)}
+                              onFocus={() => setSelectedSegmentId(seg.id)}
+                              style={{ flexGrow: seg.weight, flexBasis: 0 }}
+                              className="group flex h-full min-w-[14px] items-end rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F52E]"
+                            >
+                              <span
+                                style={{
+                                  height: `${Math.round(seg.heightRatio * 100)}%`,
+                                  backgroundColor: color,
+                                }}
+                                className={`block w-full rounded-sm transition ${
+                                  isSelected
+                                    ? 'opacity-100 ring-2 ring-[#C8F52E] ring-offset-1 ring-offset-[#0D0E0C]'
+                                    : 'opacity-70 group-hover:opacity-95'
+                                }`}
+                              />
+                            </button>
+                          );
+                        })}
                       </div>
-                      <ul className="space-y-1 leading-relaxed text-zinc-200">
-                        {session.steps.map((step, idx) => (
-                          <li key={idx} className="flex items-start gap-2">
-                            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-[#C6F432]" aria-hidden />
-                            <span>{step}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
 
-                  {measurableTargets.length > 0 && (
-                    <div className="space-y-1.5 border-t border-white/[0.08] pt-3">
-                      <div className="text-[11px] font-semibold text-zinc-300">
-                        Target Terukur
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {measurableTargets.map((item) => (
-                          <span
-                            key={item}
-                            className="rounded-md border border-white/[0.08] bg-[#0C0C0E] px-2 py-1 font-mono text-[11px] tabular-nums text-zinc-200"
-                          >
-                            {item}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                      {/* Panel detail blok terpilih */}
+                      {activeGarminSegment && (
+                        <div
+                          aria-live="polite"
+                          className="space-y-2 rounded-xl border border-[#262A24] bg-[#0D0E0C] p-3"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="inline-flex items-center gap-2 text-xs font-bold text-white">
+                              <span
+                                className={`h-2 w-2 rounded-full ${KIND_STYLE[activeGarminSegment.kind].dot}`}
+                                aria-hidden
+                              />
+                              <span>{activeGarminSegment.label}</span>
+                            </span>
+                            <span className="font-mono text-xs font-bold tabular-nums text-[#C8F52E]">
+                              {activeGarminSegment.durationText}
+                            </span>
+                          </div>
 
-                  {session.formCues && session.formCues.length > 0 && (
-                    <div className="space-y-1.5 border-t border-white/[0.08] pt-3">
-                      <div className="text-[11px] font-semibold text-zinc-300">
-                        Fokus Teknik
-                      </div>
-                      <ul className="space-y-1 leading-relaxed text-zinc-300">
-                        {session.formCues.map((cue, idx) => (
-                          <li key={idx} className="flex items-start gap-2">
-                            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-zinc-400" aria-hidden />
-                            <span>{cue}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
-                </section>
-              )}
+                          <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-zinc-200">
+                            {activeGarminSegment.hrText && (
+                              <span className={activeGarminSegment.ignoreHr ? 'text-amber-300' : 'text-zinc-200'}>
+                                {activeGarminSegment.hrText}
+                              </span>
+                            )}
+                            {activeGarminSegment.paceText && (
+                              <span className="text-[#C8F52E]">
+                                {activeGarminSegment.paceLabel} {activeGarminSegment.paceText}
+                              </span>
+                            )}
+                            {activeGarminSegment.cadenceText && (
+                              <span className="text-sky-300">
+                                {activeGarminSegment.cadenceText}
+                              </span>
+                            )}
+                            {activeGarminSegment.rpeText && (
+                              <span className="text-amber-300">
+                                {activeGarminSegment.rpeText}
+                              </span>
+                            )}
+                          </div>
 
-              {session.structuredSteps && session.structuredSteps.length > 0 && (
-                <section className="py-4">
-                  <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                    <Watch size={13} strokeWidth={1.75} className="text-sky-400" aria-hidden />
-                    <span>Parameter Blok Garmin</span>
-                  </div>
-                  <StructuredWorkoutPreview
-                    blocks={session.structuredSteps}
-                    maxHr={maxHr ?? 195}
-                    restingHr={restHr}
-                  />
-                </section>
-              )}
-
-              {/* Tips & Tricks Eksekusi */}
-              <section className="space-y-3 py-4 text-xs leading-relaxed">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                  <Sparkles size={13} strokeWidth={1.75} className="text-[#C6F432]" aria-hidden />
-                  <span>Tips Eksekusi</span>
-                </div>
-
-                {hasPatternTips ? (
-                  <div className="divide-y divide-white/[0.08]">
-                    {session.executionTips!.map((tip) => (
-                      <div key={tip.title} className="py-2.5 first:pt-0 last:pb-0">
-                        <div className="flex items-center gap-1.5 font-semibold text-zinc-100">
-                          <Activity size={13} strokeWidth={1.75} className="text-zinc-400" aria-hidden />
-                          <span>{tip.title}</span>
+                          {activeGarminSegment.note && (
+                            <p className="text-[11px] leading-relaxed text-zinc-300">
+                              {activeGarminSegment.note}
+                            </p>
+                          )}
                         </div>
-                        <p className="mt-1 text-zinc-400">{tip.body}</p>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="divide-y divide-white/[0.08]">
-                    <div className="pb-2.5">
-                      <div className="flex items-center gap-1.5 font-semibold text-zinc-100">
-                        <Activity size={13} strokeWidth={1.75} className="text-sky-400" aria-hidden />
-                        <span>Strategi Pacing</span>
-                      </div>
-                      <p className="mt-1 text-zinc-400">{tipsAndRules.pacingStrategy}</p>
-                    </div>
+                      )}
 
-                    <div className="py-2.5">
-                      <div className="flex items-center gap-1.5 font-semibold text-zinc-100">
-                        <Footprints size={13} strokeWidth={1.75} className="text-[#C6F432]" aria-hidden />
-                        <span>Pemanasan Berdiri</span>
+                      {/* Legenda warna blok singkat */}
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-zinc-400">
+                        <span className="inline-flex items-center gap-1">
+                          <span className={`h-1.5 w-1.5 rounded-full ${KIND_STYLE.warmup.dot}`} aria-hidden />
+                          WU
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className={`h-1.5 w-1.5 rounded-full ${KIND_STYLE.run.dot}`} aria-hidden />
+                          Kerja
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className={`h-1.5 w-1.5 rounded-full ${KIND_STYLE.recover.dot}`} aria-hidden />
+                          Pulih
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <span className={`h-1.5 w-1.5 rounded-full ${KIND_STYLE.cooldown.dot}`} aria-hidden />
+                          CD
+                        </span>
                       </div>
-                      <ul className="mt-1.5 space-y-1 text-zinc-400">
-                        {tipsAndRules.standingWarmup.map((item, idx) => (
-                          <li key={idx} className="flex items-start gap-2">
-                            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-zinc-500" aria-hidden />
-                            <span>{item}</span>
-                          </li>
-                        ))}
-                      </ul>
                     </div>
+                  ) : (
+                    <ul className="space-y-1.5 leading-relaxed text-zinc-200">
+                      {session.steps.map((step, idx) => (
+                        <li key={idx} className="flex items-start gap-2">
+                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8F52E]" aria-hidden />
+                          <span>{step}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </section>
+              )}
 
-                    <div className="py-2.5">
-                      <div className="flex items-center gap-1.5 font-semibold text-zinc-100">
-                        <Wind size={13} strokeWidth={1.75} className="text-sky-400" aria-hidden />
-                        <span>Teknik Napas &amp; Kadens</span>
-                      </div>
-                      <p className="mt-1 text-zinc-400">{tipsAndRules.breathingAndCadence}</p>
-                    </div>
-
-                    <div className="pt-2.5">
-                      <div className="flex items-center gap-1.5 font-semibold text-amber-300">
-                        <Flame size={13} strokeWidth={1.75} aria-hidden />
-                        <span>Kompensasi Cuaca Panas / Lembap</span>
-                      </div>
-                      <p className="mt-1 text-zinc-400">{tipsAndRules.weatherCompensation}</p>
-                    </div>
-                  </div>
-                )}
+              {/* Fokus Teknik (maks. 3 poin spesifik kategori) */}
+              <section
+                aria-label="Fokus Teknik"
+                className="space-y-2.5 rounded-2xl border border-[#262A24] bg-[#171916] p-4 text-xs"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-300">
+                  <BookOpen size={13} strokeWidth={1.75} className="text-[#C8F52E]" aria-hidden />
+                  <span>Fokus Teknik</span>
+                </div>
+                <ul className="space-y-2 leading-relaxed text-zinc-200">
+                  {guidancePack.formCues.map((cue, idx) => (
+                    <li key={idx} className="flex items-start gap-2.5">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#262A24] font-mono text-[10px] font-bold text-[#C8F52E]">
+                        {idx + 1}
+                      </span>
+                      <span>{cue}</span>
+                    </li>
+                  ))}
+                </ul>
               </section>
 
-              {/* Aturan Jadwal */}
-              <section className="space-y-2.5 pt-4 text-xs">
-                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                  <ShieldCheck size={13} strokeWidth={1.75} className="text-sky-400" aria-hidden />
-                  <span>Aturan Jadwal</span>
+              {/* Tips Eksekusi (maks. 3 kartu ringkas spesifik kategori) */}
+              <section aria-label="Tips Eksekusi" className="space-y-2.5 text-xs">
+                <div className="flex items-center gap-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                  <Sparkles size={13} strokeWidth={1.75} className="text-[#C8F52E]" aria-hidden />
+                  <span>Tips Eksekusi</span>
                 </div>
-                <div className="divide-y divide-white/[0.08]">
+                <div className="space-y-2">
+                  {guidancePack.executionTips.map((tip) => (
+                    <article
+                      key={tip.title}
+                      className="rounded-2xl border border-[#262A24] bg-[#171916] p-3.5"
+                    >
+                      <div className="flex items-center gap-1.5 font-semibold text-zinc-100">
+                        <Activity size={13} strokeWidth={1.75} className="shrink-0 text-[#C8F52E]" aria-hidden />
+                        <span>{tip.title}</span>
+                      </div>
+                      <p className="mt-1 leading-relaxed text-zinc-400">{tip.body}</p>
+                    </article>
+                  ))}
+                </div>
+              </section>
+
+              {/* Accordion Aturan Jadwal (tertutup secara default) */}
+              <details className="group rounded-2xl border border-[#262A24] bg-[#171916]">
+                <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F52E] [&::-webkit-details-marker]:hidden">
+                  <span className="inline-flex items-center gap-1.5">
+                    <ShieldCheck size={14} strokeWidth={1.75} className="text-sky-400" aria-hidden />
+                    <span>Aturan Jadwal</span>
+                  </span>
+                  <ChevronDown
+                    size={16}
+                    strokeWidth={1.75}
+                    aria-hidden
+                    className="text-zinc-400 transition-transform duration-200 group-open:rotate-180"
+                  />
+                </summary>
+                <div className="divide-y divide-[#262A24] border-t border-[#262A24] px-4 pb-3 pt-1 text-xs">
                   {tipsAndRules.scheduleRules.map((rule) => (
-                    <div key={rule.title} className="py-2 first:pt-0 last:pb-0">
+                    <div key={rule.title} className="py-2.5 last:pb-0">
                       <div className="font-semibold text-zinc-100">{rule.title}</div>
                       <p className="mt-0.5 leading-relaxed text-zinc-400">{rule.description}</p>
                     </div>
                   ))}
                 </div>
-              </section>
+              </details>
             </div>
           ) : (
             <div
@@ -957,8 +1098,8 @@ export default function ScheduleSessionModal({
                   }}
                   className={`min-h-[44px] rounded-xl border px-3 text-xs font-semibold transition ${
                     inputMode === 'manual'
-                      ? 'border-[#C6F432]/60 bg-[#C6F432]/10 text-[#C6F432]'
-                      : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                      ? 'border-[#C8F52E]/60 bg-[#C8F52E]/10 text-[#C8F52E]'
+                      : 'border-[#262A24] bg-[#171916] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
                   }`}
                 >
                   Manual Cepat
@@ -971,8 +1112,8 @@ export default function ScheduleSessionModal({
                   }}
                   className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
                     inputMode === 'impor'
-                      ? 'border-[#C6F432]/60 bg-[#C6F432]/10 text-[#C6F432]'
-                      : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                      ? 'border-[#C8F52E]/60 bg-[#C8F52E]/10 text-[#C8F52E]'
+                      : 'border-[#262A24] bg-[#171916] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
                   }`}
                 >
                   <Upload size={14} strokeWidth={1.75} aria-hidden />
@@ -983,7 +1124,7 @@ export default function ScheduleSessionModal({
               {successMsg && (
                 <div
                   role="status"
-                  className="flex items-center gap-2 rounded-xl border border-[#C6F432]/35 bg-[#C6F432]/10 px-3.5 py-2.5 text-xs font-semibold text-[#C6F432]"
+                  className="flex items-center gap-2 rounded-xl border border-[#C8F52E]/35 bg-[#C8F52E]/10 px-3.5 py-2.5 text-xs font-semibold text-[#C8F52E]"
                 >
                   <CheckCircle2 size={15} strokeWidth={1.75} className="shrink-0" aria-hidden />
                   <span>{successMsg}</span>
@@ -1085,35 +1226,28 @@ export default function ScheduleSessionModal({
                     </SelectField>
                   )}
 
-                  <div>
-                    <div className="flex items-center justify-between text-sm font-semibold text-zinc-200">
-                      <span>
+                  <div className="rounded-2xl border border-[#262A24] bg-[#171916] p-3.5">
+                    <div className="flex items-center justify-between gap-2 text-sm font-semibold text-zinc-200">
+                      <label htmlFor="schedule-session-rpe-slider">
                         Tingkat usaha <span className="font-normal text-zinc-400">(RPE 1–10)</span>
+                      </label>
+                      <span className="font-mono text-sm font-extrabold tabular-nums text-[#C8F52E]">
+                        {rpe != null ? `${rpe}/10` : '–'}
                       </span>
-                      {rpe != null && (
-                        <span className="font-mono text-xs tabular-nums text-[#C6F432]">
-                          RPE {rpe}/10
-                        </span>
-                      )}
                     </div>
-                    <div className="mt-1.5 grid grid-cols-5 gap-2">
-                      {RPE_VALUES.map((n) => {
-                        const on = rpe === n;
-                        return (
-                          <button
-                            key={n}
-                            type="button"
-                            onClick={() => setRpe(on ? null : n)}
-                            className={`min-h-[44px] rounded-xl border font-mono text-sm font-bold tabular-nums transition ${
-                              on
-                                ? 'border-transparent bg-[#C6F432] text-[#0C0C0E]'
-                                : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300 hover:border-white/20'
-                            }`}
-                          >
-                            {n}
-                          </button>
-                        );
-                      })}
+                    <input
+                      id="schedule-session-rpe-slider"
+                      type="range"
+                      min={1}
+                      max={10}
+                      step={1}
+                      value={rpe ?? 5}
+                      onChange={(e) => setRpe(Number(e.target.value))}
+                      className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-lg bg-[#262A24] accent-[#C8F52E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F52E]"
+                    />
+                    <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-zinc-300">
+                      <span>{describeRpe(rpe)}</span>
+                      <span className="font-mono text-[10px] text-zinc-500">1 mudah · 10 maks</span>
                     </div>
                   </div>
 
@@ -1217,9 +1351,9 @@ export default function ScheduleSessionModal({
           )}
         </div>
 
-        {/* Sticky Footer (1 CTA Lime #C6F432 + safe-area-inset-bottom) */}
+        {/* Sticky Footer (1 CTA Lime #C8F52E + safe-area-inset-bottom) */}
         <div
-          className="shrink-0 border-t border-white/[0.08] bg-[#151518] px-5 pt-3"
+          className="shrink-0 border-t border-[#262A24] bg-[#0D0E0C] px-5 pt-3"
           style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
         >
           {tab === 'panduan' ? (
@@ -1237,7 +1371,7 @@ export default function ScheduleSessionModal({
           ) : (
             <label
               htmlFor="schedule-session-file-input"
-              className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#C6F432] px-4 py-2 font-display text-sm font-extrabold text-[#0C0C0E] transition hover:bg-[#d2f755] active:scale-[0.98] ${
+              className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#C8F52E] px-4 py-2 font-display text-sm font-extrabold text-[#0D0E0C] transition hover:bg-[#d3f755] active:scale-[0.98] ${
                 parsingFiles || Boolean(successMsg) ? 'pointer-events-none opacity-50' : ''
               }`}
             >
@@ -1252,6 +1386,7 @@ export default function ScheduleSessionModal({
             items={pendingImport.items}
             skipped={pendingImport.skipped}
             saving={savingImport}
+            z="z-[110]"
             onChangeItem={(id, patch) => {
               setPendingImport((prev) =>
                 prev

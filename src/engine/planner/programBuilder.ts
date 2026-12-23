@@ -600,6 +600,35 @@ export function resolveZoneHistoryPace(
   return median != null && Number.isFinite(median) ? Math.round(median) : null;
 }
 
+export const EST_PACE_DERIVATION = {
+  /** Recovery Z1: ~10% lebih lambat dari Easy Z2, dibatasi +45 s/d +75 dtk/km. */
+  recoveryFromEasyRatio: 1.10,
+  recoveryMinOffsetSec: 45,
+  recoveryMaxOffsetSec: 75,
+  /** Long Run Z2: +10 dtk/km lebih santai dari Easy Z2 (rentang +0..+20 dtk/km). */
+  longFromEasyOffsetSec: 10,
+  /** Tempo Z3–Z4: ~12% lebih cepat dari Easy Z2 (rentang ~10–15%). */
+  tempoFromEasyRatio: 0.88,
+  /** VO2max Z4–Z5: ~18% lebih cepat dari Easy Z2, atau ~7% lebih cepat dari Tempo. */
+  vo2FromEasyRatio: 0.82,
+  vo2FromTempoRatio: 0.93,
+  /** Race pace training slot saat riwayat tersedia. */
+  racePaceFromVo2Ratio: 1.03,
+} as const;
+
+export type EstPaceKey = 'recovery' | 'easy' | 'long' | 'tempo' | 'vo2' | 'racePaceTraining';
+
+export interface EstimatedPaceEntry {
+  midSecPerKm: number;
+  range: [number, number];
+  /** true jika dihitung langsung dari riwayat zona tersebut (min. 2 sampel 60 hari). */
+  isDirect: boolean;
+  /** Label sumber jujur untuk UI, mis. "riwayat zona 60 hari" atau "est. dari riwayat Z2". */
+  sourceLabel: string;
+}
+
+export type EstimatedPaceMap = Record<EstPaceKey, EstimatedPaceEntry | null>;
+
 type PacePair = [number, number] | null;
 
 function buildRangeAround(
@@ -614,6 +643,174 @@ function buildRangeAround(
     applyHeatAdjustment(clamped * lowFactor, heatAdjusted),
     applyHeatAdjustment(clamped * highFactor, heatAdjusted),
   ];
+}
+
+function clampPaceSec(sec: number): number {
+  return Math.max(180, Math.min(900, Math.round(sec)));
+}
+
+function recoveryFromEasy(easySec: number): number {
+  const byRatio = easySec * EST_PACE_DERIVATION.recoveryFromEasyRatio;
+  const minVal = easySec + EST_PACE_DERIVATION.recoveryMinOffsetSec;
+  const maxVal = easySec + EST_PACE_DERIVATION.recoveryMaxOffsetSec;
+  return clampPaceSec(Math.max(minVal, Math.min(maxVal, byRatio)));
+}
+
+/**
+ * Resolusi `Est. Pace` berjenjang murni dari riwayat lari 60 hari terakhir
+ * (TANPA pernah memakai `userProfile.targetTimeSec`):
+ * - Prioritas 1: median langsung zona terkait (`resolveZoneHistoryPace`, min. 2 sampel).
+ * - Prioritas 2: turunan fisiologis antar-zona bila zona terkait < 2 sampel.
+ * - Prioritas 3: `null` hanya bila tidak ada riwayat valid di zona mana pun.
+ *
+ * Menjamin urutan logis: `recovery >= long >= easy > tempo > vo2max`.
+ */
+export function resolveEstimatedZonePaces(
+  workouts: readonly Workout[],
+  maxHr: number,
+  restingHr: number | null,
+  now: number,
+  heatAdjusted = false,
+): EstimatedPaceMap {
+  const z1Direct = resolveZoneHistoryPace(workouts, [1], maxHr, restingHr, now);
+  const z2Direct = resolveZoneHistoryPace(workouts, [2], maxHr, restingHr, now);
+  const z3OnlyDirect = resolveZoneHistoryPace(workouts, [3], maxHr, restingHr, now);
+  const z45Direct = resolveZoneHistoryPace(workouts, [4, 5], maxHr, restingHr, now);
+  // Gunakan span [3, 4] hanya bila baik Z3 maupun Z4–Z5 murni belum memenuhi min. 2 sampel,
+  // sehingga riwayat Z4 murni tidak pernah bertabrakan dengan tempo.
+  const z34Direct =
+    z3OnlyDirect != null
+      ? z3OnlyDirect
+      : z45Direct == null
+        ? resolveZoneHistoryPace(workouts, [3, 4], maxHr, restingHr, now)
+        : null;
+  const tempoDirectSourceLabel = 'riwayat zona 60 hari';
+
+  if (z1Direct == null && z2Direct == null && z34Direct == null && z45Direct == null) {
+    return {
+      recovery: null,
+      easy: null,
+      long: null,
+      tempo: null,
+      vo2: null,
+      racePaceTraining: null,
+    };
+  }
+
+  // Tentukan jangkar Easy Z2 beserta label sumbernya
+  let easyMid: number;
+  let easyDirect = false;
+  let easySource: string;
+
+  if (z2Direct != null) {
+    easyMid = clampPaceSec(z2Direct);
+    easyDirect = true;
+    easySource = 'riwayat zona 60 hari';
+  } else if (z34Direct != null) {
+    easyMid = clampPaceSec(z34Direct / EST_PACE_DERIVATION.tempoFromEasyRatio);
+    easySource = 'est. dari riwayat Z3–Z4';
+  } else if (z45Direct != null) {
+    easyMid = clampPaceSec(z45Direct / EST_PACE_DERIVATION.vo2FromEasyRatio);
+    easySource = 'est. dari riwayat Z4';
+  } else {
+    easyMid = clampPaceSec(z1Direct! / EST_PACE_DERIVATION.recoveryFromEasyRatio);
+    easySource = 'est. dari riwayat Z1';
+  }
+
+  // Long Run Z2 (selalu santai >= Easy Z2)
+  const longMid = clampPaceSec(easyMid + EST_PACE_DERIVATION.longFromEasyOffsetSec);
+  const longSource = easyDirect ? 'est. dari riwayat Z2' : easySource;
+
+  // Recovery Z1 (selalu >= Long Run Z2)
+  let recoveryMid: number;
+  let recoveryDirect = false;
+  let recoverySource: string;
+  if (z1Direct != null) {
+    recoveryMid = clampPaceSec(z1Direct);
+    recoveryDirect = true;
+    recoverySource = 'riwayat zona 60 hari';
+  } else {
+    recoveryMid = recoveryFromEasy(easyMid);
+    recoverySource = easyDirect ? 'est. dari riwayat Z2' : easySource;
+  }
+
+  // VO2max / Interval Z4–Z5
+  let vo2Mid: number;
+  let vo2Direct = false;
+  let vo2Source: string;
+  if (z45Direct != null) {
+    vo2Mid = clampPaceSec(z45Direct);
+    vo2Direct = true;
+    vo2Source = 'riwayat zona 60 hari';
+  } else if (z34Direct != null) {
+    vo2Mid = clampPaceSec(z34Direct * EST_PACE_DERIVATION.vo2FromTempoRatio);
+    vo2Source = 'est. dari riwayat Z3–Z4';
+  } else {
+    vo2Mid = clampPaceSec(easyMid * EST_PACE_DERIVATION.vo2FromEasyRatio);
+    vo2Source = easyDirect ? 'est. dari riwayat Z2' : easySource;
+  }
+
+  // Tempo Z3–Z4 (di antara Easy Z2 dan VO2max bila keduanya langsung tersedia)
+  let tempoMid: number;
+  let tempoDirect = false;
+  let tempoSource: string;
+  if (z34Direct != null) {
+    tempoMid = clampPaceSec(z34Direct);
+    tempoDirect = true;
+    tempoSource = tempoDirectSourceLabel;
+  } else if (z2Direct != null && z45Direct != null) {
+    tempoMid = clampPaceSec((easyMid + vo2Mid) / 2);
+    tempoSource = 'est. dari riwayat Z2 & Z4';
+  } else if (z45Direct != null) {
+    tempoMid = clampPaceSec(vo2Mid / EST_PACE_DERIVATION.vo2FromTempoRatio);
+    tempoSource = 'est. dari riwayat Z4';
+  } else {
+    tempoMid = clampPaceSec(easyMid * EST_PACE_DERIVATION.tempoFromEasyRatio);
+    tempoSource = easyDirect ? 'est. dari riwayat Z2' : easySource;
+  }
+
+  // Jaga urutan monotonik bila data historis lintas zona saling tumpang tindih ekstrem
+  if (recoveryMid < longMid) {
+    recoveryMid = longMid;
+    if (!recoveryDirect) recoverySource = easyDirect ? 'est. dari riwayat Z2' : easySource;
+  }
+  if (tempoMid >= easyMid) {
+    tempoMid = clampPaceSec(Math.min(easyMid - 10, easyMid * EST_PACE_DERIVATION.tempoFromEasyRatio));
+    tempoDirect = false;
+    tempoSource = easyDirect ? 'est. dari riwayat Z2' : easySource;
+  }
+  if (vo2Mid >= tempoMid) {
+    vo2Mid = clampPaceSec(Math.min(tempoMid - 10, tempoMid * EST_PACE_DERIVATION.vo2FromTempoRatio));
+    vo2Direct = false;
+    vo2Source = tempoDirect ? 'est. dari riwayat Z3–Z4' : tempoSource;
+  }
+
+  const racePaceTrainingMid = clampPaceSec(
+    Math.min(tempoMid, Math.max(vo2Mid, vo2Mid * EST_PACE_DERIVATION.racePaceFromVo2Ratio)),
+  );
+  const racePaceTrainingSource = vo2Direct ? 'est. dari riwayat Z4' : vo2Source;
+
+  const mkEntry = (
+    mid: number,
+    lowFactor: number,
+    highFactor: number,
+    isDirect: boolean,
+    sourceLabel: string,
+  ): EstimatedPaceEntry => ({
+    midSecPerKm: mid,
+    range: buildRangeAround(mid, lowFactor, highFactor, heatAdjusted)!,
+    isDirect,
+    sourceLabel,
+  });
+
+  return {
+    recovery: mkEntry(recoveryMid, 0.97, 1.03, recoveryDirect, recoverySource),
+    easy: mkEntry(easyMid, 0.96, 1.04, easyDirect, easySource),
+    long: mkEntry(longMid, 0.97, 1.03, false, longSource),
+    tempo: mkEntry(tempoMid, 0.97, 1.03, tempoDirect, tempoSource),
+    vo2: mkEntry(vo2Mid, 0.97, 1.03, vo2Direct, vo2Source),
+    racePaceTraining: mkEntry(racePaceTrainingMid, 0.97, 1.03, false, racePaceTrainingSource),
+  };
 }
 
 function resolveTargetPaces(
@@ -645,17 +842,20 @@ function resolveTargetPaces(
       : Math.round(raceDistKm * 480);
   const racePaceSecPerKm = applyHeatAdjustment(raceTimeSec / raceDistKm, heatAdjusted);
 
-  const z1Mid = resolveZoneHistoryPace(workouts, [1], hrBounds.maxHr, hrBounds.restingHr, now);
-  const z2Mid = resolveZoneHistoryPace(workouts, [2], hrBounds.maxHr, hrBounds.restingHr, now);
-  const z34Mid = resolveZoneHistoryPace(workouts, [3, 4], hrBounds.maxHr, hrBounds.restingHr, now);
-  const z45Mid = resolveZoneHistoryPace(workouts, [4, 5], hrBounds.maxHr, hrBounds.restingHr, now);
+  const estimated = resolveEstimatedZonePaces(
+    workouts,
+    hrBounds.maxHr,
+    hrBounds.restingHr,
+    now,
+    heatAdjusted,
+  );
 
-  const recovery = buildRangeAround(z1Mid, 0.96, 1.04, heatAdjusted);
-  const easy = buildRangeAround(z2Mid, 0.96, 1.04, heatAdjusted);
-  const long = buildRangeAround(z2Mid, 0.98, 1.06, heatAdjusted);
-  const tempo = buildRangeAround(z34Mid, 0.97, 1.03, heatAdjusted);
-  const vo2 = buildRangeAround(z45Mid, 0.97, 1.03, heatAdjusted);
-  const racePaceTraining = buildRangeAround(z45Mid, 0.98, 1.04, heatAdjusted);
+  const recovery = estimated.recovery?.range ?? null;
+  const easy = estimated.easy?.range ?? null;
+  const long = estimated.long?.range ?? null;
+  const tempo = estimated.tempo?.range ?? null;
+  const vo2 = estimated.vo2?.range ?? null;
+  const racePaceTraining = estimated.racePaceTraining?.range ?? null;
 
   const hasAnyHistoryPace =
     recovery != null ||

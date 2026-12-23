@@ -314,8 +314,9 @@ describe('calcDailyReadinessV2', () => {
       profile,
       now: NOW,
     });
-    assert.equal(criticalRest.readinessLabel, 'Perlu Ringankan');
-    assert.equal(criticalRest.readinessTone, 'bad');
+    assert.ok(criticalRest.readinessScorePct < 60);
+    assert.equal(criticalRest.readinessLabel, 'Hari Istirahat');
+    assert.equal(criticalRest.readinessTone, 'good');
     assert.equal(criticalRest.shouldDowngrade, false);
   });
 });

@@ -1,7 +1,7 @@
 import type { AppEngineContext, PlanSession, UserProfile, Workout } from '../engine/index.ts';
 import { currentVdot, defaultWeeklyKmFor, distanceToKm, velocityFor, ZONE_FRACTION } from '../engine/core/physiology.ts';
 import { predictRaceDistance } from '../engine/core/racePrediction.ts';
-import { fmtKm, fmtPace, fmtRangeKm } from '../engine/format.ts';
+import { fmtKm, fmtPace } from '../engine/format.ts';
 import { nearestRow, paceSecPerKm } from '../engine/core/pace.ts';
 import { hrRange, resolveMaxHr, zoneRestingHr } from '../engine/core/hrZones.ts';
 import { calcWeeklyVolumeKm28, safeDivide } from '../engine/analytics/workloadBase.ts';
@@ -11,7 +11,8 @@ import {
   evaluateAdaptation,
   gatherAdaptiveInput,
 } from '../engine/planner/adaptiveEngine.ts';
-import { resolveZoneHistoryPace } from '../engine/planner/programBuilder.ts';
+import { resolveEstimatedZonePaces } from '../engine/planner/programBuilder.ts';
+import { resolveSessionModalCategory } from '../engine/planner/sessionModalGuide.ts';
 import {
   applyScheduleState, buildPlan, completedIds, dayNum, flattenPlan, formatDayMonth, isoFromLocal, isoFromRaceTs,
 } from '../engine/planner/schedule.ts';
@@ -236,11 +237,25 @@ export function buildNextSessionView(
       paceText = s.pace[0] === s.pace[1] ? fmtKm(s.pace[0]) : `${fmtPace(s.pace[0])}–${fmtPace(s.pace[1])} /km`;
     } else if (s.kind === 'race') {
       paceText = fmtKm(targetPace);
-    } else if (easy && maxHr != null && maxHr > 0) {
+    } else if (maxHr != null && maxHr > 0) {
       const restHr = zoneRestingHr(profile);
-      const historyMid = resolveZoneHistoryPace(workouts, [2], maxHr, restHr, now);
-      if (historyMid != null) {
-        paceText = fmtRangeKm(historyMid + (s.paceDeltaSec ?? 0));
+      const estMap = resolveEstimatedZonePaces(workouts, maxHr, restHr, now, false);
+      const cat = resolveSessionModalCategory(s);
+      const entry =
+        cat === 'recovery'
+          ? estMap.recovery
+          : cat === 'long'
+            ? estMap.long
+            : cat === 'tempo'
+              ? estMap.tempo
+              : cat === 'vo2max'
+                ? estMap.vo2
+                : estMap.easy;
+      if (entry) {
+        paceText =
+          entry.range[0] === entry.range[1]
+            ? fmtKm(entry.range[0])
+            : `${fmtPace(entry.range[0])}–${fmtPace(entry.range[1])} /km`;
       }
     }
   }

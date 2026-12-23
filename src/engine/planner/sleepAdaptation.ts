@@ -3032,6 +3032,7 @@ export interface AdaptiveModeAcwrProjection {
   targetDayTrimp: number;
   endZone: EwmaAcwrZone;
   endZoneLabel: string;
+  evaluatedOn: 'target' | 'end';
 }
 
 /**
@@ -3177,10 +3178,10 @@ export function projectAcwrForAdaptiveMode(input: {
   const startAcwr = workloadV2.ewmaAcwr;
   const projectedEndAcwr = sim[sim.length - 1]?.ewmaAcwr ?? startAcwr;
 
-  const evalIdx =
-    input.targetSession && targetOffset >= 0 && targetOffset < sim.length
-      ? targetOffset
-      : sim.length - 1;
+  const isTargetEvaluated = Boolean(
+    input.targetSession && targetOffset >= 0 && targetOffset < sim.length,
+  );
+  const evalIdx = isTargetEvaluated ? targetOffset : sim.length - 1;
   const projectedAcwr = sim[evalIdx]?.ewmaAcwr ?? projectedEndAcwr;
   const endClass = classifyAcwrWithFloor(projectedAcwr, sim[evalIdx]?.ewmaChronic ?? workloadV2.ewmaChronic);
 
@@ -3191,5 +3192,6 @@ export function projectAcwrForAdaptiveMode(input: {
     targetDayTrimp: Math.round(targetSessionTrimp * 10) / 10,
     endZone: endClass.zone,
     endZoneLabel: endClass.zoneLabel,
+    evaluatedOn: isTargetEvaluated ? 'target' : 'end',
   };
 }

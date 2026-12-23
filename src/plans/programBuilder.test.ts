@@ -17,6 +17,7 @@ import {
   HEAT_ADJUSTMENT_FACTOR,
   normalizeProgramGeneratorConfig,
   regenerateRemainingProgramWeeks,
+  resolveEstimatedZonePaces,
   resolveWeeklyFocusAllocation,
   type ProgramGeneratorConfig,
 } from './programBuilder.ts';
@@ -692,5 +693,107 @@ test('Template & default hari aktif tidak menyimpan pace latihan hardcoded dan s
     assert.equal(s.distanceKm, null);
   }
 });
+
+test('resolveEstimatedZonePaces: riwayat 1 zona (Z2 saja / Z4 saja) menurunkan semua Est. Pace dengan urutan logis & riwayat kosong = null', () => {
+  const maxHr = 195;
+  const restHr = 59;
+  const z2 = getDisplayZoneBpm(2, maxHr, restHr);
+  const z2Mid = Math.round((z2[0] + z2[1]) / 2);
+  const z4 = getDisplayZoneBpm(4, maxHr, restHr);
+  const z4Mid = Math.round((z4[0] + z4[1]) / 2);
+
+  // Kosong -> semua null
+  const emptyMap = resolveEstimatedZonePaces([], maxHr, restHr, NOW_MS, false);
+  for (const key of ['recovery', 'easy', 'long', 'tempo', 'vo2', 'racePaceTraining'] as const) {
+    assert.equal(emptyMap[key], null, `empty ${key} harus null`);
+  }
+
+  // Hanya Z2 (3 lari Easy median 430 dtk/km)
+  const z2OnlyWorkouts: Workout[] = [
+    { ...makeWorkout(4, 5, 2100), avgHr: z2Mid, avgPaceSecPerKm: 420 },
+    { ...makeWorkout(10, 5, 2150), avgHr: z2Mid, avgPaceSecPerKm: 430 },
+    { ...makeWorkout(18, 5, 2200), avgHr: z2Mid, avgPaceSecPerKm: 440 },
+  ];
+  const z2Map = resolveEstimatedZonePaces(z2OnlyWorkouts, maxHr, restHr, NOW_MS, false);
+  assert.ok(z2Map.recovery && z2Map.easy && z2Map.long && z2Map.tempo && z2Map.vo2);
+  assert.equal(z2Map.easy.isDirect, true);
+  assert.equal(z2Map.easy.sourceLabel, 'riwayat zona 60 hari');
+  assert.equal(z2Map.recovery.isDirect, false);
+  assert.equal(z2Map.recovery.sourceLabel, 'est. dari riwayat Z2');
+  assert.equal(z2Map.long.sourceLabel, 'est. dari riwayat Z2');
+  assert.equal(z2Map.tempo.sourceLabel, 'est. dari riwayat Z2');
+  assert.equal(z2Map.vo2.sourceLabel, 'est. dari riwayat Z2');
+  assert.ok(z2Map.recovery.midSecPerKm >= z2Map.long.midSecPerKm);
+  assert.ok(z2Map.long.midSecPerKm >= z2Map.easy.midSecPerKm);
+  assert.ok(z2Map.easy.midSecPerKm > z2Map.tempo.midSecPerKm);
+  assert.ok(z2Map.tempo.midSecPerKm > z2Map.vo2.midSecPerKm);
+
+  // Hanya Z4 (3 lari interval median 320 dtk/km)
+  const z4OnlyWorkouts: Workout[] = [
+    { ...makeWorkout(3, 5, 1550), avgHr: z4Mid, avgPaceSecPerKm: 310, workoutType: 'interval' },
+    { ...makeWorkout(12, 5, 1600), avgHr: z4Mid, avgPaceSecPerKm: 320, workoutType: 'interval' },
+    { ...makeWorkout(21, 5, 1650), avgHr: z4Mid, avgPaceSecPerKm: 330, workoutType: 'interval' },
+  ];
+  const z4Map = resolveEstimatedZonePaces(z4OnlyWorkouts, maxHr, restHr, NOW_MS, false);
+  assert.ok(z4Map.recovery && z4Map.easy && z4Map.long && z4Map.tempo && z4Map.vo2);
+  assert.equal(z4Map.vo2.isDirect, true);
+  assert.equal(z4Map.vo2.sourceLabel, 'riwayat zona 60 hari');
+  assert.equal(z4Map.easy.sourceLabel, 'est. dari riwayat Z4');
+  assert.equal(z4Map.tempo.sourceLabel, 'est. dari riwayat Z4');
+  assert.ok(z4Map.recovery.midSecPerKm >= z4Map.long.midSecPerKm);
+  assert.ok(z4Map.long.midSecPerKm >= z4Map.easy.midSecPerKm);
+  assert.ok(z4Map.easy.midSecPerKm > z4Map.tempo.midSecPerKm);
+  assert.ok(z4Map.tempo.midSecPerKm > z4Map.vo2.midSecPerKm);
+
+  // Gabungan Z2 + Z4 -> tempo di tengah keduanya dengan label jujur
+  const dualMap = resolveEstimatedZonePaces([...z2OnlyWorkouts, ...z4OnlyWorkouts], maxHr, restHr, NOW_MS, false);
+  assert.ok(dualMap.easy && dualMap.tempo && dualMap.vo2);
+  assert.equal(dualMap.easy.sourceLabel, 'riwayat zona 60 hari');
+  assert.equal(dualMap.vo2.sourceLabel, 'riwayat zona 60 hari');
+  assert.equal(dualMap.tempo.sourceLabel, 'est. dari riwayat Z2 & Z4');
+  assert.ok(dualMap.easy.midSecPerKm > dualMap.tempo.midSecPerKm);
+  assert.ok(dualMap.tempo.midSecPerKm > dualMap.vo2.midSecPerKm);
+});
+
+test('targetTimeSec (2700 -> 1800 -> 1500) tidak mengubah Est. Pace seluruh jenis sesi non-race saat riwayat hanya 1 zona', () => {
+  const z2 = getDisplayZoneBpm(2, BASE_PROFILE.maxHr, BASE_PROFILE.restingHr);
+  const z2Mid = Math.round((z2[0] + z2[1]) / 2);
+  const z2History: Workout[] = [
+    { ...makeWorkout(3, 5, 2500), avgHr: z2Mid, avgPaceSecPerKm: 500 },
+    { ...makeWorkout(9, 5, 2550), avgHr: z2Mid, avgPaceSecPerKm: 510 },
+    { ...makeWorkout(16, 5, 2600), avgHr: z2Mid, avgPaceSecPerKm: 520 },
+  ];
+  const cfg = { ...defaultConfigFromPreset('5k_target_3d'), mode: 'target_race' as const, weeks: 6 };
+  const targets = [2700, 1800, 1500];
+
+  const results = targets.map((targetTimeSec) => {
+    const prog = generateFlexibleProgram({
+      config: cfg,
+      profile: { ...BASE_PROFILE, targetTimeSec },
+      workouts: z2History,
+      todayIso: TODAY_ISO,
+      now: NOW_MS,
+    });
+    return prog.weeks
+      .flatMap((w) => w.days)
+      .filter((d) => d.sessionType !== 'rest' && d.sessionType !== 'race' && !d.checkpointRole)
+      .map((d) => ({
+        sessionType: d.sessionType,
+        min: d.targetPaceMinSecPerKm,
+        max: d.targetPaceMaxSecPerKm,
+        hrMin: d.targetHrMin,
+        hrMax: d.targetHrMax,
+      }));
+  });
+
+  assert.ok(results[0].length > 0);
+  // Semua sesi non-race harus punya Est. Pace (tidak null) karena ada riwayat Z2
+  for (const row of results[0]) {
+    assert.ok(row.min != null && row.max != null, `${row.sessionType} harus punya Est. Pace dari Z2`);
+  }
+  assert.deepEqual(results[1], results[0]);
+  assert.deepEqual(results[2], results[0]);
+});
+
 
 

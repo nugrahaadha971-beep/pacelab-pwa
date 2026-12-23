@@ -102,6 +102,7 @@ export default function ImportConfirmationModal({
   onChangeItem,
   onConfirm,
   onCancel,
+  z = 'z-[60]',
 }: {
   items: PendingImportItem[];
   skipped: ImportSkippedItem[];
@@ -109,6 +110,7 @@ export default function ImportConfirmationModal({
   onChangeItem: (id: string, next: Partial<Pick<PendingImportItem, 'selectedType' | 'lastRunType' | 'rpe'>>) => void;
   onConfirm: () => void;
   onCancel: () => void;
+  z?: string;
 }) {
   const isBatch = items.length > 1;
   const missingRpeItems = items.filter((it) => it.analyzed.draft.avgHr == null && it.rpe == null);
@@ -162,7 +164,7 @@ export default function ImportConfirmationModal({
       onClose={onCancel}
       footer={footer}
       wide={isBatch}
-      z="z-[60]"
+      z={z}
     >
       <div className="space-y-4">
         {skipped.length > 0 && (

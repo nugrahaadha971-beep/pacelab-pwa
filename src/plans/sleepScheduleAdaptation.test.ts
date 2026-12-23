@@ -2826,3 +2826,112 @@ describe('Bug Hunt Tahap 3 (BH-01, BH-04, BH-05)', () => {
   });
 });
 
+describe('projectAcwrForAdaptiveMode: evaluatedOn & label proyeksi Beranda', () => {
+  const PROJ_TODAY = '2026-12-21';
+  const PROJ_NOW = new Date('2026-12-21T08:00:00').getTime();
+  const HRR_PROFILE: UserProfile = {
+    ...PROFILE,
+    restingHr: 59,
+    maxHr: 195,
+    hrMethod: 'hrr',
+    targetRaceDate: 0,
+  };
+
+  const history: Workout[] = Array.from({ length: 12 }, (_, idx) => {
+    const daysAgo = 1 + idx * 2;
+    return {
+      date: PROJ_NOW - daysAgo * DAY_MS,
+      source: 'fit' as const,
+      workoutType: 'easy' as const,
+      distanceKm: 5,
+      durationSec: 2100,
+      avgPaceSecPerKm: 420,
+      avgHr: 148,
+      maxHr: 158,
+      avgCadence: 164,
+      elevationGain: 15,
+      rpe: 4,
+      laps: [],
+    };
+  });
+
+  it('target dalam jendela 7 hari -> evaluatedOn "target" dengan zona sesuai endZone', () => {
+    const workloadV2 = calcWorkloadMetricsV2(history, HRR_PROFILE, PROJ_NOW);
+    const targetDate = addDays(PROJ_TODAY, 2);
+    const targetSession = makeSession({
+      id: 'eval-target-in-window',
+      date: targetDate,
+      kind: 'speed',
+      name: 'Tempo 30m',
+      durationMin: 30,
+      distanceKm: 4.5,
+    });
+    const proj = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [targetSession],
+      targetDate,
+      targetSession,
+      mode: 'normal',
+      workouts: history,
+      profile: HRR_PROFILE,
+      todayIso: PROJ_TODAY,
+      now: PROJ_NOW,
+    })!;
+    assert.ok(proj);
+    assert.equal(proj.evaluatedOn, 'target');
+    assert.ok(proj.endZone.length > 0);
+    assert.ok(proj.endZoneLabel.length > 0);
+  });
+
+  it('tanpa target (atau target di luar jendela 7 hari) -> evaluatedOn "end"', () => {
+    const workloadV2 = calcWorkloadMetricsV2(history, HRR_PROFILE, PROJ_NOW);
+    const noTargetProj = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [],
+      targetDate: null,
+      targetSession: null,
+      mode: 'normal',
+      workouts: history,
+      profile: HRR_PROFILE,
+      todayIso: PROJ_TODAY,
+      now: PROJ_NOW,
+    })!;
+    assert.ok(noTargetProj);
+    assert.equal(noTargetProj.evaluatedOn, 'end');
+
+    const farDate = addDays(PROJ_TODAY, 10);
+    const farSession = makeSession({
+      id: 'eval-target-far',
+      date: farDate,
+      kind: 'long',
+      name: 'Long Run',
+      durationMin: 60,
+      distanceKm: 8,
+    });
+    const farProj = projectAcwrForAdaptiveMode({
+      workloadV2,
+      resolvedItems: [farSession],
+      targetDate: farDate,
+      targetSession: farSession,
+      mode: 'normal',
+      workouts: history,
+      profile: HRR_PROFILE,
+      todayIso: PROJ_TODAY,
+      now: PROJ_NOW,
+    })!;
+    assert.ok(farProj);
+    assert.equal(farProj.evaluatedOn, 'end');
+  });
+
+  it('Beranda memakai endZone/endZoneLabel dari proyeksi dan label "ACWR di hari sesi" vs "ACWR 7 hari"', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync(new URL('../components/Beranda.tsx', import.meta.url), 'utf8');
+    assert.equal(src.includes('classifyAcwrWithFloor('), false);
+    assert.match(src, /acwrProjection7d\.endZone/);
+    assert.match(src, /acwrProjection7d\.endZoneLabel/);
+    assert.match(src, /ACWR di hari sesi/);
+    assert.match(src, /ACWR 7 hari/);
+  });
+});
+
+

@@ -30,7 +30,6 @@ import {
   calcScheduleAdherence,
   calcWorkloadMetricsV2,
   canonicalToSleepCondition,
-  classifyAcwrWithFloor,
   DAY_MS,
   dayNum,
   findRevertibleAdaptations,
@@ -709,26 +708,26 @@ export default function Beranda({
             })}
           </div>
 
-          {/* Baris kompak Mode Adaptasi + Proyeksi ACWR 7 Hari */}
+          {/* Baris kompak Mode Adaptasi + Proyeksi ACWR */}
           {acwrProjection7d != null && (() => {
-            const endClass = classifyAcwrWithFloor(
-              acwrProjection7d.projectedAcwr,
-              workloadV2.ewmaChronic,
-            );
-            const zonePill = PROJECTION_ZONE_PILL[endClass.zone];
+            const zonePill = PROJECTION_ZONE_PILL[acwrProjection7d.endZone];
             const pillLabel =
-              endClass.zoneLabel === 'Membangun Fondasi'
+              acwrProjection7d.endZoneLabel === 'Membangun Fondasi'
                 ? 'Fondasi'
                 : zonePill.shortLabel;
+            const projectionLabel =
+              acwrProjection7d.evaluatedOn === 'target'
+                ? 'ACWR di hari sesi'
+                : 'ACWR 7 hari';
             return (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
                 <span className="font-mono tabular-nums text-zinc-400">
-                  ACWR 7h: <strong className="text-zinc-200">{dec(acwrProjection7d.startAcwr, 2)}</strong>
+                  {projectionLabel}: <strong className="text-zinc-200">{dec(acwrProjection7d.startAcwr, 2)}</strong>
                   <span aria-hidden className="mx-1 text-zinc-600">→</span>
                   <strong className="text-white">{dec(acwrProjection7d.projectedAcwr, 2)}</strong>
                 </span>
                 <span
-                  title={endClass.zoneLabel}
+                  title={acwrProjection7d.endZoneLabel}
                   className={`inline-flex items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${zonePill.className}`}
                 >
                   {pillLabel}
