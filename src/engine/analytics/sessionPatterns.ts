@@ -72,6 +72,7 @@ export interface IntervalPhaseBreakdown {
   fastestWorkPaceSec: number | null;
   slowestWorkPaceSec: number | null;
   fadePct: number | null;
+  spreadPct?: number | null;
   peakRepHr: number | null;
   avgHrRecoveryBpm: number | null;
   hrRecoveryPairsUsed?: number;
@@ -613,6 +614,7 @@ export function extractIntervalBreakdown(
       fastestWorkPaceSec: null,
       slowestWorkPaceSec: null,
       fadePct: null,
+      spreadPct: null,
       peakRepHr: workout.maxHr != null && workout.maxHr > 0 ? Math.round(workout.maxHr) : null,
       avgHrRecoveryBpm: null,
       workAvgCadence: null,
@@ -642,6 +644,7 @@ export function extractIntervalBreakdown(
       fastestWorkPaceSec: null,
       slowestWorkPaceSec: null,
       fadePct: null,
+      spreadPct: null,
       peakRepHr: workout.maxHr != null && workout.maxHr > 0 ? Math.round(workout.maxHr) : null,
       avgHrRecoveryBpm: null,
       workAvgCadence: null,
@@ -654,10 +657,21 @@ export function extractIntervalBreakdown(
   const workAvgPaceSec = weightedMean(workLaps, (l) => l.paceSec);
   const fastestWorkPaceSec = workPaces.length > 0 ? Math.min(...workPaces) : null;
   const slowestWorkPaceSec = workPaces.length > 0 ? Math.max(...workPaces) : null;
-  const fadePct =
+  const spreadPct =
     workPaces.length >= 2 && fastestWorkPaceSec != null && fastestWorkPaceSec > 0 && slowestWorkPaceSec != null
       ? Math.round(((slowestWorkPaceSec - fastestWorkPaceSec) / fastestWorkPaceSec) * 1000) / 10
       : null;
+  let fadePct: number | null = null;
+  if (workPaces.length >= 2) {
+    const half = Math.floor(workPaces.length / 2);
+    const firstHalf = workPaces.slice(0, half);
+    const lastHalf = workPaces.slice(workPaces.length - half);
+    const firstAvg = firstHalf.reduce((a, b) => a + b, 0) / firstHalf.length;
+    const lastAvg = lastHalf.reduce((a, b) => a + b, 0) / lastHalf.length;
+    if (firstAvg > 0) {
+      fadePct = Math.round(((lastAvg - firstAvg) / firstAvg) * 1000) / 10;
+    }
+  }
 
   const workHrs = workLaps
     .map((l) => l.maxHr ?? l.avgHr)
@@ -704,6 +718,7 @@ export function extractIntervalBreakdown(
     fastestWorkPaceSec: fastestWorkPaceSec != null ? Math.round(fastestWorkPaceSec) : null,
     slowestWorkPaceSec: slowestWorkPaceSec != null ? Math.round(slowestWorkPaceSec) : null,
     fadePct,
+    spreadPct,
     peakRepHr,
     avgHrRecoveryBpm,
     hrRecoveryPairsUsed: hrDrops.length,

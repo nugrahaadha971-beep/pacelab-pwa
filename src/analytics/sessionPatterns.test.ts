@@ -232,6 +232,7 @@ test('interval: meredam drift & split keseluruhan serta menghitung fade dan pemu
   assert.equal(bd.repsPlanned, 4);
   assert.equal(bd.workAvgPaceSec, 230);
   assert.equal(bd.fadePct, 4.4);
+  assert.equal(bd.spreadPct, 4.4);
   assert.equal(bd.avgHrRecoveryBpm, 29); // ((181-151)+(184-156))/2 = (30+28)/2 = 29
 
   const res = analyzeWorkoutSession(w, {
@@ -251,6 +252,37 @@ test('interval: meredam drift & split keseluruhan serta menghitung fade dan pemu
   );
   assert.match(missingLaps.intervalFitNote ?? '', /Data interval lap FIT belum tersedia/i);
   assert.equal(missingLaps.checks.some((c) => c.key === 'drift'), false);
+});
+
+test('interval: fadePct bertanda negatif pada negative fade dan tetap menyimpan spreadPct', () => {
+  const plan = makePlan({ id: 'int-neg', kind: 'speed', name: 'Interval 3×800m', zone: 'interval' });
+  const negFade = makeWorkout({
+    workoutType: 'interval',
+    linkedScheduleId: 'int-neg',
+    avgHr: 165,
+    maxHr: 185,
+    intervalLaps: [
+      { lap: 1, stepType: 'run', durationSec: 320, distanceKm: 0.8, paceSec: 400, avgHr: 168, maxHr: 176 },
+      { lap: 2, stepType: 'recover', durationSec: 90, distanceKm: 0.15, paceSec: 600, avgHr: 145 },
+      { lap: 3, stepType: 'run', durationSec: 304, distanceKm: 0.8, paceSec: 380, avgHr: 172, maxHr: 180 },
+      { lap: 4, stepType: 'recover', durationSec: 90, distanceKm: 0.15, paceSec: 600, avgHr: 150 },
+      { lap: 5, stepType: 'run', durationSec: 288, distanceKm: 0.8, paceSec: 360, avgHr: 176, maxHr: 185 },
+    ],
+  });
+  const bd = extractIntervalBreakdown(negFade, plan);
+  // 3 rep ganjil: bandingkan rep 1 (400) vs rep 3 (360) -> (360 - 400) / 400 = -10.0%
+  assert.equal(bd.fadePct, -10);
+  // spreadPct = (400 - 360) / 360 = +11.1%
+  assert.equal(bd.spreadPct, 11.1);
+
+  const res = analyzeWorkoutSession(negFade, {
+    profile: HRR_PROFILE,
+    curriculum: 'progressive5k',
+    plannedSessions: [plan],
+  });
+  const pacingCheck = res.checks.find((c) => c.key === 'pacing');
+  assert.match(pacingCheck?.detail ?? '', /Negative fade 10,0%/i);
+  assert.doesNotMatch(res.summary, /melambat -/i);
 });
 
 test('recovery, tempo, long_run, dan race_test mengevaluasi metrik spesifik pola masing-masing', () => {

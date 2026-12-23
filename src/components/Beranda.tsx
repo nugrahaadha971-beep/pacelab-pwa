@@ -15,35 +15,47 @@ import {
 } from 'lucide-react';
 import type { AppTab } from '../App';
 import type { StatistikSubTab } from './Statistik';
-import type { UserProfile, Workout } from '../analytics/types';
+import type {
+  EwmaAcwrZone,
+  RaceDayPhase,
+  RaceDayState,
+  SleepAdaptationMode,
+  SleepCondition,
+  UserProfile,
+  Workout,
+} from '../engine/index';
 import {
+  calcAllShoesMileage,
   calcDailyReadinessV2,
+  calcScheduleAdherence,
   calcWorkloadMetricsV2,
+  canonicalToSleepCondition,
   classifyAcwrWithFloor,
-  loadDailySleepCondition,
-  removeDailySleepCondition,
-  SLEEP_CONDITION_OPTIONS,
-  type EwmaAcwrZone,
-  type SleepCondition,
-} from '../analytics/engineV2';
-import { DAY_MS } from '../analytics/workload';
-import { stripMarkdown } from '../analytics/raceDayAnalyzer';
-import { backupOverdue } from '../db/backupReminder';
-import { formatHrWithZone, resolveMaxHr, ZONE_LABEL, zoneRestingHr } from '../plans/hrZones';
-import {
+  DAY_MS,
   dayNum,
+  findRevertibleAdaptations,
   formatDateId,
+  formatHrWithZone,
+  inspectAdaptiveSleepContext,
   isoFromLocal,
   isoFromRaceTs,
-  remaining,
-  type SleepAdaptationMode,
-} from '../plans/schedule';
-import {
-  calcScheduleAdherence,
   isTodaySessionDone,
+  projectAcwrForAdaptiveMode,
+  remaining,
+  resolveMaxHr,
   resolveScheduleItems,
+  SLEEP_CONDITION_OPTIONS,
+  stripMarkdown,
   syncMissedSchedules,
-} from '../plans/scheduleAdherence';
+  ZONE_LABEL,
+  zoneRestingHr,
+} from '../engine/index';
+import { useAppEngine } from '../hooks/useAppEngineContext';
+import { backupOverdue } from '../db/backupReminder';
+import {
+  loadDailySleepCondition,
+  removeDailySleepCondition,
+} from '../storage/dailySleepStore';
 import {
   applyAdaptiveSleepScheduleState,
   downgradeTodaySessionToEasyState,
@@ -51,17 +63,8 @@ import {
   overrideSleepAdaptationModeState,
   syncMissedScheduleInStore,
   undoSleepAdaptationState,
-} from '../plans/scheduleStore';
-import {
-  findRevertibleAdaptations,
-  inspectAdaptiveSleepContext,
-  projectAcwrForAdaptiveMode,
-} from '../plans/sleepScheduleAdaptation';
-import {
-  type RaceDayPhase,
-  type RaceDayState,
-} from '../plans/raceDay';
-import { calcAllShoesMileage, loadShoes } from '../plans/shoeStore';
+} from '../storage/scheduleStore';
+import { loadShoes } from '../storage/shoeStore';
 import { fmtHms, todayStr } from './format';
 import { buildNextSessionView, nextSession, type NextSession } from './nextSession';
 import RaceDayView from './RaceDayView';
@@ -138,19 +141,23 @@ export default function Beranda({
   onToggleFire,
   checklistHighlight,
 }: BerandaProps) {
+  const engineCtx = useAppEngine();
   const [sessionModalOpen, setSessionModalOpen] = useState(false);
   const [localScheduleTick, setLocalScheduleTick] = useState(0);
-  const now = Date.now();
-  const todayIso = todayStr(now);
+  const now = engineCtx?.now ?? Date.now();
+  const todayIso = engineCtx?.todayIso ?? todayStr(now);
   const raceIso = profile.targetRaceDate > 0 ? isoFromRaceTs(profile.targetRaceDate) : null;
+  const canonicalTodaySleep = engineCtx?.recovery.todaySleep
+    ? canonicalToSleepCondition(engineCtx.recovery.todaySleep.status)
+    : null;
   const [sleepCondition, setSleepCondition] = useState<SleepCondition | null>(() =>
-    loadDailySleepCondition(todayIso),
+    engineCtx ? canonicalTodaySleep : loadDailySleepCondition(todayIso),
   );
   const [downgradeNotice, setDowngradeNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    setSleepCondition(loadDailySleepCondition(todayIso));
-  }, [todayIso]);
+    setSleepCondition(engineCtx ? canonicalTodaySleep : loadDailySleepCondition(todayIso));
+  }, [todayIso, engineCtx, canonicalTodaySleep]);
 
   useEffect(() => {
     const res = syncMissedScheduleInStore(profile, workouts, todayIso, Date.now());
@@ -207,11 +214,14 @@ export default function Beranda({
       isTodaySessionDone(todayScheduledSession, scheduleState, workouts, todaySessions),
   );
 
-  const next = nextSession(profile, workouts, now);
+  const next = useMemo(
+    () => nextSession(profile, workouts, now, engineCtx),
+    [profile, workouts, now, engineCtx, scheduleVersion, localScheduleTick], // eslint-disable-line react-hooks/exhaustive-deps
+  );
 
   const workloadV2 = useMemo(
-    () => calcWorkloadMetricsV2(workouts, profile, now),
-    [workouts, profile], // eslint-disable-line react-hooks/exhaustive-deps
+    () => engineCtx?.analytics.workload ?? calcWorkloadMetricsV2(workouts, profile, now),
+    [engineCtx, workouts, profile, now],
   );
 
   const dailyReadiness = useMemo(
@@ -292,9 +302,7 @@ export default function Beranda({
       now,
     });
     setLocalScheduleTick((t) => t + 1);
-    if (res.changed) {
-      onScheduleChanged?.();
-    }
+    onScheduleChanged?.();
     if (res.blockedByGuard === 'manual_locked' || res.blockedByGuard === 'completed_or_workout') {
       setDowngradeNotice(res.reason);
     } else {
@@ -322,7 +330,7 @@ export default function Beranda({
 
   const handleUndoAdaptation = () => {
     const current = loadScheduleState();
-    const res = undoSleepAdaptationState({
+    undoSleepAdaptationState({
       current,
       todayIso,
       profile,
@@ -333,9 +341,7 @@ export default function Beranda({
     removeDailySleepCondition(todayIso);
     setSleepCondition(null);
     setLocalScheduleTick((t) => t + 1);
-    if (res.changed) {
-      onScheduleChanged?.();
-    }
+    onScheduleChanged?.();
     setDowngradeNotice(null);
   };
 

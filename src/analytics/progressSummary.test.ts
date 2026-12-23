@@ -245,4 +245,25 @@ test('evaluateCycleProgression: Deload (-15%), Konsolidasi, dan Naik Level (tepa
   assert.equal(lvlPace.levelUpVariable, 'pace');
   assert.equal(lvlPace.volumeChangePct, null);
   assert.equal(lvlPace.paceDeltaSecPerKm, -8);
+
+  // 4. Guard beban kronis belum matang (ewmaChronic < 30) menahan deload walau ACWR > 1.30
+  const guarded = evaluateCycleProgression({
+    compliancePct: 90,
+    acwrRatio: 1.42,
+    ewmaChronic: 18,
+    efDeltaPct: 1.5,
+    efComparableCount: 3,
+  });
+  assert.equal(guarded.status, 'level_up');
+  assert.ok(guarded.reasons.some((r) => r.includes('kronis masih rendah')));
+
+  // 5. Ketika ewmaChronic >= 30, ACWR > 1.30 tetap memicu deload
+  const matureDeload = evaluateCycleProgression({
+    compliancePct: 90,
+    acwrRatio: 1.42,
+    ewmaChronic: 32,
+    efDeltaPct: 1.5,
+    efComparableCount: 3,
+  });
+  assert.equal(matureDeload.status, 'deload');
 });

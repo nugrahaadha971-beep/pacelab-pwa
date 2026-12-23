@@ -2,6 +2,7 @@
 // Fallback Max HR diselaraskan ke DEFAULT_MAX_HR (195 bpm) di seluruh engine.
 import { DEFAULT_MAX_HR, DEFAULT_RESTING_HR } from '../thresholds.ts';
 import type { HrBounds, HrMethod, UserProfile, Workout } from '../types.ts';
+import { detectPeakHr } from './hrZones.ts';
 
 /** Tanaka et al. (2001): 208 − 0,7 × usia (fallback DEFAULT_MAX_HR = 195 bila usia tidak valid). */
 export function tanakaMaxHr(age: number): number {
@@ -9,7 +10,10 @@ export function tanakaMaxHr(age: number): number {
   return Math.round(208 - 0.7 * age);
 }
 
-/** HR maks dari profil; bila kosong, HR tertinggi yang pernah terekam. */
+/**
+ * HR maks dari profil; bila kosong, HR tertinggi yang pernah terekam (mentah).
+ * Untuk fallback otomatis yang tahan lonjakan optik tunggal > 5 bpm, gunakan `detectPeakHr`.
+ */
 export function resolveMaxHr(
   profile: Pick<UserProfile, 'maxHr'>,
   workouts: ReadonlyArray<Pick<Workout, 'maxHr'>>,
@@ -29,7 +33,7 @@ export function resolveHrBounds(
     profile?.maxHr && Number.isFinite(profile.maxHr) && profile.maxHr > 0
       ? profile.maxHr
       : null;
-  const maxFromWorkouts = resolveMaxHr({ maxHr: maxFromProfile ?? 0 }, workouts);
+  const maxFromWorkouts = maxFromProfile ?? detectPeakHr(workouts);
   const maxHr =
     maxFromWorkouts ??
     (profile?.age && profile.age > 0 ? tanakaMaxHr(profile.age) : DEFAULT_MAX_HR);

@@ -19,6 +19,27 @@ const PROD_CSP = [
 export default defineConfig({
   // Relatif: berfungsi di subpath GitHub Pages tanpa mengganti nama repositori
   base: './',
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return;
+          if (/\/node_modules\/(react|react-dom)\//.test(id)) {
+            return 'vendor-react';
+          }
+          if (id.includes('/node_modules/dexie/')) {
+            return 'vendor-dexie';
+          }
+          if (id.includes('/node_modules/lucide-react/')) {
+            return 'vendor-icons';
+          }
+          if (id.includes('/node_modules/recharts/')) {
+            return 'vendor-charts';
+          }
+        },
+      },
+    },
+  },
   server: {
     host: process.env.VITE_DEV_HOST || '0.0.0.0',
     port: 3000,

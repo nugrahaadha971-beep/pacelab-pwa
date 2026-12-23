@@ -15,31 +15,64 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { UserProfile, Workout } from '../analytics/types';
+import type {
+  MissedScheduleAdvice,
+  PlanSession,
+  ProgramTargetProposal,
+  ScheduleState,
+  SessionCategory,
+  UserProfile,
+  Workout,
+  WorkoutBlock,
+} from '../engine/index';
 import {
+  addCustomSession,
+  addDays,
+  analyzeMissedSchedules,
+  applyFlexibleProgramToSchedule,
+  buildProgramReport,
   calcDailyReadinessV2,
+  calcScheduleAdherence,
+  calcWeeklyVolumeKm28,
   calcWorkloadMetricsV2,
-  loadDailySleepCondition,
-} from '../analytics/engineV2';
-import {
+  canonicalToSleepCondition,
+  categoryToKind,
   currentVdot,
+  dayNum,
+  DEFAULT_MAX_HR,
+  deleteSession,
   distanceToKm,
+  formatDayMonthYear,
+  getMondayIso,
+  inspectAdaptiveSleepContext,
+  isoFromRaceTs,
+  isSleepAdjustmentSynced,
+  isValidIso,
+  kindToCategory,
+  mergeProgramCheckpointsIntoState,
+  planProgramAutoLink,
+  predictRaceDistance,
+  regenerateRemainingProgramWeeks,
+  remaining,
+  removeProgramSessionsAndCheckpoints,
+  resolveMaxHr,
+  resolveScheduleItems,
+  SLEEP_MODERATE_NOTE,
+  SLEEP_PENDEK_NOTE,
+  sleepConditionToStatus,
+  syncMissedSchedules,
+  unlinkProgramCheckpoints,
+  upsertEditedSession,
   velocityFor,
   ZONE_FRACTION,
-} from '../analytics/predictor';
-import { predictRaceDistance } from '../analytics/racePrediction';
+  zoneRestingHr,
+} from '../engine/index';
+import { useAppEngine } from '../hooks/useAppEngineContext';
 import { db } from '../db/database';
 import { browserEnv, saveBackupFile } from '../db/backupFile';
 import { mergeProfileTarget } from '../db/profileUpdates';
+import { loadDailySleepCondition } from '../storage/dailySleepStore';
 import { ToggleSwitch } from './ui';
-import { DEFAULT_MAX_HR, resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
-import {
-  mergeProgramCheckpointsIntoState,
-  planProgramAutoLink,
-  removeProgramSessionsAndCheckpoints,
-  unlinkProgramCheckpoints,
-  type ProgramTargetProposal,
-} from '../plans/raceCheckpoints';
 import {
   applyCustomProgramToSchedule,
   deleteCustomProgram,
@@ -55,26 +88,6 @@ import {
   type CustomProgram,
 } from '../plans/customProgramStore';
 import {
-  addCustomSession,
-  addDays,
-  dayNum,
-  deleteSession,
-  formatDayMonthYear,
-  getMondayIso,
-  isoFromRaceTs,
-  isValidIso,
-  remaining,
-  upsertEditedSession,
-} from '../plans/schedule';
-import type { PlanSession, ScheduleState } from '../plans/schedule';
-import {
-  analyzeMissedSchedules,
-  calcScheduleAdherence,
-  resolveScheduleItems,
-  syncMissedSchedules,
-  type MissedScheduleAdvice,
-} from '../plans/scheduleAdherence';
-import {
   applyMissedRecoveryActionState,
   applyAdaptiveSleepScheduleState,
   downgradeTodaySessionToEasyState,
@@ -82,21 +95,7 @@ import {
   loadScheduleState,
   saveScheduleState,
   syncMissedScheduleInStore,
-} from '../plans/scheduleStore';
-import {
-  inspectAdaptiveSleepContext,
-  isSleepAdjustmentSynced,
-  SLEEP_MODERATE_NOTE,
-  SLEEP_PENDEK_NOTE,
-  sleepConditionToStatus,
-} from '../plans/sleepScheduleAdaptation';
-import {
-  categoryToKind,
-  kindToCategory,
-  type SessionCategory,
-  type WorkoutBlock,
-} from '../plans/workoutTypes';
-import { calcWeeklyVolumeKm28 } from '../analytics/workload';
+} from '../storage/scheduleStore';
 import { todayStr } from './format';
 import { buildNextSessionView } from './nextSession';
 import AdherenceProgressBar from './AdherenceProgressBar';
@@ -107,11 +106,6 @@ import TargetRaceModal from './TargetRaceModal';
 import TrainingPlan from './TrainingPlan';
 import WorkoutBuilderModal from './WorkoutBuilderModal';
 import ProgramReportModal from './ProgramReportModal';
-import { buildProgramReport } from '../utils/programReport';
-import {
-  applyFlexibleProgramToSchedule,
-  regenerateRemainingProgramWeeks,
-} from '../plans/programBuilder';
 
 export default function Program({
   profile,
@@ -126,8 +120,9 @@ export default function Program({
   onProfileChange: () => void;
   onScheduleChanged?: () => void;
 }) {
-  const now = Date.now();
-  const todayIso = todayStr();
+  const engineCtx = useAppEngine();
+  const now = engineCtx?.now ?? Date.now();
+  const todayIso = engineCtx?.todayIso ?? todayStr(now);
   const defaultProgramStartDate = getMondayIso(todayIso);
 
   const [targetModalOpen, setTargetModalOpen] = useState(false);
@@ -226,11 +221,13 @@ export default function Program({
   const rem = validRaceIso ? remaining(validRaceIso, todayIso) : null;
   const daysLeft = rem ? rem.daysRemaining : null;
 
-  const pred = predictRaceDistance(workouts, profile.targetDistance, {
-    customDistanceKm: profile.customDistanceKm,
-    weatherCondition: 'cool',
-    now,
-  });
+  const pred =
+    engineCtx?.core.predictionTarget ??
+    predictRaceDistance(workouts, profile.targetDistance, {
+      customDistanceKm: profile.customDistanceKm,
+      weatherCondition: 'cool',
+      now,
+    });
   const currentPace =
     pred.estimatedSec != null
       ? pred.estimatedSec / distanceToKm(profile.targetDistance, profile.customDistanceKm)
@@ -287,8 +284,8 @@ export default function Program({
   );
 
   const workloadV2 = useMemo(
-    () => calcWorkloadMetricsV2(workouts, profile, now),
-    [workouts, profile], // eslint-disable-line react-hooks/exhaustive-deps
+    () => engineCtx?.analytics.workload ?? calcWorkloadMetricsV2(workouts, profile, now),
+    [engineCtx, workouts, profile, now],
   );
 
   const missedAdvice = useMemo(
@@ -313,7 +310,11 @@ export default function Program({
     [resolvedItems, todayIso],
   );
 
-  const todaySleep = loadDailySleepCondition(todayIso);
+  const todaySleep = engineCtx
+    ? engineCtx.recovery.todaySleep
+      ? canonicalToSleepCondition(engineCtx.recovery.todaySleep.status)
+      : null
+    : loadDailySleepCondition(todayIso);
   const dailyReadiness = useMemo(
     () =>
       calcDailyReadinessV2({

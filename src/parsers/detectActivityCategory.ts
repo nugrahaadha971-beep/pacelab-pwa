@@ -23,7 +23,7 @@ const WALK_CADENCE_MAX_SPM = 125;    // < 125 spm
 const WALK_HR_MAX_BPM = 115;         // < 115 bpm
 const WALK_HR_MIN_DUR_SEC = 600;     // > 10 menit
 
-const RUN_WALK_MIN_PACE_SEC = 570;   // 09:30 /km
+const RUN_WALK_MIN_PACE_SEC = 510;   // 08:30 /km (mencakup 5K ~45 mnt / 09:00 /km)
 const RUN_WALK_MAX_PACE_SEC = 720;   // 12:00 /km
 const RUN_WALK_MIN_WALK_RATIO = 0.25;
 const RUN_WALK_CAD_MIN_SPM = 125;
@@ -38,6 +38,26 @@ function formatPaceCompact(sec: number): string {
   if (!Number.isFinite(sec) || sec <= 0) return '–';
   const r = Math.round(sec);
   return `${Math.floor(r / 60)}:${String(r % 60).padStart(2, '0')}`;
+}
+
+function hasStructuredIntervalLaps(intervalLaps: Activity['intervalLaps']): boolean {
+  if (!intervalLaps || intervalLaps.length < 3) return false;
+  const workLaps = intervalLaps.filter((l) => l.stepType === 'run' && l.durationSec >= 15);
+  const recoverLaps = intervalLaps.filter((l) => l.stepType === 'recover' && l.durationSec >= 10);
+  if (workLaps.length < 2 || recoverLaps.length < 1) return false;
+
+  const workPaces = workLaps
+    .map((l) => l.paceSec)
+    .filter((p): p is number => p != null && Number.isFinite(p) && p > 0);
+  const recoverPaces = recoverLaps
+    .map((l) => l.paceSec)
+    .filter((p): p is number => p != null && Number.isFinite(p) && p > 0);
+  if (workPaces.length > 0 && recoverPaces.length > 0) {
+    const avgWorkPace = workPaces.reduce((s, p) => s + p, 0) / workPaces.length;
+    const avgRecoverPace = recoverPaces.reduce((s, p) => s + p, 0) / recoverPaces.length;
+    if (avgRecoverPace < avgWorkPace * 1.15) return false;
+  }
+  return true;
 }
 
 /**
@@ -134,7 +154,9 @@ export function detectActivityCategory(activity: Activity, draft: Draft): Activi
   }
 
   const needsCheck = anomalies.length > 0;
-  const recommendedWorkoutType: WorkoutType = category === 'walk' ? 'walk' : 'easy';
+  const isStructuredInterval = category !== 'walk' && hasStructuredIntervalLaps(activity.intervalLaps);
+  const recommendedWorkoutType: WorkoutType =
+    category === 'walk' ? 'walk' : isStructuredInterval ? 'interval' : 'easy';
 
   let badgeLabel: DetectionBadgeLabel;
   if (needsCheck) {
@@ -153,7 +175,7 @@ export function detectActivityCategory(activity: Activity, draft: Draft): Activi
       'Aktivitas terdeteksi sebagai Jalan Kaki (pace > 11:30/km atau kadens < 125 spm). Jika disimpan sebagai Jalan Kaki, sesi ini tidak akan memengaruhi grafik Tren Pace Lari, EF, Prediksi Lomba, maupun Badge Lari.';
   } else if (category === 'run_walk') {
     warningBanner =
-      'Terindikasi sesi Run-Walk / Campuran (pace 09:30–12:00/km dengan segmen jalan). Periksa kembali apakah sesi ini ingin disimpan sebagai Lari (Easy / Run-Walk) atau Jalan Kaki.';
+      'Terindikasi sesi Run-Walk / Campuran (pace 08:30–12:00/km dengan segmen jalan). Periksa kembali apakah sesi ini ingin disimpan sebagai Lari (Easy / Run-Walk) atau Jalan Kaki.';
   } else if (needsCheck) {
     warningBanner = anomalies[0];
   }

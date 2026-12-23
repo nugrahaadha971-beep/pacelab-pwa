@@ -1,23 +1,23 @@
-import type { UserProfile, Workout } from '../analytics/types.ts';
-import { currentVdot, defaultWeeklyKmFor, distanceToKm, velocityFor, ZONE_FRACTION } from '../analytics/predictor.ts';
-import { predictRaceDistance } from '../analytics/racePrediction.ts';
-import { calcWeeklyVolumeKm28, safeDivide } from '../analytics/workload.ts';
+import type { AppEngineContext, PlanSession, UserProfile, Workout } from '../engine/index.ts';
+import { currentVdot, defaultWeeklyKmFor, distanceToKm, velocityFor, ZONE_FRACTION } from '../engine/core/physiology.ts';
+import { predictRaceDistance } from '../engine/core/racePrediction.ts';
+import { fmtKm, fmtPace, fmtRangeKm } from '../engine/format.ts';
+import { nearestRow, paceSecPerKm } from '../engine/core/pace.ts';
+import { hrRange, resolveMaxHr } from '../engine/core/hrZones.ts';
+import { calcWeeklyVolumeKm28, safeDivide } from '../engine/analytics/workloadBase.ts';
 import {
   applyAcceptedSuggestions,
   buildAdaptiveSuggestions,
   evaluateAdaptation,
   gatherAdaptiveInput,
   weekPace,
-} from '../plans/adaptiveEngine.ts';
-import { hrRange, resolveMaxHr } from '../plans/hrZones.ts';
-import { fmtKm, fmtPace, fmtRangeKm, nearestRow, paceSecPerKm } from '../plans/pace.ts';
+} from '../engine/planner/adaptiveEngine.ts';
 import {
   applyScheduleState, buildPlan, completedIds, dayNum, flattenPlan, formatDayMonth, isoFromLocal, isoFromRaceTs,
-} from '../plans/schedule.ts';
-import type { PlanSession } from '../plans/schedule.ts';
-import { isTodaySessionDone } from '../plans/scheduleAdherence.ts';
-import { loadScheduleState } from '../plans/scheduleStore.ts';
-import { loadK5 } from '../plans/k5Store.ts';
+} from '../engine/planner/schedule.ts';
+import { isTodaySessionDone } from '../engine/planner/scheduleAdherence.ts';
+import { loadScheduleState } from '../storage/scheduleStore.ts';
+import { loadK5 } from '../storage/k5Store.ts';
 import { parseDuration } from '../parsers/manual.ts';
 import { fmtHms, todayStr } from './format.ts';
 
@@ -38,8 +38,13 @@ export interface NextSession {
  * (`customSessions` / jadwal kalender dasar).
  * Mengembalikan null bila belum ada jadwal aktif atau semua sesi sudah selesai.
  */
-export function nextSession(profile: UserProfile, workouts: Workout[], now: number): NextSession | null {
-  const todayIso = todayStr(now);
+export function nextSession(
+  profile: UserProfile,
+  workouts: Workout[],
+  now: number,
+  engineCtx?: AppEngineContext | null,
+): NextSession | null {
+  const todayIso = engineCtx?.todayIso ?? todayStr(now);
   const raceIso = profile.targetRaceDate ? isoFromRaceTs(profile.targetRaceDate) : null;
   const st = loadScheduleState();
 
@@ -53,11 +58,13 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
 
   const target = profile.targetDistance;
   const targetKm = distanceToKm(target, profile.customDistanceKm);
-  const pred = predictRaceDistance(workouts, target, {
-    customDistanceKm: profile.customDistanceKm,
-    weatherCondition: 'cool',
-    now,
-  });
+  const pred =
+    engineCtx?.core.predictionTarget ??
+    predictRaceDistance(workouts, target, {
+      customDistanceKm: profile.customDistanceKm,
+      weatherCondition: 'cool',
+      now,
+    });
 
   const startWeeklyKm = calcWeeklyVolumeKm28(workouts, now);
   const vd = currentVdot(workouts, now);
@@ -74,7 +81,20 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
   const hrProfile = { maxHr, restingHr: profile.restingHr, hrMethod: profile.hrMethod };
   const maxWeeklyKm = profile.weeklyTargetKm ?? defaultWeeklyKmFor(target, profile.customDistanceKm);
   const workoutDays = new Set(workouts.filter((w) => w.workoutType !== 'walk').map((w) => isoFromLocal(w.date)));
-  const decision = evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);
+  const decision =
+    engineCtx?.planner.adaptation.decision ??
+    evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);
+
+  const effectiveSleepScores = (() => {
+    if (!engineCtx) return st.sleepScores;
+    const base = { ...(st.sleepScores ?? {}) };
+    if (engineCtx.recovery.todaySleep?.score != null) {
+      base[todayIso] = engineCtx.recovery.todaySleep.score;
+    } else if (!engineCtx.recovery.todaySleep) {
+      delete base[todayIso];
+    }
+    return base;
+  })();
 
   let s: PlanSession | undefined;
   let totalWeeks = 1;
@@ -103,7 +123,7 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
       decision,
       todayIso,
       done,
-      sleepScores: st.sleepScores,
+      sleepScores: effectiveSleepScores,
       hrProfile,
       decisions: st.adaptationDecisions,
     });
@@ -137,7 +157,7 @@ export function nextSession(profile: UserProfile, workouts: Workout[], now: numb
       decision,
       todayIso,
       done,
-      sleepScores: st.sleepScores,
+      sleepScores: effectiveSleepScores,
       hrProfile,
       decisions: st.adaptationDecisions,
     });

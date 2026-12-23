@@ -14,3 +14,8 @@ export * from './progressionStats.ts';
 export * from './sessionPatterns.ts';
 export * from './sessionAnalysis.ts';
 export * from './achievements.ts';
+export * from './activityAnalysis.ts';
+export * from './activityInsightsTypes.ts';
+export * from './activityInsightsMetrics.ts';
+export * from './activityInsights.ts';
+export * from './lapSplitUtils.ts';

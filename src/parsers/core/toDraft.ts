@@ -15,6 +15,11 @@ const cleanHr = (hr: number | null | undefined): number | null =>
     ? Math.round(hr)
     : null;
 
+const cleanCadence = (cad: number | null | undefined): number | null =>
+  cad != null && Number.isFinite(cad) && cad > 0 && cad <= MAX_VALID_CADENCE_SPM
+    ? Math.round(cad)
+    : null;
+
 export function toDraft(activity: Activity, profileMaxHr?: number, hrOpts?: ActivityHrOptions): Draft {
   if (!Number.isFinite(activity.distanceM) || activity.distanceM <= 0) {
     throw new Error('Aktivitas tidak memiliki jarak yang valid.');
@@ -32,15 +37,7 @@ export function toDraft(activity: Activity, profileMaxHr?: number, hrOpts?: Acti
 
   const analysis = analyzeActivity(activity, profileMaxHr, hrOpts);
   const hasMovement = activity.points.length >= 2 && (analysis.runSec > 0 || analysis.walkSec > 0);
-  const actMaxCad =
-    activity.maxCadenceSpm != null && activity.maxCadenceSpm > 0 && activity.maxCadenceSpm <= MAX_VALID_CADENCE_SPM
-      ? Math.round(activity.maxCadenceSpm)
-      : null;
-  const anaMaxCad =
-    analysis.maxCadence != null && analysis.maxCadence > 0 && analysis.maxCadence <= MAX_VALID_CADENCE_SPM
-      ? Math.round(analysis.maxCadence)
-      : null;
-  const maxCadence = actMaxCad ?? anaMaxCad;
+  const maxCadence = cleanCadence(activity.maxCadenceSpm) ?? cleanCadence(analysis.maxCadence);
   const avgStepLengthM = activity.avgStepLengthM ?? analysis.avgStepLengthM ?? null;
 
   return {
@@ -53,7 +50,7 @@ export function toDraft(activity: Activity, profileMaxHr?: number, hrOpts?: Acti
     avgPaceSecPerKm,
     avgHr: cleanHr(activity.avgHr),
     maxHr: cleanHr(activity.maxHr),
-    avgCadence: activity.avgCadenceSpm,
+    avgCadence: cleanCadence(activity.avgCadenceSpm),
     elevationGain: activity.elevationGainM,
     laps: activity.laps,
     ...(activity.calories != null ? { calories: activity.calories } : {}),

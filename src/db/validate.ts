@@ -38,6 +38,10 @@ const sanitizeCadenceOrNull = (v: unknown): number | null => {
   return Math.round(v);
 };
 
+const MAX_LAPS = 500;
+const MAX_NOTE_LEN = 5000;
+const MAX_HR_ZONE_PCT_SUM = 105;
+
 /** Validasi + normalisasi satu sesi dari cadangan. Mengembalikan null bila tidak layak dipakai. */
 export function normalizeWorkout(raw: unknown): Workout | null {
   if (!isObj(raw)) return null;
@@ -48,12 +52,14 @@ export function normalizeWorkout(raw: unknown): Workout | null {
   const laps: Workout['laps'] = [];
   if (Array.isArray(raw.laps)) {
     for (const l of raw.laps) {
+      if (laps.length >= MAX_LAPS) break;
       if (isObj(l) && pos(l.km) && pos(l.paceSec)) {
+        const lapCad = sanitizeCadenceOrNull(l.avgCadence);
         laps.push({
           km: l.km,
           paceSec: l.paceSec,
           avgHr: sanitizeHrOrNull(l.avgHr),
-          ...(pos(l.avgCadence) ? { avgCadence: Math.round(l.avgCadence) } : {}),
+          ...(lapCad != null ? { avgCadence: lapCad } : {}),
           ...(pos(l.avgStepLengthM) ? { avgStepLengthM: Math.round(l.avgStepLengthM * 100) / 100 } : {}),
           ...(pos(l.distM) ? { distM: Math.round(l.distM * 10) / 10 } : {}),
           ...(typeof l.isPartial === 'boolean' ? { isPartial: l.isPartial } : {}),
@@ -68,12 +74,14 @@ export function normalizeWorkout(raw: unknown): Workout | null {
   const intervalLaps: NonNullable<Workout['intervalLaps']> = [];
   if (Array.isArray(raw.intervalLaps)) {
     for (const il of raw.intervalLaps) {
+      if (intervalLaps.length >= MAX_LAPS) break;
       if (isObj(il) && pos(il.lap) && nonNegNum(il.durationSec) !== undefined && nonNegNum(il.distanceKm) !== undefined) {
         const stepType =
           typeof il.stepType === 'string' && LAP_STEP_TYPES.includes(il.stepType)
             ? (il.stepType as LapStepType)
             : undefined;
         const maxHrVal = sanitizeHrOrNull(il.maxHr);
+        const ilCad = sanitizeCadenceOrNull(il.avgCadence);
         intervalLaps.push({
           lap: Math.round(il.lap),
           ...(stepType ? { stepType } : {}),
@@ -82,7 +90,7 @@ export function normalizeWorkout(raw: unknown): Workout | null {
           paceSec: pos(il.paceSec) ? il.paceSec : null,
           avgHr: sanitizeHrOrNull(il.avgHr),
           ...(maxHrVal != null ? { maxHr: Math.round(maxHrVal) } : {}),
-          ...(pos(il.avgCadence) ? { avgCadence: Math.round(il.avgCadence) } : {}),
+          ...(ilCad != null ? { avgCadence: ilCad } : {}),
           ...(pos(il.avgStepLengthM) ? { avgStepLengthM: Math.round(il.avgStepLengthM * 100) / 100 } : {}),
           ...(nonNegNum(il.calories) !== undefined ? { calories: Math.round(il.calories as number) } : {}),
         });
@@ -93,9 +101,30 @@ export function normalizeWorkout(raw: unknown): Workout | null {
   const hrZonePct =
     Array.isArray(raw.hrZonePct) &&
     raw.hrZonePct.length === 5 &&
-    raw.hrZonePct.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0)
+    raw.hrZonePct.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 100) &&
+    raw.hrZonePct.reduce((sum: number, n: number) => sum + n, 0) <= MAX_HR_ZONE_PCT_SUM
       ? (raw.hrZonePct as [number, number, number, number, number])
       : undefined;
+
+  const nonNegOrNull = (v: unknown): number | null => {
+    const n = numOrNull(v);
+    return n != null && n >= 0 ? n : null;
+  };
+  const rpeRaw = numOrNull(raw.rpe);
+  const rpeVal = rpeRaw != null && rpeRaw >= 1 && rpeRaw <= 10 ? rpeRaw : null;
+  const noteStr = typeof raw.note === 'string' && raw.note ? raw.note.slice(0, MAX_NOTE_LEN) : undefined;
+  const rawRunSec = nonNegNum(raw.runSec);
+  const rawWalkSec = nonNegNum(raw.walkSec);
+  let runSecVal = rawRunSec;
+  let walkSecVal = rawWalkSec;
+  if (runSecVal !== undefined && walkSecVal !== undefined && runSecVal + walkSecVal > raw.durationSec) {
+    const scale = raw.durationSec / (runSecVal + walkSecVal);
+    runSecVal = Math.floor(runSecVal * scale);
+    walkSecVal = Math.min(walkSecVal, Math.floor(raw.durationSec - runSecVal));
+  } else {
+    if (runSecVal !== undefined) runSecVal = Math.min(runSecVal, raw.durationSec);
+    if (walkSecVal !== undefined) walkSecVal = Math.min(walkSecVal, raw.durationSec);
+  }
 
   const maxCadenceVal = sanitizeCadenceOrNull(raw.maxCadence);
   const runAvgHrVal = sanitizeHrOrNull(raw.runAvgHr);
@@ -116,19 +145,19 @@ export function normalizeWorkout(raw: unknown): Workout | null {
     avgPaceSecPerKm: pos(raw.avgPaceSecPerKm) ? raw.avgPaceSecPerKm : raw.durationSec / raw.distanceKm,
     avgHr: sanitizeHrOrNull(raw.avgHr),
     maxHr: sanitizeHrOrNull(raw.maxHr),
-    avgCadence: numOrNull(raw.avgCadence),
-    elevationGain: numOrNull(raw.elevationGain),
-    rpe: numOrNull(raw.rpe),
-    trimp: numOrNull(raw.trimp),
-    efficiencyFactor: numOrNull(raw.efficiencyFactor),
+    avgCadence: sanitizeCadenceOrNull(raw.avgCadence),
+    elevationGain: nonNegOrNull(raw.elevationGain),
+    rpe: rpeVal,
+    trimp: nonNegOrNull(raw.trimp),
+    efficiencyFactor: nonNegOrNull(raw.efficiencyFactor),
     laps,
-    ...(typeof raw.note === 'string' && raw.note ? { note: raw.note } : {}),
+    ...(noteStr ? { note: noteStr } : {}),
     ...(typeof raw.shoeId === 'string' && raw.shoeId ? { shoeId: raw.shoeId } : {}),
     ...(pos(raw.elapsedSec) ? { elapsedSec: raw.elapsedSec } : {}),
     ...(pos(raw.splitRatio) ? { splitRatio: raw.splitRatio } : {}),
     ...(hrZonePct ? { hrZonePct } : {}),
-    ...(nonNegNum(raw.runSec) !== undefined ? { runSec: nonNegNum(raw.runSec) } : {}),
-    ...(nonNegNum(raw.walkSec) !== undefined ? { walkSec: nonNegNum(raw.walkSec) } : {}),
+    ...(runSecVal !== undefined ? { runSec: runSecVal } : {}),
+    ...(walkSecVal !== undefined ? { walkSec: walkSecVal } : {}),
     ...(raw.runPaceSecPerKm === null || pos(raw.runPaceSecPerKm) ? { runPaceSecPerKm: raw.runPaceSecPerKm } : {}),
     ...(nonNegNum(raw.walkCount) !== undefined ? { walkCount: nonNegNum(raw.walkCount) } : {}),
     ...(nonNegNum(raw.calories) !== undefined ? { calories: Math.round(raw.calories as number) } : {}),
@@ -375,6 +404,7 @@ export function mergeWorkoutsDetailed(
         ...w,
         ...(prev.id !== undefined ? { id: prev.id } : {}),
         ...(prev.linkedScheduleId !== undefined ? { linkedScheduleId: prev.linkedScheduleId } : {}),
+        ...(prev.sessionPatternOverride !== undefined ? { sessionPatternOverride: prev.sessionPatternOverride } : {}),
         ...(prev.rpe !== undefined ? { rpe: prev.rpe } : {}),
         ...(prev.note !== undefined ? { note: prev.note } : {}),
         ...(prev.shoeId !== undefined ? { shoeId: prev.shoeId } : {}),

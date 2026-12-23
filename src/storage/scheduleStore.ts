@@ -44,7 +44,14 @@ import { normalizeMafAdj } from '../plans/maf.ts';
 import type { MafAdjustment } from '../plans/maf.ts';
 import { resolveRecoveryZ1Z2HrRange } from '../analytics/engineV2.ts';
 import type { SleepCondition } from '../analytics/engineV2Types.ts';
-import { saveDailySleepCondition } from './dailySleepStore.ts';
+import { removeDailySleepCondition, saveDailySleepCondition } from './dailySleepStore.ts';
+import {
+  canonicalToSleepCondition,
+  canonicalToSleepScore,
+  canonicalToSleepStatus,
+  sleepScoreToCanonical,
+  sleepStatusToCanonical,
+} from '../engine/recovery/sleepModel.ts';
 import {
   applyAdaptiveSleepSchedule,
   applySleepAdjustmentToScheduleState,
@@ -125,8 +132,28 @@ export function setSleepScoreState(
   dateIso: IsoDate,
   score: number | null,
 ): ScheduleState {
-  const next = setSleepScore(current, dateIso, score);
+  const withScore = setSleepScore(current, dateIso, score);
+  const canonical = sleepScoreToCanonical(score);
+  const mappedStatus = canonicalToSleepStatus(canonical);
+  const mappedCond = canonicalToSleepCondition(canonical);
+
+  const nextHistory: Record<IsoDate, SleepStatus> = { ...(withScore.sleepHistory ?? {}) };
+  if (mappedStatus) {
+    nextHistory[dateIso] = mappedStatus;
+  } else {
+    delete nextHistory[dateIso];
+  }
+  const next: ScheduleState = {
+    ...withScore,
+    ...(Object.keys(nextHistory).length > 0 ? { sleepHistory: nextHistory } : { sleepHistory: undefined }),
+  };
+
   saveScheduleState(next);
+  if (mappedCond) {
+    saveDailySleepCondition(dateIso, mappedCond);
+  } else {
+    removeDailySleepCondition(dateIso);
+  }
   return next;
 }
 
@@ -341,8 +368,23 @@ export function applyAdaptiveSleepScheduleState(input: {
   now?: number;
 }): AdaptiveSleepApplyResult {
   const now = input.now ?? Date.now();
-  const current = input.current ?? loadScheduleState();
+  const rawCurrent = input.current ?? loadScheduleState();
   const canonicalSleep = sleepConditionToStatus(input.sleepStatus);
+  const canonicalStatus = sleepStatusToCanonical(canonicalSleep);
+  const existingScore = rawCurrent.sleepScores?.[input.todayIso];
+  const scoreMatches =
+    typeof existingScore === 'number' &&
+    Number.isFinite(existingScore) &&
+    sleepScoreToCanonical(existingScore) === canonicalStatus;
+  const fallbackScore = canonicalToSleepScore(canonicalStatus);
+  const current: ScheduleState = {
+    ...rawCurrent,
+    sleepHistory: { ...(rawCurrent.sleepHistory ?? {}), [input.todayIso]: canonicalSleep },
+    sleepScores:
+      scoreMatches || fallbackScore == null
+        ? rawCurrent.sleepScores
+        : { ...(rawCurrent.sleepScores ?? {}), [input.todayIso]: fallbackScore },
+  };
   saveDailySleepCondition(input.todayIso, sleepStatusToCondition(canonicalSleep));
 
   const resolvedItems = resolveItemsForAdaptation(

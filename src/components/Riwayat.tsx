@@ -3,29 +3,60 @@ import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronRight, Search, Share2, SlidersHorizontal, Trash2, X, Zap } from 'lucide-react';
 import { db } from '../db/database';
 import { editWorkout } from '../db/workoutEdit';
-import { calcZoneWeightedTrimpV2, resolveHrBoundsV2 } from '../analytics/engineV2';
-import type { SessionPattern, UserProfile, Workout, WorkoutType } from '../analytics/types';
-import { currentVdot, defaultWeeklyKmFor, distanceToKm, RACE_KM, velocityFor, ZONE_FRACTION } from '../analytics/predictor';
-import { predictRaceDistance } from '../analytics/racePrediction';
-import { analyzeWorkoutSession, type SessionAnalysis } from '../analytics/sessionAnalysis';
+import type {
+  AppEngineContext,
+  CurriculumId,
+  PlanSession,
+  SessionAnalysis,
+  SessionPattern,
+  UserProfile,
+  Workout,
+  WorkoutType,
+} from '../engine/index';
 import {
+  analyzeWorkoutSession,
+  applyAcceptedSuggestions,
+  applyScheduleState,
+  buildAdaptiveSuggestions,
+  buildPlan,
+  calcWeeklyVolumeKm28,
+  calcZoneWeightedTrimpV2,
+  completedIds,
+  currentVdot,
+  customProgramToPlanSessions,
+  dayNum,
+  defaultWeeklyKmFor,
   detectPatternFromPlanSession,
+  distanceToKm,
+  evaluateAdaptation,
   fallbackPatternFromWorkoutType,
+  flattenPlan,
+  fmtPace,
+  formatDateId,
+  gatherAdaptiveInput,
+  isoFromLocal,
+  isoFromRaceTs,
+  mafHr,
+  nearestRow,
+  paceSecPerKm,
   PATTERN_FILTER_CHIPS,
   PATTERN_PROFILES,
-} from '../analytics/sessionPatterns';
-import { calcWeeklyVolumeKm28 } from '../analytics/workload';
+  predictRaceDistance,
+  RACE_KM,
+  resolveHrBoundsV2,
+  resolveMaxHr,
+  resolvePlan,
+  selectBestPlan,
+  velocityFor,
+  ZONE_FRACTION,
+  zoneRestingHr,
+} from '../engine/index';
+import { useAppEngine } from '../hooks/useAppEngineContext';
 import { parseDuration } from '../parsers/manual';
-import { applyAcceptedSuggestions, buildAdaptiveSuggestions, evaluateAdaptation, gatherAdaptiveInput } from '../plans/adaptiveEngine';
-import { customProgramToPlanSessions, getActiveCustomProgramId, loadCustomProgramsLocal } from '../plans/customProgramStore';
-import { resolveMaxHr, zoneRestingHr } from '../plans/hrZones';
-import { loadK5 } from '../plans/k5Store';
-import { mafHr } from '../plans/maf';
-import { fmtPace, nearestRow, paceSecPerKm } from '../plans/pace';
-import { resolvePlan, selectBestPlan } from '../plans/planSelector';
-import { applyScheduleState, buildPlan, completedIds, dayNum, flattenPlan, formatDateId, isoFromLocal, isoFromRaceTs, type CurriculumId, type PlanSession } from '../plans/schedule';
-import { loadMafAdj, loadPlanMode, loadScheduleState } from '../plans/scheduleStore';
-import { loadShoes } from '../plans/shoeStore';
+import { getActiveCustomProgramId, loadCustomProgramsLocal } from '../storage/customProgramStore';
+import { loadK5 } from '../storage/k5Store';
+import { loadMafAdj, loadPlanMode, loadScheduleState } from '../storage/scheduleStore';
+import { loadShoes } from '../storage/shoeStore';
 import { fmtDate, fmtHms, todayStr } from './format';
 import { filterWorkouts, type DistFilter, type PatternFilter, type SourceFilter, type TypeFilter } from './historyFilter';
 import { SessionDetailView } from './SessionAnalysisTab';
@@ -78,10 +109,16 @@ const chip = (on: boolean) =>
 const textareaCls =
   'mt-1 block w-full rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#C6F432] focus:outline-none focus:ring-2 focus:ring-[#C6F432]/30';
 
-function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
-  const now = Date.now();
-  const todayIso = todayStr();
-  const pred5k = predictRaceDistance(workouts, '5K', { weatherCondition: 'cool', now });
+function buildAnalysisContext(
+  profile: UserProfile,
+  workouts: Workout[],
+  engineCtx?: AppEngineContext | null,
+) {
+  const now = engineCtx?.now ?? Date.now();
+  const todayIso = engineCtx?.todayIso ?? todayStr(now);
+  const pred5k =
+    engineCtx?.core.prediction5k ??
+    predictRaceDistance(workouts, '5K', { weatherCondition: 'cool', now });
 
   const vd = currentVdot(workouts, now);
   const easyVdot = vd != null ? 60000 / velocityFor(vd, ZONE_FRACTION.easy) : 360;
@@ -95,10 +132,12 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
   const st = loadScheduleState();
   const planMode = loadPlanMode();
   const mafAdjustment = loadMafAdj();
-  const selection = selectBestPlan(workouts, profile, {
-    now,
-    projected5kSec: pred5k.estimatedSec ?? null,
-  });
+  const selection =
+    engineCtx?.planner.planSelection ??
+    selectBestPlan(workouts, profile, {
+      now,
+      projected5kSec: pred5k.estimatedSec ?? null,
+    });
   const baseCurriculum = resolvePlan(planMode, selection);
 
   const localPrograms = loadCustomProgramsLocal();
@@ -137,13 +176,25 @@ function buildAnalysisContext(profile: UserProfile, workouts: Workout[]) {
     });
     const flat = flattenPlan(applyScheduleState(base, st, raceIso));
     const done = completedIds(flat, new Set(workouts.filter((w) => w.workoutType !== 'walk').map((w) => isoFromLocal(w.date))), st, todayIso);
-    const decision = evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);
+    const decision =
+      engineCtx?.planner.adaptation.decision ??
+      evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);
+    const effectiveSleepScores = (() => {
+      if (!engineCtx) return st.sleepScores;
+      const baseScores = { ...(st.sleepScores ?? {}) };
+      if (engineCtx.recovery.todaySleep?.score != null) {
+        baseScores[todayIso] = engineCtx.recovery.todaySleep.score;
+      } else if (!engineCtx.recovery.todaySleep) {
+        delete baseScores[todayIso];
+      }
+      return baseScores;
+    })();
     const suggestions = buildAdaptiveSuggestions({
       sessions: flat,
       decision,
       todayIso,
       done,
-      sleepScores: st.sleepScores,
+      sleepScores: effectiveSleepScores,
       hrProfile: { maxHr, restingHr: profile.restingHr, hrMethod: profile.hrMethod },
       decisions: st.adaptationDecisions,
     });
@@ -191,8 +242,12 @@ export default function Riwayat({
   const [shareTarget, setShareTarget] = useState<Workout | null>(null);
   const [ask, setAsk] = useState<Workout | null>(null);
 
+  const engineCtx = useAppEngine();
   const sorted = useMemo(() => [...workouts].sort((a, b) => b.date - a.date), [workouts]);
-  const analysisCtx = useMemo(() => buildAnalysisContext(profile, workouts), [profile, workouts]);
+  const analysisCtx = useMemo(
+    () => buildAnalysisContext(profile, workouts, engineCtx),
+    [profile, workouts, engineCtx],
+  );
   const analysisByWorkout = useMemo(() => {
     const map = new Map<Workout, SessionAnalysis>();
     for (const w of sorted) {

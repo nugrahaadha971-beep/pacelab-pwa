@@ -1,4 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, Search, X } from 'lucide-react';
 import {
   GLOSSARY_BY_GROUP,
@@ -27,7 +28,7 @@ interface GlossarySheetProps {
 }
 
 /** Bottom sheet Kamus Istilah Lari dengan pencarian real-time, filter kategori, accordion, Escape, dan backdrop close. */
-export default function GlossarySheet({ open, initialTermId = null, onClose, z = 'z-50' }: GlossarySheetProps) {
+export default function GlossarySheet({ open, initialTermId = null, onClose, z = 'z-[100]' }: GlossarySheetProps) {
   const titleId = useId();
   const searchInputId = useId();
   const dialogRef = useDialog<HTMLDivElement>(onClose, open);
@@ -82,7 +83,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
 
   if (!open) return null;
 
-  return (
+  const modalContent = (
     <div
       className={`fixed inset-0 ${z} flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4`}
       onClick={onClose}
@@ -150,7 +151,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
           <div
             role="group"
             aria-label="Filter kategori kamus"
-            className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto px-1 pb-0.5"
+            className="-mx-1 mt-3 flex gap-1.5 overflow-x-auto pb-0.5 pl-1 pr-4"
           >
             <button
               type="button"
@@ -186,10 +187,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
         </div>
 
         {/* Daftar Accordion Istilah */}
-        <div
-          className="min-h-0 flex-1 overflow-y-auto px-5 pt-3"
-          style={{ paddingBottom: 'calc(1.25rem + env(safe-area-inset-bottom))' }}
-        >
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3">
           {results.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-[#171A18] px-4 py-12 text-center">
               <p className="text-sm font-semibold text-zinc-200">Istilah tidak ditemukan</p>
@@ -303,4 +301,6 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

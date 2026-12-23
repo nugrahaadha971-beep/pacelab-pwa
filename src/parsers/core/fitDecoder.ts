@@ -161,18 +161,22 @@ export function decodeFit(buf: ArrayBuffer): FitDecodeResult {
       }
     } else if (rh & 0x40) {
       local = rh & 0x0f;
+      if (pos + 5 > end) throw new Error('Header definisi FIT terpotong.');
       pos += 1; // reserved
       const le = dv.getUint8(pos++) === 0;
       const gnum = dv.getUint16(pos, le);
       pos += 2;
       const n = dv.getUint8(pos++);
+      if (pos + n * 3 > end) throw new Error('Daftar field FIT terpotong.');
       const fields: FieldDef[] = [];
       for (let i = 0; i < n; i++, pos += 3) {
         fields.push({ num: dv.getUint8(pos), size: dv.getUint8(pos + 1), base: dv.getUint8(pos + 2) });
       }
       const devFields: DevFieldDef[] = [];
       if (rh & 0x20) {
+        if (pos + 1 > end) throw new Error('Header field developer FIT terpotong.');
         const dn = dv.getUint8(pos++);
+        if (pos + dn * 3 > end) throw new Error('Daftar field developer FIT terpotong.');
         for (let i = 0; i < dn; i++, pos += 3) {
           devFields.push({
             num: dv.getUint8(pos),
@@ -192,7 +196,9 @@ export function decodeFit(buf: ArrayBuffer): FitDecodeResult {
 
     const fields: FitMessage = {};
     for (const f of def.fields) {
+      // Sesuai protokol FIT compressed timestamp, field 253 dikodekan di byte header (0x80), bukan payload.
       if (compressedTs !== undefined && f.num === 253) continue;
+      if (pos + f.size > end) throw new Error('Data pesan FIT terpotong.');
       const x = readFieldValue(dv, pos, f.size, f.base, def.le);
       if (x !== null) fields[f.num] = x;
       pos += f.size;
@@ -200,6 +206,7 @@ export function decodeFit(buf: ArrayBuffer): FitDecodeResult {
 
     const developerFields: FitDeveloperValue[] = [];
     for (const df of def.devFields) {
+      if (pos + df.size > end) throw new Error('Data field developer FIT terpotong.');
       const desc = devDescMap.get(`${df.devDataIndex}:${df.num}`);
       const baseId = desc?.baseTypeId ?? 2;
       const rawVal = readFieldValue(dv, pos, df.size, baseId, def.le);

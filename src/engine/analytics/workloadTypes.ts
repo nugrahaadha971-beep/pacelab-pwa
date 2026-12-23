@@ -11,7 +11,8 @@ import type {
 } from '../types.ts';
 import type { PREDICTION_RIEGEL_EXPONENT } from '../thresholds.ts';
 import { DEFAULT_MAX_HR, DEFAULT_RESTING_HR } from '../thresholds.ts';
-import { resolveMaxHr, tanakaMaxHr } from '../core/hrBounds.ts';
+import { tanakaMaxHr } from '../core/hrBounds.ts';
+import { buildHrZoneTable, detectPeakHr } from '../core/hrZones.ts';
 
 export const ENGINE_V2_WINDOW_DAYS = 56;
 export const SPEED_PROOF_WINDOW_DAYS = 28;
@@ -258,7 +259,7 @@ export function resolveHrBoundsV2(
     profile?.maxHr && Number.isFinite(profile.maxHr) && profile.maxHr > 0
       ? profile.maxHr
       : null;
-  const maxFromWorkouts = resolveMaxHr({ maxHr: maxFromProfile ?? 0 }, [...workouts]);
+  const maxFromWorkouts = maxFromProfile ?? detectPeakHr(workouts);
   const maxHr =
     maxFromWorkouts ??
     (profile?.age && profile.age > 0 ? tanakaMaxHr(profile.age) : DEFAULT_MAX_HR);
@@ -273,14 +274,25 @@ export function resolveHrBoundsV2(
   return sex ? { maxHr, restingHr, hrMethod, sex } : { maxHr, restingHr, hrMethod };
 }
 
-/** Klasifikasikan HR (bpm) ke indeks zona 0..4 (Z1..Z5) menggunakan Karvonen %HRR atau %HRmaks. */
+/**
+ * Klasifikasikan HR (bpm) ke indeks zona 0..4 (Z1..Z5) menggunakan batas integer yang
+ * 100% identik dengan `buildHrZoneTable` (sumber tunggal untuk UI dan engine analitik).
+ */
 export function classifyHrZoneIndex(
   hr: number,
   restingHr: number,
   maxHr: number,
   hrMethod: HrMethod = 'hrr',
 ): 0 | 1 | 2 | 3 | 4 {
-  if (!Number.isFinite(hr) || hr <= 0 || maxHr <= 0) return 1;
+  if (!Number.isFinite(hr) || hr <= 0 || !Number.isFinite(maxHr) || maxHr <= 0) return 1;
+  const table = buildHrZoneTable(maxHr, restingHr, hrMethod);
+  if (table.length === 5) {
+    const hrRounded = Math.round(hr);
+    for (let i = 4; i >= 0; i--) {
+      if (hrRounded >= table[i].min) return i as 0 | 1 | 2 | 3 | 4;
+    }
+    return 0;
+  }
   const useHrr = hrMethod !== 'hrmax' && restingHr > 0 && maxHr > restingHr;
   const frac = useHrr ? (hr - restingHr) / (maxHr - restingHr) : hr / maxHr;
   if (frac < 0.6) return 0; // Z1

@@ -199,8 +199,11 @@ test('gatherAdaptiveInput: EF terakhir vs rata-rata 14 hari sebelumnya (tanpa se
   assert.ok(Math.abs((g.input.avgEf14 as number) - (ef(150) + ef(160)) / 2) < 1e-9);
   assert.ok(Math.abs((g.input.lastDriftPct as number) - 7.69) < 0.1);
   assert.ok(g.input.acwrRatio != null);
+  assert.equal(typeof g.input.ewmaChronic, 'number');
   assert.equal(g.last?.date, last.date);
-  assert.equal(gatherAdaptiveInput([], P, NOW).last, null);
+  const empty = gatherAdaptiveInput([], P, NOW);
+  assert.equal(empty.last, null);
+  assert.equal(empty.input.ewmaChronic, 0);
 });
 
 test('alur lengkap: sesi terakhir EF naik + drift tinggi → rencana nyata menerima penyesuaian', () => {

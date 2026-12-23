@@ -66,8 +66,9 @@ export function classifyEwmaAcwrZone(acwr: number | null): EwmaAcwrZoneClassific
 }
 
 /**
- * Klasifikasi ACWR yang menghormati batas fondasi kronis (`CHRONIC_BASELINE_MIN_TRIMP`).
+ * Klasifikasi ACWR yang menghormati batas fondasi kronis (`CHRONIC_BASELINE_MIN_TRIMP` = 30).
  * Saat `chronic < 30` dan zona melebihi sweet spot, kembalikan status `"Membangun Fondasi"`.
+ * Catatan: batas 30 bersifat ambang keras (29,9 -> Membangun Fondasi, 30,0 -> zona asli).
  */
 export function classifyAcwrWithFloor(
   acwr: number | null,
@@ -370,7 +371,7 @@ function isZone2Or3Run(
  */
 export function calcWorkloadMetricsV2(
   workouts: ReadonlyArray<Workout>,
-  profile?: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'hrMethod'> | null,
+  profile?: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'hrMethod' | 'sex'> | null,
   now = Date.now(),
 ): WorkloadMetricsV2 {
   const hrBounds = resolveHrBoundsV2(profile, workouts);
@@ -575,7 +576,7 @@ export function projectEwmaAcwr7Days(input: {
     >
   >;
   workouts: ReadonlyArray<Workout>;
-  profile?: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'hrMethod'> | null;
+  profile?: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'hrMethod' | 'sex'> | null;
   todayIso?: IsoDate;
   targetDate?: IsoDate | null;
   easyPaceSecPerKm?: number;
@@ -694,7 +695,7 @@ export function computeWeeklyPlannedRampPct(input: {
       'kind' | 'zone' | 'date' | 'durationMin' | 'adjDurationMin' | 'distanceKm' | 'status'
     >
   >;
-  profile?: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'hrMethod'> | null;
+  profile?: Pick<UserProfile, 'age' | 'restingHr' | 'maxHr' | 'hrMethod' | 'sex'> | null;
   todayIso?: IsoDate;
   easyPaceSecPerKm?: number;
   now?: number;

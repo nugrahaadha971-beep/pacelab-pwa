@@ -15,47 +15,47 @@ import {
   ThermometerSun,
 } from 'lucide-react';
 import type { AppTab } from '../App';
-import { calcWorkloadMetricsV2, evaluateSpeedProof28d } from '../analytics/engineV2';
-import { distanceToKm, normalizeRaceDistance } from '../analytics/predictor';
-import {
-  evaluateTargetFromHistory,
-  type TargetEvaluationDecision,
-} from '../analytics/raceEvaluation';
-import {
-  fmtShortDateId,
-  predictAllStandardDistancesFrom5K,
-  predictRaceDistance,
-} from '../analytics/racePrediction';
-import {
-  buildRaceChallengeRoadmap,
-  formatSignedClockDelta,
-  formatSignedPaceDelta,
-} from '../analytics/raceRoadmap';
 import type {
   RaceDistance,
+  RaceWeatherCondition,
   StandardRaceDistance,
+  TacticalPhaseId,
+  TargetEvaluationDecision,
   UserProfile,
   Workout,
-} from '../analytics/types';
-import { safeDivide, tanakaMaxHr } from '../analytics/workload';
-import { db } from '../db/database';
-import { parseDuration } from '../parsers/manual';
-import { DEFAULT_MAX_HR, DEFAULT_RESTING_HR, resolveMaxHr } from '../plans/hrZones';
-import { fmtPace } from '../plans/pace';
+} from '../engine/index';
 import {
+  buildRaceChallengeRoadmap,
   buildRacePacingStrategy,
-  formatSplitClock,
-  type RaceWeatherCondition,
-  type TacticalPhaseId,
-} from '../plans/raceDay';
-import { mergeProfileTarget } from '../db/profileUpdates';
-import {
+  calcWorkloadMetricsV2,
+  DEFAULT_MAX_HR,
+  DEFAULT_RESTING_HR,
+  distanceToKm,
   evaluateRaceResultDisplay,
+  evaluateSpeedProof28d,
+  evaluateTargetFromHistory,
+  fmtPace,
+  fmtShortDateId,
+  formatDateId,
+  formatSignedClockDelta,
+  formatSignedPaceDelta,
+  formatSplitClock,
   getCheckpointDisplayDate,
+  isoFromRaceTs,
+  normalizeRaceDistance,
+  predictAllStandardDistancesFrom5K,
+  predictRaceDistance,
   recalculateCheckpointPredictions,
-} from '../plans/raceCheckpoints';
-import { formatDateId, isoFromRaceTs, remaining } from '../plans/schedule';
-import { getLastScheduleSaveError, loadScheduleState, saveScheduleState } from '../plans/scheduleStore';
+  remaining,
+  resolveMaxHr,
+  safeDivide,
+  tanakaMaxHr,
+} from '../engine/index';
+import { useAppEngine } from '../hooks/useAppEngineContext';
+import { db } from '../db/database';
+import { mergeProfileTarget } from '../db/profileUpdates';
+import { parseDuration } from '../parsers/manual';
+import { getLastScheduleSaveError, loadScheduleState, saveScheduleState } from '../storage/scheduleStore';
 import { fmtHms, todayStr } from './format';
 import { RacePacingPhasesAndSplits } from './RacePacingPhasesAndSplits';
 import TargetRaceModal from './TargetRaceModal';
@@ -209,8 +209,9 @@ export default function TargetLomba({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showTargetEditor, setShowTargetEditor] = useState(false);
 
-  const now = Date.now();
-  const todayIso = todayStr(now);
+  const engineCtx = useAppEngine();
+  const now = engineCtx?.now ?? Date.now();
+  const todayIso = engineCtx?.todayIso ?? todayStr(now);
   const raceIso = profile.targetRaceDate > 0 ? isoFromRaceTs(profile.targetRaceDate) : null;
 
   useEffect(() => {
@@ -241,8 +242,8 @@ export default function TargetLomba({
     weatherCondition !== profileWeather;
 
   const workloadV2 = useMemo(
-    () => calcWorkloadMetricsV2([...workouts], profile, now),
-    [workouts, profile], // eslint-disable-line react-hooks/exhaustive-deps
+    () => engineCtx?.analytics.workload ?? calcWorkloadMetricsV2([...workouts], profile, now),
+    [engineCtx, workouts, profile, now],
   );
 
   const maxHr = useMemo(() => {
@@ -257,8 +258,10 @@ export default function TargetLomba({
         targetSeconds: effectiveTargetSec,
         weatherCondition,
         now,
+        base5K:
+          weatherCondition === 'cool' ? engineCtx?.core.prediction5k.base5K : undefined,
       }),
-    [workouts, effectiveTargetSec, weatherCondition], // eslint-disable-line react-hooks/exhaustive-deps
+    [workouts, effectiveTargetSec, weatherCondition, now, engineCtx],
   );
 
   const activeDistanceLabel = useMemo(() => {

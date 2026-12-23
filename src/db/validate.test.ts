@@ -407,6 +407,7 @@ test('mergeWorkoutsDetailed: upgrade duplikat parserVersion lebih tinggi dan jag
     note: 'Catatan lama',
     shoeId: 'shoe-1',
     linkedScheduleId: 'sched-99',
+    sessionPatternOverride: 'easy_strides' as const,
     laps: [{ km: 1, paceSec: 300, avgHr: 150 }],
   };
   const incomingV2 = {
@@ -416,6 +417,7 @@ test('mergeWorkoutsDetailed: upgrade duplikat parserVersion lebih tinggi dan jag
     note: undefined,
     shoeId: undefined,
     linkedScheduleId: null,
+    sessionPatternOverride: undefined,
     parserVersion: 2,
     laps: [{ km: 1, paceSec: 300, avgHr: 150, distM: 1000 }],
   };
@@ -424,6 +426,7 @@ test('mergeWorkoutsDetailed: upgrade duplikat parserVersion lebih tinggi dan jag
   assert.equal(upgraded.length, 1);
   assert.equal(upgraded[0].id, 42);
   assert.equal(upgraded[0].linkedScheduleId, 'sched-99');
+  assert.equal(upgraded[0].sessionPatternOverride, 'easy_strides');
   assert.equal(upgraded[0].rpe, 7);
   assert.equal(upgraded[0].note, 'Catatan lama');
   assert.equal(upgraded[0].shoeId, 'shoe-1');
@@ -431,3 +434,141 @@ test('mergeWorkoutsDetailed: upgrade duplikat parserVersion lebih tinggi dan jag
   assert.equal(upgraded[0].laps[0].distM, 1000);
 });
 
+test('normalizeWorkout: cap defensif membuang/membatasi nilai ekstrem tanpa menghapus sesi', () => {
+  const manyLaps = Array.from({ length: 520 }, (_, i) => ({
+    km: i + 1,
+    paceSec: 400,
+    avgHr: 150,
+    avgCadence: 260,
+  }));
+  const manyIntervals = Array.from({ length: 510 }, (_, i) => ({
+    lap: i + 1,
+    durationSec: 60,
+    distanceKm: 0.2,
+    paceSec: 300,
+    avgCadence: 240,
+  }));
+  const extreme = normalizeWorkout({
+    ...W,
+    durationSec: 1500,
+    note: 'a'.repeat(5500),
+    hrZonePct: [500, 500, 0, 0, 0],
+    rpe: 100,
+    trimp: -20,
+    efficiencyFactor: -1.5,
+    elevationGain: -10,
+    avgCadence: -50,
+    runSec: 2000,
+    walkSec: 1800,
+    laps: manyLaps,
+    intervalLaps: manyIntervals,
+  });
+  assert.ok(extreme);
+  assert.equal(extreme.laps.length, 500);
+  assert.equal(extreme.laps[0].avgCadence, undefined);
+  assert.equal(extreme.intervalLaps?.length, 500);
+  assert.equal(extreme.intervalLaps?.[0].avgCadence, undefined);
+  assert.equal(extreme.note?.length, 5000);
+  assert.equal(extreme.hrZonePct, undefined);
+  assert.equal(extreme.rpe, null);
+  assert.equal(extreme.trimp, null);
+  assert.equal(extreme.efficiencyFactor, null);
+  assert.equal(extreme.elevationGain, null);
+  assert.equal(extreme.avgCadence, null);
+  assert.equal(extreme.runSec, 789);
+  assert.equal(extreme.walkSec, 711);
+  assert.ok((extreme.runSec ?? 0) + (extreme.walkSec ?? 0) <= extreme.durationSec);
+
+  // hrZonePct valid dengan pembulatan total <= 105 tetap diterima, elemen negatif ditolak
+  const validZones = normalizeWorkout({ ...W, hrZonePct: [10, 40, 30, 15, 6] });
+  assert.deepEqual(validZones?.hrZonePct, [10, 40, 30, 15, 6]);
+  const negZones = normalizeWorkout({ ...W, hrZonePct: [-1, 50, 50, 0, 0] });
+  assert.equal(negZones?.hrZonePct, undefined);
+  const badCad = normalizeWorkout({ ...W, avgCadence: 245 });
+  assert.equal(badCad?.avgCadence, null);
+});
+
+test('Batch 2 Kasus A (id 17): normalizeWorkout menjaga invariansi runSec + walkSec <= durationSec', () => {
+  const w = normalizeWorkout({
+    ...W,
+    durationSec: 1499,
+    elapsedSec: 1753,
+    runSec: 646,
+    walkSec: 867,
+  });
+  assert.ok(w);
+  assert.equal(w.durationSec, 1499);
+  assert.ok((w.runSec ?? 0) + (w.walkSec ?? 0) <= w.durationSec);
+  assert.equal((w.runSec ?? 0) + (w.walkSec ?? 0), 1499);
+  assert.equal(w.runSec, 640);
+  assert.equal(w.walkSec, 859);
+});
+
+test('Batch 3: backup lama parserVersion 2 lolos normalizeWorkout & upgrade ke 3 menjaga sessionPatternOverride (id 10/29)', () => {
+  const legacyId10 = normalizeWorkout({
+    ...W,
+    id: 10,
+    parserVersion: 2,
+    rpe: 8,
+    hrZonePct: [5, 10, 20, 45, 20],
+    linkedScheduleId: 'sched-race-10',
+    sessionPatternOverride: 'race_test',
+  });
+  const legacyId29 = normalizeWorkout({
+    ...W,
+    id: 29,
+    date: W.date + 86_400_000,
+    parserVersion: 2,
+    rpe: 7,
+    hrZonePct: [10, 25, 25, 30, 10],
+    linkedScheduleId: 'sched-int-29',
+    sessionPatternOverride: 'interval',
+  });
+  assert.ok(legacyId10 && legacyId29);
+  assert.equal(legacyId10.parserVersion, 2);
+  assert.equal(legacyId10.sessionPatternOverride, 'race_test');
+  assert.equal(legacyId10.rpe, 8);
+  assert.deepEqual(legacyId10.hrZonePct, [5, 10, 20, 45, 20]);
+  assert.equal(legacyId10.linkedScheduleId, 'sched-race-10');
+  assert.equal(legacyId29.parserVersion, 2);
+  assert.equal(legacyId29.sessionPatternOverride, 'interval');
+  assert.equal(legacyId29.linkedScheduleId, 'sched-int-29');
+
+  const existing = [
+    { ...legacyId10, id: 10 },
+    { ...legacyId29, id: 29 },
+  ];
+  const incomingV3 = [
+    {
+      ...legacyId10,
+      id: undefined,
+      parserVersion: 3,
+      rpe: null,
+      linkedScheduleId: null,
+      sessionPatternOverride: undefined,
+      avgCadence: 172,
+    },
+    {
+      ...legacyId29,
+      id: undefined,
+      parserVersion: 3,
+      rpe: null,
+      linkedScheduleId: null,
+      sessionPatternOverride: undefined,
+      avgCadence: 168,
+    },
+  ];
+  const { fresh, upgraded } = mergeWorkoutsDetailed(existing, incomingV3);
+  assert.equal(fresh.length, 0);
+  assert.equal(upgraded.length, 2);
+  assert.equal(upgraded[0].parserVersion, 3);
+  assert.equal(upgraded[0].sessionPatternOverride, 'race_test');
+  assert.equal(upgraded[0].rpe, 8);
+  assert.equal(upgraded[0].linkedScheduleId, 'sched-race-10');
+  assert.equal(upgraded[0].avgCadence, 172);
+  assert.equal(upgraded[1].parserVersion, 3);
+  assert.equal(upgraded[1].sessionPatternOverride, 'interval');
+  assert.equal(upgraded[1].rpe, 7);
+  assert.equal(upgraded[1].linkedScheduleId, 'sched-int-29');
+  assert.equal(upgraded[1].avgCadence, 168);
+});

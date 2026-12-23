@@ -22,10 +22,10 @@ export interface GpxPoint {
 }
 
 /**
- * ASUMSI: ambang histeresis perubahan elevasi (meter) untuk meredam noise altimeter/GPS
- * pada rute datar tanpa menghilangkan tanjakan landai berkelanjutan.
- * Trade-off: undulasi nyata < 3 m diabaikan, pembalikan puncak-lembah bisa terpotong hingga 1× ambang,
- * dan spike tunggal >= 3 m tidak tersaring tanpa validasi berkas GPX perangkat nyata.
+ * Ambang histeresis perubahan elevasi (meter, default 3 m) untuk meredam noise altimeter/GPS
+ * pada rute datar tanpa menghilangkan tanjakan landai berkelanjutan maupun overpass (+3–4 m).
+ * Spike tunggal 1-tick > 10 m ditolak oleh `sanitizeElevationSeries` di `gpxActivity.ts`.
+ * Trade-off: undulasi nyata < 3 m diabaikan dan osilasi bolak-balik ekstrem tepat ±1.5 m per tick dapat lolos.
  */
 export const ELEVATION_GAIN_THRESHOLD_M = DEFAULT_ELE_THRESHOLD_M;
 export const GPX_SEGMENT_GAP_SEC = DEFAULT_GPX_SEGMENT_GAP_SEC;

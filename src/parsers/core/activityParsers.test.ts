@@ -710,5 +710,64 @@ describe('activityAnalysis & toDraft parity (Item 2)', () => {
     assert.equal(withGap.walkAvgCadence, noGap.walkAvgCadence);
     assert.equal(withGap.runSec, 0);
   });
+
+  it('Batch 2 Kasus A (id 17): toDraft menjaga runSec + walkSec <= durationSec saat movingSec lebih pendek dari akumulasi segmen', () => {
+    const t0 = Date.UTC(2026, 11, 22, 6, 0, 0);
+    const pts = [{ lat: null, lon: null, ele: null, tMs: t0, distM: 0, hr: 140, cadSpm: 150, speedMs: 2.0, seg: 0 }];
+    let t = t0;
+    let dist = 0;
+    // 646 s lari + 867 s jalan = 1513 s, tetapi movingSec FIT = 1499 s (kelebihan +14 s)
+    for (let i = 0; i < 646; i++) {
+      t += 1000;
+      dist += 2.1;
+      pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr: 150, cadSpm: 152, speedMs: 2.1, seg: 0 });
+    }
+    for (let i = 0; i < 867; i++) {
+      t += 1000;
+      dist += 1.25;
+      pts.push({ lat: null, lon: null, ele: null, tMs: t, distM: dist, hr: 122, cadSpm: 112, speedMs: 1.25, seg: 0 });
+    }
+    const draft = toDraft({
+      source: 'fit',
+      sport: 'running',
+      sportKind: 'running',
+      explicitSportMeta: true,
+      deviceName: null,
+      startedAtMs: t0,
+      distanceM: dist,
+      movingSec: 1499,
+      elapsedSec: 1753,
+      avgHr: 134,
+      maxHr: 162,
+      avgCadenceSpm: 129,
+      cadenceUnit: 'spm',
+      elevationGainM: null,
+      eleThresholdM: 0,
+      laps: [],
+      points: pts,
+    });
+    assert.equal(draft.durationSec, 1499);
+    assert.ok((draft.runSec ?? 0) + (draft.walkSec ?? 0) <= draft.durationSec);
+  });
+
+  it('Batch 2 GPX: membaca multi-<trk>, menjaga kadens jalan 108 spm tanpa digandakan, dan konsisten distM saat pause gap', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1">
+  <trk><type>Walking</type><trkseg>
+    <trkpt lat="-6.2000" lon="106.8"><time>2026-11-20T06:00:00Z</time><extensions><ns3:TrackPointExtension><ns3:hr>100</ns3:hr><ns3:cad>108</ns3:cad></ns3:TrackPointExtension></extensions></trkpt>
+    <trkpt lat="-6.1995" lon="106.8"><time>2026-11-20T06:00:45Z</time><extensions><ns3:TrackPointExtension><ns3:hr>104</ns3:hr><ns3:cad>108</ns3:cad></ns3:TrackPointExtension></extensions></trkpt>
+  </trkseg></trk>
+  <trk><type>Walking</type><trkseg>
+    <trkpt lat="-6.1990" lon="106.8"><time>2026-11-20T06:01:30Z</time><extensions><ns3:TrackPointExtension><ns3:hr>108</ns3:hr><ns3:cad>108</ns3:cad></ns3:TrackPointExtension></extensions></trkpt>
+    <trkpt lat="-6.1985" lon="106.8"><time>2026-11-20T06:02:15Z</time><extensions><ns3:TrackPointExtension><ns3:hr>110</ns3:hr><ns3:cad>108</ns3:cad></ns3:TrackPointExtension></extensions></trkpt>
+  </trkseg></trk>
+</gpx>`;
+    const parsed = parseGpxXmlPoints(xml);
+    assert.equal(parsed.points.length, 4);
+    const act = gpxToActivity(xml);
+    assert.equal(act.cadenceUnit, 'spm');
+    assert.equal(act.avgCadenceSpm, 108);
+    assert.equal(act.sportKind, 'walking');
+  });
 });
 

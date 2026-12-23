@@ -13,7 +13,7 @@ import {
   resolveHrBoundsV2,
   simulateEwma,
 } from './engineV2.ts';
-import { calcHrZonePresetRange, zoneRestingHr } from '../plans/hrZones.ts';
+import { buildHrZoneTable, calcHrZonePresetRange, zoneRestingHr } from '../plans/hrZones.ts';
 
 const DAY = 86_400_000;
 const NOW = new Date(2026, 11, 13, 8, 0, 0).getTime();
@@ -558,6 +558,59 @@ describe('simulateEwma, classifyEwmaAcwrZone & projectEwmaAcwr7Days', () => {
     // Pastikan HR 132 bpm (69,5% dari 190 -> Z2 di %HRmaks) tidak salah jatuh ke Z1 akibat Karvonen (54% HRR)
     assert.equal(classifyHrZoneIndex(132, bounds.restingHr, bounds.maxHr, bounds.hrMethod), 1);
     assert.equal(classifyHrZoneIndex(132, 58, 190, 'hrr'), 0);
+  });
+
+  it('buildHrZoneTable dan classifyHrZoneIndex identik pada batas HRR 195/59 (140/141, 153/154, 167/168, 180/181)', () => {
+    const table = buildHrZoneTable(195, 59, 'hrr');
+    assert.deepEqual(
+      table.map((r) => [r.min, r.max]),
+      [
+        [127, 140],
+        [141, 153],
+        [154, 167],
+        [168, 180],
+        [181, 195],
+      ],
+    );
+    const checks: Array<[number, number]> = [
+      [140, 0],
+      [141, 1],
+      [153, 1],
+      [154, 2],
+      [167, 2],
+      [168, 3],
+      [180, 3],
+      [181, 4],
+    ];
+    for (const [bpm, expectedIdx] of checks) {
+      assert.equal(
+        classifyHrZoneIndex(bpm, 59, 195, 'hrr'),
+        expectedIdx,
+        `BPM ${bpm} expected Z${expectedIdx + 1}`,
+      );
+    }
+  });
+
+  it('resolveHrBoundsV2 menolak lonjakan optik tunggal > 5 bpm via detectPeakHr saat profile.maxHr kosong', () => {
+    const noMaxProfile: UserProfile = { ...profile, maxHr: 0 };
+    const workouts: Workout[] = [
+      makeWorkout({ maxHr: 223 }),
+      makeWorkout({ maxHr: 188 }),
+      makeWorkout({ maxHr: 185 }),
+    ];
+    const bounds = resolveHrBoundsV2(noMaxProfile, workouts);
+    assert.equal(bounds.maxHr, 188);
+  });
+
+  it('calcWorkloadMetricsV2 meneruskan sex female sehingga TRIMP lebih tinggi daripada male', () => {
+    const runs = [
+      makeWorkout({ date: NOW - 2 * DAY, durationSec: 2700, avgHr: 148, hrZonePct: [0, 100, 0, 0, 0], rpe: 4 }),
+    ];
+    const maleProfile: UserProfile = { ...profile, maxHr: 195, restingHr: 59, hrMethod: 'hrr', sex: 'male' };
+    const femaleProfile: UserProfile = { ...profile, maxHr: 195, restingHr: 59, hrMethod: 'hrr', sex: 'female' };
+    const wlMale = calcWorkloadMetricsV2(runs, maleProfile, NOW);
+    const wlFemale = calcWorkloadMetricsV2(runs, femaleProfile, NOW);
+    assert.ok(wlFemale.totalTrimp7d > wlMale.totalTrimp7d, `Expected female TRIMP ${wlFemale.totalTrimp7d} > male ${wlMale.totalTrimp7d}`);
   });
 });
 

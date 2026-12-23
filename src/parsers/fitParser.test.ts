@@ -2,6 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseFit } from './fitParser.ts';
 import { fitToActivity } from './core/fitActivity.ts';
+import { toDraft } from './core/toDraft.ts';
+import { detectActivityCategory } from './detectActivityCategory.ts';
+import { buildActivityInsights } from '../engine/analytics/activityInsights.ts';
 import { CURRENT_PARSER_VERSION } from '../analytics/thresholds.ts';
 
 const T0 = 1_100_000_000; // timestamp FIT (detik sejak 1989-12-31)
@@ -43,6 +46,16 @@ test('FIT: split per km dari record', () => {
 
 test('FIT: tolak berkas bukan FIT', () => {
   assert.throws(() => parseFit(new ArrayBuffer(20)), /Bukan berkas FIT/);
+});
+
+test('FIT: berkas terpotong melempar error ramah, bukan RangeError', () => {
+  // Header valid dengan dataSize = 10, tapi definisi record terpotong
+  const bytes = new Uint8Array([
+    14, 16, 0, 0, 10, 0, 0, 0, 0x2e, 0x46, 0x49, 0x54, 0, 0,
+    0x40, 0, 0, 20, 0, 5, 253, 4, 0, 0,
+    0, 0,
+  ]);
+  assert.throws(() => parseFit(bytes.buffer), /terpotong/i);
 });
 
 function buildFitWithSessionExtra({ sport, cadence, timerSec }: { sport?: number; cadence?: number; timerSec?: number }): ArrayBuffer {
@@ -481,4 +494,274 @@ test('FIT: profil session field 7=total_elapsed_time (730274 ms) dan field 8=tot
   const wholeSec = Math.floor(draft.avgPaceSecPerKm);
   assert.equal(`${Math.floor(wholeSec / 60)}:${String(wholeSec % 60).padStart(2, '0')}`, '11:36');
 });
+
+test('Batch 2 Kasus B: normalizeStepLengthM menolak 0.31 m (id 18), 1.21 m (id 8), dan 1.35 m (id 9) saat kontradiktif', () => {
+  const b: number[] = [];
+  const u8 = (...xs: number[]) => { b.push(...xs); };
+  const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+  const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+
+  // Local 1: lap (start, timer, dist, avg_hr, avg_cad, avg_step 134, avg_speed 110)
+  u8(0x41, 0, 0); u16(19);
+  u8(7, 2, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 15, 1, 0x02, 17, 1, 0x02, 134, 2, 0x84, 110, 2, 0x84);
+  // Lap 1 (id: 18): 1.0 km, 656 s, 126 spm, raw step 3100 (0.31 m) -> wajib koreksi ke ≈ 0.73 m
+  u8(0x01); u32(T0); u32(656_000); u32(100_000); u8(142, 126); u16(3100); u16(1525);
+  // Lap 2 (id: 8 lap 1): pace 967.9 s/km (1.033 m/s), 88 spm, raw step 12100 (1.21 m) -> tolak 1.21, fallback 0.70 m
+  u8(0x01); u32(T0 + 656); u32(967_900); u32(100_000); u8(118, 88); u16(12100); u16(1033);
+  // Lap 3 (id: 9 lap 6): pace 569.4 s/km (1.756 m/s), 78 spm, raw step 13500 (1.35 m) -> tolak 1.35, null
+  u8(0x01); u32(T0 + 1624); u32(569_400); u32(100_000); u8(148, 78); u16(13500); u16(1756);
+
+  // Local 2: session (sport=1 running)
+  u8(0x42, 0, 0); u16(18);
+  u8(4, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+  u8(0x02); u32(T0); u32(2_193_300); u32(300_000); u8(1);
+
+  const buf = new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
+  const r = fitToActivity(buf);
+  assert.equal(r.intervalLaps?.length, 3);
+  assert.equal(r.intervalLaps?.[0].avgStepLengthM, 0.73);
+  assert.equal(r.intervalLaps?.[1].avgStepLengthM, 0.7);
+  assert.equal(r.intervalLaps?.[2].avgStepLengthM, undefined);
+});
+
+test('Batch 2 Kasus C: sesi walk (id 13, 25, 31, 32) mengoreksi avgCadence summary/intervalLap tercemar 0 dan spike maxCadence 176', () => {
+  const runCase = (summaryCad: number, movingCad: number, stepSpeedMm: number, withPlateau176 = false) => {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => { b.push(...xs); };
+    const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+    const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+
+    // Local 0: record (ts, dist cm, hr, cad, enhanced_speed mm/s)
+    u8(0x40, 0, 0); u16(20);
+    u8(5, 253, 4, 0x86, 5, 4, 0x86, 3, 1, 0x02, 4, 1, 0x02, 73, 2, 0x84);
+    let ts = T0;
+    let distCm = 0;
+    const rec = (t: number, d: number, hr: number, cad: number, spd: number) => {
+      u8(0x00); u32(t); u32(d); u8(hr, cad); u16(spd);
+    };
+    rec(ts, distCm, 102, movingCad, stepSpeedMm);
+    for (let i = 1; i <= 12; i++) {
+      ts += 5;
+      const isSpike = withPlateau176 && (i === 5 || i === 6);
+      const isZero = i === 2 || i === 3;
+      if (isZero) {
+        rec(ts, distCm, 98, 0, 0);
+      } else {
+        distCm += Math.round((stepSpeedMm * 5) / 10);
+        rec(ts, distCm, 105, isSpike ? 176 : movingCad, stepSpeedMm);
+      }
+    }
+
+    // Local 1: lap (start, timer, dist, avg_hr, avg_cad 17)
+    u8(0x41, 0, 0); u16(19);
+    u8(5, 2, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 15, 1, 0x02, 17, 1, 0x02);
+    u8(0x01); u32(T0); u32(60_000); u32(distCm); u8(104, summaryCad);
+
+    // Local 2: session (sport=11 walking, avg_cad=summaryCad, max_cad=176 bila plateau)
+    u8(0x42, 0, 0); u16(18);
+    u8(7, 2, 4, 0x86, 7, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00, 18, 1, 0x02, 19, 1, 0x02);
+    u8(0x02); u32(T0); u32(60_000); u32(60_000); u32(distCm); u8(11, summaryCad, withPlateau176 ? 176 : movingCad);
+
+    const buf = new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
+    return parseFit(buf);
+  };
+
+  // id: 13 (76 vs 106), id: 25 (88 vs 113), id: 31 (94 vs 111), id: 32 (106 vs 120 + plateau 176)
+  for (const [sumCad, movCad, spdMm, expectedStep] of [
+    [76, 106, 1010, 0.57],
+    [88, 113, 1280, 0.68],
+    [94, 111, 1090, 0.59],
+    [106, 120, 1420, 0.71],
+  ] as const) {
+    const r = runCase(sumCad, movCad, spdMm, movCad === 120);
+    assert.equal(r.avgCadence, movCad, `summary=${sumCad} moving=${movCad}`);
+    assert.equal(r.intervalLaps?.[0].avgCadence, movCad);
+    assert.ok(Math.abs((r.intervalLaps?.[0].avgStepLengthM ?? 0) - expectedStep) <= 0.05);
+    if (movCad === 120) {
+      assert.equal(r.maxCadence, 120);
+    }
+  }
+});
+
+test('Batch 2 Tambahan: filter micro-lap cooldown (id 2), 998.2 m tidak isPartial (id 11), dan tail ~19.6 m diabaikan (id 30)', () => {
+  // id: 2 — 6 micro-laps 1–13 s / 0–7 m tersaring, stride nyata 15 s / 70 m tetap dipertahankan
+  {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => { b.push(...xs); };
+    const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+    const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+    u8(0x41, 0, 0); u16(19);
+    u8(3, 2, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86);
+    u8(0x01); u32(T0); u32(300_000); u32(100_000);
+    u8(0x01); u32(T0 + 300); u32(15_000); u32(7_000); // stride nyata 15 s / 70 m
+    for (let k = 0; k < 6; k++) {
+      u8(0x01); u32(T0 + 315 + k * 5); u32((1 + k * 2) * 1000); u32(k * 100); // 1-11 s, 0-5 m
+    }
+    u8(0x42, 0, 0); u16(18);
+    u8(4, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+    u8(0x02); u32(T0); u32(350_000); u32(107_500); u8(1);
+    const buf = new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
+    const r = fitToActivity(buf);
+    assert.equal(r.intervalLaps?.length, 2);
+    assert.equal(r.intervalLaps?.[1].distanceKm, 0.07);
+  }
+
+  // id: 11 — 998.2 m tidak ditandai isPartial: true; id: 30 — 2.02175 km menyisakan 19.6 m tanpa split parsial ke-3
+  const buildDistFit = (rows: Array<[number, number]>, totalDistCm: number) => {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => { b.push(...xs); };
+    const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+    const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+    u8(0x40, 0, 0); u16(20);
+    u8(3, 253, 4, 0x86, 5, 4, 0x86, 3, 1, 0x02);
+    for (const [dt, dCm] of rows) {
+      u8(0x00); u32(T0 + dt); u32(dCm); u8(148);
+    }
+    u8(0x41, 0, 0); u16(18);
+    u8(4, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+    u8(0x01); u32(T0); u32(rows[rows.length - 1][0] * 1000); u32(totalDistCm); u8(1);
+    const buf = new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
+    return fitToActivity(buf);
+  };
+
+  const act11 = buildDistFit([[0, 0], [500, 99_820]], 99_820);
+  assert.equal(act11.laps.length, 1);
+  assert.equal(act11.laps[0].isPartial, undefined);
+  assert.equal(act11.laps[0].distM, 998.2);
+
+  const act30 = buildDistFit([[0, 0], [450, 100_110], [900, 200_215], [912, 202_175]], 202_175);
+  assert.equal(act30.laps.length, 2);
+  assert.equal(act30.distanceM, 2021.75);
+});
+
+test('Batch 3: FIT lap tanpa records (summary murni, campuran, korup dist=0/dur=0/step=0.31) selaras dengan buildSplits', () => {
+  const wrapFit = (b: number[]) =>
+    new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
+
+  // (a) Summary murni (indoor/treadmill tanpa records) + (c) lap korup dist=0, dur=0, step=0.31, speed=15 m/s, HR=0/245, cad=250
+  {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => { b.push(...xs); };
+    const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+    const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+    u8(0x41, 0, 0); u16(19);
+    u8(8, 2, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 15, 1, 0x02, 16, 1, 0x02, 17, 1, 0x02, 134, 2, 0x84, 110, 2, 0x84);
+    // Lap 1 valid: 1000 m, 400 s, HR 148/160, cad 164, step 9140 (0.914 m), speed 2500 (2.5 m/s)
+    u8(0x01); u32(T0); u32(400_000); u32(100_000); u8(148, 160, 164); u16(9140); u16(2500);
+    // Lap 2 korup: dist=0, dur=60s, HR=0/245, cad=250, step=3100 (0.31 m), speed=15000 (15 m/s -> spike ditolak)
+    u8(0x01); u32(T0 + 400); u32(60_000); u32(0); u8(0, 245, 250); u16(3100); u16(15_000);
+    // Lap 3 korup: dur=0, dist=500m, HR=150/162, cad=126, step=3100 (0.31 m), speed=0
+    u8(0x01); u32(T0 + 460); u32(0); u32(50_000); u8(150, 162, 126); u16(3100); u16(0);
+
+    u8(0x42, 0, 0); u16(18);
+    u8(5, 2, 4, 0x86, 7, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+    u8(0x02); u32(T0); u32(460_000); u32(460_000); u32(150_000); u8(1);
+
+    const act = fitToActivity(wrapFit(b));
+    assert.equal(act.points.length, 0);
+    assert.equal(act.laps.length, 0);
+    assert.equal(act.intervalLaps?.length, 3);
+    assert.equal(act.intervalLaps?.[0].avgStepLengthM, 0.91);
+    assert.equal(act.intervalLaps?.[1].paceSec, 0);
+    assert.equal(act.intervalLaps?.[1].avgHr, null);
+    assert.equal(act.intervalLaps?.[1].maxHr, undefined);
+    assert.equal(act.intervalLaps?.[1].avgCadence, undefined);
+    assert.equal(act.intervalLaps?.[1].avgStepLengthM, undefined);
+    assert.equal(act.intervalLaps?.[2].paceSec, 0);
+    assert.equal(act.intervalLaps?.[2].avgStepLengthM, undefined);
+
+    const draft = toDraft(act);
+    assert.equal(draft.parserVersion, 3);
+    assert.equal(draft.runSec, undefined);
+    assert.equal(draft.walkSec, undefined);
+
+    // Selaras dengan buildActivityInsights (buildSplits fallback ke intervalLaps yang valid)
+    const insights = buildActivityInsights(act);
+    assert.equal(insights.splits.length, 1);
+    assert.equal(insights.splits[0].distanceM, 1000);
+    assert.equal(insights.splits[0].durationSec, 400);
+    assert.equal(insights.splits[0].cadenceSpm, 164);
+    assert.ok(insights.splits.every((s) => Number.isFinite(s.paceSecPerKm) && Number.isFinite(s.durationSec)));
+  }
+
+  // (b) FIT campuran: lap 1 ada records, lap 2 tanpa records
+  {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => { b.push(...xs); };
+    const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+    const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+    u8(0x40, 0, 0); u16(20);
+    u8(4, 253, 4, 0x86, 5, 4, 0x86, 3, 1, 0x02, 4, 1, 0x02);
+    u8(0x00); u32(T0); u32(0); u8(146, 166);
+    u8(0x00); u32(T0 + 150); u32(50_000); u8(152, 168);
+    u8(0x00); u32(T0 + 300); u32(100_000); u8(156, 170);
+
+    u8(0x41, 0, 0); u16(19);
+    u8(6, 2, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 15, 1, 0x02, 17, 1, 0x02, 134, 2, 0x84);
+    u8(0x01); u32(T0); u32(300_000); u32(100_000); u8(154, 168); u16(11900); // ada records
+    u8(0x01); u32(T0 + 301); u32(200_000); u32(50_000); u8(158, 162); u16(3100); // tanpa records, step 0.31 -> 0.93
+
+    u8(0x42, 0, 0); u16(18);
+    u8(4, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+    u8(0x02); u32(T0); u32(500_000); u32(150_000); u8(1);
+
+    const act = fitToActivity(wrapFit(b));
+    assert.equal(act.intervalLaps?.length, 2);
+    assert.equal(act.intervalLaps?.[0].avgHr, 154);
+    assert.equal(act.intervalLaps?.[1].avgHr, 158);
+    assert.equal(act.intervalLaps?.[1].avgStepLengthM, 0.93);
+    assert.ok(Number.isFinite(act.intervalLaps?.[1].paceSec));
+  }
+});
+
+test('Batch 3: fallback wktStepIndex dengan intensity kosong/non-standar tepat untuk interval vs warmup+main+cooldown', () => {
+  const wrapFit = (b: number[]) =>
+    new Uint8Array([14, 16, 0, 0, b.length & 255, (b.length >>> 8) & 255, (b.length >>> 16) & 255, (b.length >>> 24) & 255, 0x2e, 0x46, 0x49, 0x54, 0, 0, ...b, 0, 0]).buffer;
+
+  const buildWktFit = (laps: Array<[number, number, number, number, number]>) => {
+    const b: number[] = [];
+    const u8 = (...xs: number[]) => { b.push(...xs); };
+    const u16 = (v: number) => { b.push(v & 255, (v >>> 8) & 255); };
+    const u32 = (v: number) => { b.push(v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255); };
+    // lap: start(2), timer(8), dist(9), avg_hr(15), intensity(23), wkt_step_index(71)
+    u8(0x41, 0, 0); u16(19);
+    u8(6, 2, 4, 0x86, 8, 4, 0x86, 9, 4, 0x86, 15, 1, 0x02, 23, 1, 0x00, 71, 1, 0x02);
+    let ts = T0;
+    let totalDur = 0;
+    let totalDist = 0;
+    for (const [durS, distM, hr, intensity, wktIdx] of laps) {
+      u8(0x01); u32(ts); u32(durS * 1000); u32(distM * 100); u8(hr, intensity, wktIdx);
+      ts += durS;
+      totalDur += durS;
+      totalDist += distM;
+    }
+    u8(0x42, 0, 0); u16(18);
+    u8(4, 2, 4, 0x86, 7, 4, 0x86, 9, 4, 0x86, 5, 1, 0x00);
+    u8(0x02); u32(T0); u32(totalDur * 1000); u32(totalDist * 100); u8(1);
+    return fitToActivity(wrapFit(b));
+  };
+
+  // Interval terstruktur Garmin dengan intensity non-standar (255/9) tetap terdeteksi 'interval'
+  const intervalAct = buildWktFit([
+    [300, 500, 132, 2, 0],   // warmup (600 s/km)
+    [120, 350, 168, 255, 1], // work (~343 s/km)
+    [90, 140, 140, 9, 2],    // recover (~643 s/km)
+    [120, 350, 174, 255, 1], // work (~343 s/km)
+    [90, 140, 144, 9, 2],    // recover (~643 s/km)
+    [300, 450, 136, 3, 3],   // cooldown (667 s/km)
+  ]);
+  const resInterval = detectActivityCategory(intervalAct, toDraft(intervalAct));
+  assert.equal(resInterval.recommendedWorkoutType, 'interval');
+
+  // Warmup + 1 main + Cooldown dengan intensity kosong (255) TIDAK salah jadi 'interval'
+  const wuMainCd = buildWktFit([
+    [300, 500, 130, 255, 0], // warmup (600 s/km)
+    [600, 1500, 152, 255, 1], // single main (400 s/km)
+    [300, 450, 132, 255, 2], // cooldown (667 s/km)
+  ]);
+  const resEasy = detectActivityCategory(wuMainCd, toDraft(wuMainCd));
+  assert.equal(resEasy.recommendedWorkoutType, 'easy');
+});
+
+
 

@@ -1,14 +1,17 @@
 // Perhitungan metrik split, pacing, drift HR, kadens, grafik, dan ringkasan untuk activityInsights.
-import type { Activity } from '../parsers/core/activityModel.ts';
-import { safeDivide } from './workload.ts';
+import type { Activity } from '../../parsers/core/activityModel.ts';
+import { safeDivide } from '../core/math.ts';
 import {
   BIMODAL_SPEED_RATIO,
   DRIFT_GOOD_MAX_PCT,
   DRIFT_MODERATE_MAX_PCT,
+  MAX_VALID_CADENCE_SPM,
+  MAX_VALID_HR_BPM,
+  MIN_VALID_HR_BPM,
   PACING_NEGATIVE_PCT,
   PACING_SLOW_PCT,
   WALK_PAUSE_SPEED_RATIO,
-} from './thresholds.ts';
+} from '../thresholds.ts';
 import {
   clampInsight,
   fmtPaceShort,
@@ -27,18 +30,59 @@ import {
   type RawSegment,
 } from './activityInsightsTypes.ts';
 
+const sanitizeSplitHr = (raw: number | null | undefined): number | null =>
+  raw != null && Number.isFinite(raw) && raw >= MIN_VALID_HR_BPM && raw <= MAX_VALID_HR_BPM
+    ? Math.round(raw)
+    : null;
+
+const sanitizeSplitCad = (raw: number | null | undefined): number | null =>
+  raw != null && Number.isFinite(raw) && raw > 0 && raw <= MAX_VALID_CADENCE_SPM
+    ? Math.round(raw)
+    : null;
+
 export function buildSplits(activity: Activity, segments: RawSegment[]): ActivitySplitInsight[] {
   if (segments.length === 0) {
-    return activity.laps.map((l) => ({
-      km: l.km,
-      distanceM: 1000,
-      durationSec: Math.round(l.paceSec),
-      paceSecPerKm: l.paceSec,
-      gapSecPerKm: l.paceSec,
-      avgHr: l.avgHr,
-      elevGainM: null,
-      cadenceSpm: null,
-    }));
+    if (activity.laps.length > 0) {
+      return activity.laps
+        .filter((l) => Number.isFinite(l.paceSec) && l.paceSec > 0)
+        .map((l) => {
+          const distM = l.distM != null && Number.isFinite(l.distM) && l.distM > 0 ? l.distM : 1000;
+          const durationSec = Math.max(1, Math.round(safeDivide(l.paceSec * distM, 1000, l.paceSec)));
+          return {
+            km: l.km,
+            distanceM: Math.round(distM),
+            durationSec,
+            paceSecPerKm: l.paceSec,
+            gapSecPerKm: l.paceSec,
+            avgHr: sanitizeSplitHr(l.avgHr),
+            elevGainM: null,
+            cadenceSpm: sanitizeSplitCad(l.avgCadence),
+          };
+        });
+    }
+    if (activity.intervalLaps && activity.intervalLaps.length > 0) {
+      const validLaps = activity.intervalLaps.filter(
+        (l): l is typeof l & { paceSec: number } =>
+          Number.isFinite(l.distanceKm) &&
+          l.distanceKm > 0 &&
+          Number.isFinite(l.durationSec) &&
+          l.durationSec > 0 &&
+          l.paceSec != null &&
+          Number.isFinite(l.paceSec) &&
+          l.paceSec > 0,
+      );
+      return validLaps.map((l, idx) => ({
+        km: idx + 1,
+        distanceM: Math.round(l.distanceKm * 1000),
+        durationSec: Math.round(l.durationSec),
+        paceSecPerKm: l.paceSec,
+        gapSecPerKm: l.paceSec,
+        avgHr: sanitizeSplitHr(l.avgHr),
+        elevGainM: null,
+        cadenceSpm: sanitizeSplitCad(l.avgCadence),
+      }));
+    }
+    return [];
   }
 
   const splits: ActivitySplitInsight[] = [];
@@ -64,8 +108,9 @@ export function buildSplits(activity: Activity, segments: RawSegment[]): Activit
     elev: number,
     eleAvailable: boolean,
   ) => {
-    if (distM <= 0 || durSec <= 0) return;
+    if (!Number.isFinite(distM) || !Number.isFinite(durSec) || distM <= 0 || durSec <= 0) return;
     const pace = safeDivide(durSec * 1000, distM, 0);
+    if (!Number.isFinite(pace) || pace <= 0) return;
     const gap = safeDivide(gapWeighted * 1000, distM, pace);
     splits.push({
       km: splits.length + 1,
@@ -73,9 +118,9 @@ export function buildSplits(activity: Activity, segments: RawSegment[]): Activit
       durationSec: Math.round(durSec),
       paceSecPerKm: pace,
       gapSecPerKm: gap > 0 && Number.isFinite(gap) ? gap : pace,
-      avgHr: hrDt > 0 ? Math.round(safeDivide(hrSum, hrDt, 0)) : null,
-      elevGainM: eleAvailable ? Math.round(elev) : null,
-      cadenceSpm: cadDt > 0 ? Math.round(safeDivide(cadSum, cadDt, 0)) : null,
+      avgHr: hrDt > 0 && Number.isFinite(hrSum) ? Math.round(safeDivide(hrSum, hrDt, 0)) : null,
+      elevGainM: eleAvailable && Number.isFinite(elev) ? Math.round(elev) : null,
+      cadenceSpm: cadDt > 0 && Number.isFinite(cadSum) ? Math.round(safeDivide(cadSum, cadDt, 0)) : null,
     });
   };
 

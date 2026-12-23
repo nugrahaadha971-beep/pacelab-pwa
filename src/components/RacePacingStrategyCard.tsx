@@ -9,22 +9,16 @@ import {
   Sun,
   ThermometerSun,
 } from 'lucide-react';
-import { calcWorkloadMetricsV2 } from '../analytics/engineV2';
-import { distanceToKm } from '../analytics/predictor';
-import { formatSignedClockDelta, formatSignedPaceDelta } from '../analytics/raceRoadmap';
-import type { RaceDistance, UserProfile, Workout } from '../analytics/types';
-import { safeDivide, tanakaMaxHr } from '../analytics/workload';
+import { distanceToKm } from '../engine/core/physiology';
+import { formatSignedClockDelta, formatSignedPaceDelta } from '../engine/analytics/raceRoadmap';
+import { buildRacePacingStrategy, formatSplitClock, type RacePacingStrategy, type RaceWeatherCondition, type TacticalPhaseId } from '../engine/analytics/raceDayPacing';
+import type { RaceDistance, UserProfile, Workout } from '../engine/types';
+import { safeDivide } from '../engine/core/math';
+import { DEFAULT_MAX_HR, DEFAULT_RESTING_HR } from '../engine/thresholds';
+import { resolveMaxHr, tanakaMaxHr } from '../engine/core/hrBounds';
+import { loadRaceChecklist, saveRaceChecklist } from '../storage/raceDayUiStore';
 import { parseDuration } from '../parsers/manual';
-import { DEFAULT_MAX_HR, DEFAULT_RESTING_HR, resolveMaxHr } from '../plans/hrZones';
-import {
-  buildRacePacingStrategy,
-  formatSplitClock,
-  loadRaceChecklist,
-  saveRaceChecklist,
-  type RacePacingStrategy,
-  type RaceWeatherCondition,
-  type TacticalPhaseId,
-} from '../plans/raceDay';
+import { useAppEngine } from '../hooks/useAppEngineContext';
 import { fmtHms } from './format';
 import RacePacingReadinessBanner from './RacePacingReadinessBanner';
 import { RacePacingPhasesAndSplits } from './RacePacingPhasesAndSplits';
@@ -291,10 +285,8 @@ export default function RacePacingStrategyCard({
     setTargetTimeInput(formatEditableDuration(nextSec));
   };
 
-  const workloadV2 = useMemo(
-    () => calcWorkloadMetricsV2([...workouts], profile),
-    [workouts, profile],
-  );
+  const engineCtx = useAppEngine();
+  const workloadV2 = engineCtx?.analytics.workload ?? null;
 
   const strategy = useMemo(
     () =>
@@ -305,9 +297,9 @@ export default function RacePacingStrategyCard({
         restingHr: effectiveRestHr,
         weatherCondition,
         workouts,
-        acwr: workloadV2.ewmaAcwr,
+        acwr: workloadV2?.ewmaAcwr ?? null,
         profile,
-        workloadV2,
+        workloadV2: workloadV2 ?? undefined,
       }),
     [
       effectiveDistanceKm,
@@ -340,7 +332,7 @@ export default function RacePacingStrategyCard({
     const probPct = hasPredData ? (readiness?.targetSuccessProbabilityPct ?? null) : null;
     const diffTimeSec = simulatorMeta?.diffTimeSec ?? null;
     const diffPaceSecPerKm = simulatorMeta?.diffPaceSecPerKm ?? null;
-    const effectiveAcwr = simulatorMeta?.acwr ?? workloadV2.ewmaAcwr;
+    const effectiveAcwr = simulatorMeta?.acwr ?? workloadV2?.ewmaAcwr ?? null;
 
     const isHeavyTarget =
       hasPredData &&

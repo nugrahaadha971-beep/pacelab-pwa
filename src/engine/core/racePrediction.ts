@@ -1353,12 +1353,12 @@ export function predictRaceDistance(
 
 export function predictAllStandardDistancesFrom5K(
   workouts: ReadonlyArray<Workout>,
-  options: Calculate5KPredictionOptions = {},
+  options: Calculate5KPredictionOptions & { base5K?: Unified5KPrediction } = {},
 ): {
   base5K: Unified5KPrediction;
   byDistance: Record<StandardRaceDistance, ScaledDistancePrediction>;
 } {
-  const base5K = calculate5KPrediction(workouts, options);
+  const base5K = options.base5K ?? calculate5KPrediction(workouts, options);
   const distances: StandardRaceDistance[] = ['5K', '10K', '21.1K', '42.2K'];
   const byDistance = {} as Record<StandardRaceDistance, ScaledDistancePrediction>;
   for (const d of distances) {

@@ -1,5 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { CURRENT_PARSER_VERSION } from '../engine/thresholds.ts';
+import { DEFAULT_ELE_THRESHOLD_M, gpxPointsToActivity } from './core/gpxActivity.ts';
 import { analyzeGpxPoints, GPX_SEGMENT_GAP_SEC, type GpxPoint } from './gpxParser.ts';
 
 /** Buat deret titik GPS ke utara sepanjang jarak/kecepatan tertentu (1° lat ≈ 111.195 km). */
@@ -186,7 +188,8 @@ describe('gpxParser (analyzeGpxPoints)', () => {
     const rHrr = analyzeGpxPoints(pts, 190, undefined, { restingHr: 60, hrMethod: 'hrr' });
     const rMax = analyzeGpxPoints(pts, 190, undefined, { restingHr: 60, hrMethod: 'hrmax' });
 
-    assert.equal(rHrr.parserVersion, 2);
+    assert.equal(rHrr.parserVersion, CURRENT_PARSER_VERSION);
+    assert.equal(rHrr.parserVersion, 3);
     assert.ok((rHrr.maxHr ?? 0) <= 220 && (rHrr.maxHr ?? 0) >= 155);
     assert.ok((rHrr.maxCadence ?? 0) <= 220);
     assert.equal(rHrr.laps.length, 2);
@@ -196,5 +199,47 @@ describe('gpxParser (analyzeGpxPoints)', () => {
     assert.ok((rHrr.laps[1].distM ?? 0) >= 490 && (rHrr.laps[1].distM ?? 0) <= 510);
     // forwarding hrOpts menghasilkan distribusi zona berbeda antara hrr dan hrmax
     assert.notDeepEqual(rHrr.hrZonePct, rMax.hrZonePct);
+  });
+
+  it('Batch 3: kalibrasi eleThresholdM (3 m) pada 4 profil kontur sintetis & filter spike 1-tick +30 m', () => {
+    assert.equal(DEFAULT_ELE_THRESHOLD_M, 3);
+    const mPerDeg = 111_195;
+    const t0 = Date.UTC(2026, 11, 22, 6, 0, 0);
+    const mk = (eles: number[]): GpxPoint[] =>
+      eles.map((ele, i) => ({
+        lat: -6.2 + (i * 10) / mPerDeg,
+        lon: 106.8,
+        ele,
+        t: t0 + i * 4000,
+        hr: 145,
+        cad: 84,
+      }));
+
+    // 1. Rute datar + jitter GPS/barometrik ±0.6–1.5 m -> 0 m
+    const jitter = [0, 1.4, -1.2, 1.5, -1.3, 0.8, -0.7, 1.1, -1.5, 0.6, -0.9, 1.2];
+    const flat = mk(Array.from({ length: 120 }, (_, i) => 10 + jitter[i % jitter.length]));
+    assert.equal(gpxPointsToActivity(flat).elevationGainM, 0);
+
+    // 2. Rute bergelombang ringan / overpass (3x +4 m bertahap, true = 12 m) -> 10 m
+    const overpassEles: number[] = [];
+    for (let r = 0; r < 3; r++) {
+      for (let i = 0; i < 10; i++) overpassEles.push(10 + i * 0.4);
+      for (let i = 0; i < 10; i++) overpassEles.push(14 - i * 0.4);
+    }
+    overpassEles.push(10);
+    assert.equal(gpxPointsToActivity(mk(overpassEles)).elevationGainM, 10);
+
+    // 3. Rute berbukit kontinu +50 m dengan riak kecil ±0.8 m -> 49 m
+    const hillEles: number[] = [];
+    const rip = [0, 0.8, -0.8, 0.5, -0.6, 0.7, -0.5];
+    for (let i = 0; i <= 100; i++) hillEles.push(10 + i * 0.5 + rip[i % rip.length]);
+    for (let i = 1; i <= 100; i++) hillEles.push(60 - i * 0.5 + rip[i % rip.length]);
+    assert.equal(gpxPointsToActivity(mk(hillEles)).elevationGainM, 49);
+
+    // 4. Spike elevasi tunggal 1-tick +30 m lalu kembali normal -> 0 m (dibuang juga dari points[])
+    const spikeEles = Array.from({ length: 60 }, (_, i) => (i === 30 ? 40 : 10));
+    const spikeAct = gpxPointsToActivity(mk(spikeEles));
+    assert.equal(spikeAct.elevationGainM, 0);
+    assert.equal(spikeAct.points[30].ele, null);
   });
 });

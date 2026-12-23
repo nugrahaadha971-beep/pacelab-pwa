@@ -1,17 +1,28 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, CalendarDays, Flame, Home, Plus, Target, User } from 'lucide-react';
 import { db, migrateLegacyDatabase } from './db/database';
 import { evaluateAchievements, markAchievementsNotified } from './db/achievementStore';
-import type { AchievementStatus } from './analytics/achievements';
-import type { UserProfile, Workout } from './analytics/types';
+import type { AchievementStatus } from './engine/analytics/achievements';
+import type { UserProfile, Workout } from './engine/types';
 import {
   getRaceDayState,
+  type RaceDayPhase,
+} from './engine/planner/raceDay';
+import { isoFromRaceTs } from './engine/dates';
+import {
   hasWelcomedRaceDay,
   markRaceDayWelcomed,
-  type RaceDayPhase,
-} from './plans/raceDay';
-import { isoFromRaceTs } from './plans/schedule';
-import { syncMissedScheduleInStore } from './plans/scheduleStore';
+} from './storage/raceDayUiStore';
+import { loadCanonicalSleepHistory } from './storage/dailySleepStore';
+import { getActiveCustomProgramId, loadCustomProgramsLocal } from './storage/customProgramStore';
+import { loadShoes } from './storage/shoeStore';
+import {
+  loadMafAdj,
+  loadPlanMode,
+  loadScheduleState,
+  syncMissedScheduleInStore,
+} from './storage/scheduleStore';
+import { AppEngineReactContext, useAppEngineContext } from './hooks/useAppEngineContext';
 import AchievementToastModal from './components/AchievementToastModal';
 import Beranda from './components/Beranda';
 import Program from './components/Program';
@@ -122,19 +133,48 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  const now = Date.now();
-  const todayIso = todayStr(now);
+  const todayIso = useMemo(() => todayStr(), [workouts.length, scheduleVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const scheduleState = useMemo(() => loadScheduleState(), [scheduleVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const planMode = useMemo(() => loadPlanMode(), [scheduleVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mafAdjustment = useMemo(() => loadMafAdj(), [scheduleVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const sleepHistory = useMemo(() => loadCanonicalSleepHistory(), [scheduleVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shoes = useMemo(() => loadShoes(), [scheduleVersion, workouts.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const activeCustomProgram = useMemo(() => {
+    const programs = loadCustomProgramsLocal();
+    const activeId = getActiveCustomProgramId();
+    return (
+      (activeId ? programs.find((p) => p.id === activeId) : null) ??
+      programs.find((p) => p.status === 'active') ??
+      null
+    );
+  }, [scheduleVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const engineCtx = useAppEngineContext({
+    profile,
+    workouts,
+    scheduleState,
+    activeCustomProgram,
+    sleepHistory,
+    planMode,
+    mafAdjustment,
+    shoes,
+    todayIso,
+  });
+
+  const now = engineCtx?.now ?? Date.now();
   const raceIso = profile && profile.targetRaceDate > 0 ? isoFromRaceTs(profile.targetRaceDate) : null;
   const isActualRaceDay = raceIso != null && raceIso === todayIso;
-  const activeRaceDay = profile
-    ? isActualRaceDay
-      ? showStandardToday
+  const activeRaceDay = useMemo(() => {
+    if (!profile) return null;
+    if (isActualRaceDay) {
+      return showStandardToday
         ? null
-        : getRaceDayState(profile, workouts, { now, todayIso, previewPhase: racePhaseOverride })
-      : previewPhase
-        ? getRaceDayState(profile, workouts, { now, todayIso, previewPhase })
-        : null
-    : null;
+        : getRaceDayState(profile, workouts, { now, todayIso, previewPhase: racePhaseOverride });
+    }
+    return previewPhase
+      ? getRaceDayState(profile, workouts, { now, todayIso, previewPhase })
+      : null;
+  }, [profile, isActualRaceDay, showStandardToday, workouts, now, todayIso, racePhaseOverride, previewPhase]);
   const isInfernoActive = activeRaceDay != null;
   const hasAppDialogOpen = catatOpen || newlyUnlocked.length > 0 || (isInfernoActive && ignitionOpen);
 
@@ -227,6 +267,7 @@ export default function App() {
   }
 
   return (
+    <AppEngineReactContext.Provider value={engineCtx}>
     <div
       className={`relative flex min-h-dvh flex-col text-zinc-100 ${
         isInfernoActive ? 'race-day-active bg-[#09090B]' : 'bg-[#09090B]'
@@ -554,5 +595,6 @@ export default function App() {
         </div>
       )}
     </div>
+    </AppEngineReactContext.Provider>
   );
 }

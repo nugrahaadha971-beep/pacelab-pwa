@@ -221,6 +221,12 @@ describe('activityInsights & Tahap 2', () => {
     const zeroTime = buildLinearRun([{ count: 5, dtSec: 5, speedMs: 3 }]);
     zeroTime.movingSec = 0;
     assert.throws(() => toDraft(zeroTime), /waktu bergerak/i);
+
+    const badCad = buildLinearRun([{ count: 5, dtSec: 5, speedMs: 3 }]);
+    badCad.avgCadenceSpm = 240;
+    assert.equal(toDraft(badCad).avgCadence, null);
+    badCad.avgCadenceSpm = 172.4;
+    assert.equal(toDraft(badCad).avgCadence, 172);
   });
 
   it('6. Split per km menghitung jumlah split penuh + split parsial akhir', () => {
@@ -518,5 +524,44 @@ describe('activityInsights & Tahap 2', () => {
     const { insights } = analyzeGpxImport(xml, 190);
     assert.equal(insights.analysisBasis, 'all_moving');
     assert.equal(insights.hrDrift.status, 'good');
+  });
+
+  it('31. Batch 2: fallback buildSplits menghormati distM parsial & sanitasi HR=0/spike=250 bebas NaN/Infinity', () => {
+    const partialLapOnly: Activity = {
+      source: 'fit',
+      sport: 'running',
+      sportKind: 'running',
+      deviceName: null,
+      startedAtMs: Date.UTC(2026, 11, 22, 6, 0, 0),
+      distanceM: 1500,
+      movingSec: 600,
+      elapsedSec: 600,
+      avgHr: 148,
+      maxHr: 162,
+      avgCadenceSpm: 166,
+      cadenceUnit: 'spm',
+      elevationGainM: null,
+      eleThresholdM: 0,
+      laps: [
+        { km: 1, paceSec: 400, avgHr: 145, distM: 1000, avgCadence: 165 },
+        { km: 2, paceSec: 400, avgHr: 152, distM: 500, isPartial: true, avgCadence: 168 },
+      ],
+      points: [],
+    };
+    const insPartial = buildActivityInsights(partialLapOnly);
+    assert.equal(insPartial.splits.length, 2);
+    assert.equal(insPartial.splits[1].distanceM, 500);
+    assert.equal(insPartial.splits[1].durationSec, 200);
+    assert.equal(insPartial.splits[1].cadenceSpm, 168);
+
+    const noisy = buildLinearRun([
+      { count: 10, dtSec: 5, speedMs: 2.5, hr: 0, cadSpm: 260 },
+      { count: 10, dtSec: 5, speedMs: 2.5, hr: 250, cadSpm: 168 },
+      { count: 10, dtSec: 5, speedMs: 2.5, hr: 148, cadSpm: 168 },
+    ]);
+    const insNoisy = buildActivityInsights(noisy);
+    assert.ok(Number.isFinite(insNoisy.avgPaceSecPerKm));
+    assert.equal(insNoisy.cadence.avgSpm, 168);
+    assert.ok(insNoisy.chartSeries.every((p) => Number.isFinite(p.paceSecPerKm) && (p.hr == null || (p.hr >= 35 && p.hr <= 220))));
   });
 });

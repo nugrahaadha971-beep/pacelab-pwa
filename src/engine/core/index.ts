@@ -76,3 +76,12 @@ export {
   type Unified5KPrediction,
   type UnifiedRaceDistancePrediction,
 } from './racePrediction.ts';
+export {
+  nearestRow,
+  PACE_CHART,
+  paceKeyFor,
+  paceSecPerKm,
+  targetFor,
+  targetForAdjusted,
+  type PaceKey,
+} from './pace.ts';

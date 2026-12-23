@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { Flame, X } from 'lucide-react';
-import type { UserProfile, Workout } from '../analytics/types';
-import { calcWorkloadMetricsV2 } from '../analytics/engineV2Workload';
-import { fmtPace } from '../plans/pace';
-import { formatClockHms, type RaceDayState } from '../plans/raceDay';
-import { calcAllShoesMileage, loadShoes } from '../plans/shoeStore';
+import type { UserProfile, Workout } from '../engine/types';
+import { fmtPace } from '../engine/format';
+import { formatClockHms, type RaceDayState } from '../engine/planner/raceDay';
+import { calcAllShoesMileage } from '../engine/analytics/shoeMileage';
+import { loadShoes } from '../storage/shoeStore';
+import { useAppEngine } from '../hooks/useAppEngineContext';
 import { useDialog } from './useDialog';
 
 interface RaceDayIgnitionModalProps {
@@ -30,6 +31,7 @@ export default function RaceDayIgnitionModal({
   onCheckGear,
 }: RaceDayIgnitionModalProps) {
   const dialogRef = useDialog<HTMLDivElement>(onClose, open);
+  const engineCtx = useAppEngine();
 
   const primaryShoeName = useMemo(() => {
     const entries = calcAllShoesMileage(workouts, loadShoes());
@@ -37,8 +39,8 @@ export default function RaceDayIgnitionModal({
     return found ? found.shoe.name : 'Atur di tab Profil';
   }, [workouts]);
 
+  const ratio = engineCtx?.analytics.workload.ewmaAcwr ?? null;
   const acwrBadge = useMemo(() => {
-    const { ewmaAcwr: ratio } = calcWorkloadMetricsV2(workouts, profile, Date.now());
     if (ratio == null) {
       return {
         text: 'Data latihan terbatas',

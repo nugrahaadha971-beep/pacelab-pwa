@@ -1,7 +1,7 @@
 // Kurikulum Progresif 5K (Lari-Jalan & HR-First), 11 minggu. L = lari, J = jalan.
 // Data murni; penjadwalan dan skala mengikuti weeksRemaining ada di schedule.ts.
 import type { SessionKind } from './nike5k.ts';
-import type { Zone } from './hrZones.ts';
+import type { Zone } from '../../core/hrZones.ts';
 
 export type TestKind = '3k' | '5k' | 'maf';
 

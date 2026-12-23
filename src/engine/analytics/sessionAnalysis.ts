@@ -691,13 +691,19 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
       const repLabel = intervalBreakdown.repsPlanned
         ? `${intervalBreakdown.repsHit}/${intervalBreakdown.repsPlanned} rep kerja`
         : `${intervalBreakdown.repsHit} rep kerja`;
+      const fadeDesc =
+        fade == null
+          ? null
+          : fade < 0
+            ? `Negative fade ${dec1(Math.abs(fade))}%`
+            : `Penurunan pace ${dec1(fade)}%`;
       checks.push({
         key: 'pacing',
         tone: fade == null ? 'info' : fade <= 4 ? 'good' : fade <= 8 ? 'info' : 'warn',
         title: `${repLabel} · pace kerja ${fmtMmSs(intervalBreakdown.workAvgPaceSec ?? workout.avgPaceSecPerKm)} /km`,
         detail:
-          fade != null && intervalBreakdown.fastestWorkPaceSec != null && intervalBreakdown.slowestWorkPaceSec != null
-            ? `Penurunan pace ${dec1(fade)}% (tercepat ${fmtMmSs(intervalBreakdown.fastestWorkPaceSec)} vs terlambat ${fmtMmSs(intervalBreakdown.slowestWorkPaceSec)} /km)${intervalBreakdown.workAvgCadence ? ` • kadens kerja ${intervalBreakdown.workAvgCadence} spm` : ''}.`
+          fadeDesc != null && intervalBreakdown.fastestWorkPaceSec != null && intervalBreakdown.slowestWorkPaceSec != null
+            ? `${fadeDesc} (tercepat ${fmtMmSs(intervalBreakdown.fastestWorkPaceSec)} vs terlambat ${fmtMmSs(intervalBreakdown.slowestWorkPaceSec)} /km)${intervalBreakdown.workAvgCadence ? ` • kadens kerja ${intervalBreakdown.workAvgCadence} spm` : ''}.`
             : `Pace kerja terkontrol${intervalBreakdown.workAvgCadence ? ` dengan kadens rata-rata ${intervalBreakdown.workAvgCadence} spm` : ''}.`,
       });
     } else if (splitDeltaSec != null && firstHalfPaceSec != null && secondHalfPaceSec != null) {
@@ -1022,7 +1028,13 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
       summary = `Sesi Easy + Strides optimal: HR fase Easy terjaga (${avgHrRounded} bpm) dan ${sp ? `${sp.repsHit} rep strides selesai dengan peak kadens ${sp.peakCadence ?? '–'} spm` : 'akselerasi strides di akhir sesi tidak membebani zona aerobik'}.`;
       nextAction = `Pertahankan kontrol Z2 di fase utama dan jaga stride tetap rileks (bukan sprint maksimal).`;
     } else if (pattern === 'interval') {
-      summary = `Sesi ${patternProfile.label} optimal: stimulus HR tercapai${intervalBreakdown?.hasStructuredLaps ? ` (${intervalBreakdown.repsHit} rep kerja, melambat ${intervalBreakdown.fadePct != null ? `${dec1(intervalBreakdown.fadePct)}%` : 'terjaga'})` : ''}.`;
+      const fadeText =
+        intervalBreakdown?.fadePct == null
+          ? 'terjaga'
+          : intervalBreakdown.fadePct < 0
+            ? `lebih cepat ${dec1(Math.abs(intervalBreakdown.fadePct))}%`
+            : `melambat ${dec1(intervalBreakdown.fadePct)}%`;
+      summary = `Sesi ${patternProfile.label} optimal: stimulus HR tercapai${intervalBreakdown?.hasStructuredLaps ? ` (${intervalBreakdown.repsHit} rep kerja, ${fadeText})` : ''}.`;
       nextAction = `Pastikan sesi berikutnya diisi pemulihan ringan Z1/Z2 agar adaptasi VO2max terserap optimal.`;
     } else if (zone === 'easy') {
       summary = `Sesi ${patternProfile.label} Anda sudah benar: detak jantung rata-rata ${avgHrRounded} bpm menjaga beban tetap aerobik dan mendukung pemulihan.`;

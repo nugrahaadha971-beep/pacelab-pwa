@@ -2,6 +2,7 @@ import type { Workout } from '../types.ts';
 import { vdot } from '../core/physiology.ts';
 import {
   ACWR_SWEET_SPOT_MAX,
+  CHRONIC_BASELINE_MIN_TRIMP,
   COMPLIANCE_PASS_PCT,
   DELOAD_VOLUME_CUT_PCT,
   EASY_RATIO_RANGE,
@@ -69,6 +70,8 @@ export type LevelUpVariable = 'volume' | 'pace';
 export interface CycleEvaluationInput {
   compliancePct: number | null;
   acwrRatio: number | null;
+  /** Beban kronis EWMA opsional; bila diisi & < CHRONIC_BASELINE_MIN_TRIMP (30), overload deload ditahan. */
+  ewmaChronic?: number | null;
   efDeltaPct: number | null;
   efComparableCount: number;
   preferredLevelUpVariable?: LevelUpVariable;
@@ -180,8 +183,16 @@ export function evaluateCycleProgression(input: CycleEvaluationInput): CycleProg
     : 'belum cukup pembanding setara';
 
   const reasons: string[] = [];
+  const hasMatureChronic =
+    input.ewmaChronic == null ||
+    !Number.isFinite(input.ewmaChronic) ||
+    input.ewmaChronic >= CHRONIC_BASELINE_MIN_TRIMP;
+  const acwrOverLimit =
+    input.acwrRatio != null &&
+    Number.isFinite(input.acwrRatio) &&
+    input.acwrRatio > ACWR_SWEET_SPOT_MAX;
 
-  if (input.acwrRatio != null && Number.isFinite(input.acwrRatio) && input.acwrRatio > ACWR_SWEET_SPOT_MAX) {
+  if (hasMatureChronic && acwrOverLimit) {
     reasons.push(`ACWR ${acwrStr} melebihi batas aman ${ACWR_SWEET_SPOT_MAX.toFixed(2)}.`);
     if (input.compliancePct != null) reasons.push(`Kepatuhan jadwal: ${compStr}.`);
     reasons.push(`Tren EF GAP-setara: ${efStr}.`);
@@ -201,6 +212,9 @@ export function evaluateCycleProgression(input: CycleEvaluationInput): CycleProg
       reasons,
       recommendation: `Turunkan volume mingguan sebesar ${DELOAD_VOLUME_CUT_PCT}% selama 1 minggu pemulihan dan tahan intensitas berat hingga ACWR kembali ke ≤ ${ACWR_SWEET_SPOT_MAX.toFixed(2)}.`,
     };
+  }
+  if (!hasMatureChronic && acwrOverLimit) {
+    reasons.push(`ACWR ${acwrStr} di atas ${ACWR_SWEET_SPOT_MAX.toFixed(2)}, tetapi beban kronis masih rendah (< ${CHRONIC_BASELINE_MIN_TRIMP} TRIMP) sehingga deload ditahan.`);
   }
 
   const lowCompliance = input.compliancePct == null || !Number.isFinite(input.compliancePct) || input.compliancePct < COMPLIANCE_PASS_PCT;

@@ -89,4 +89,39 @@ describe('dailySleepStore read-compatible & fallback aman', () => {
     assert.equal(loadDailySleepCondition('2026-12-21'), null);
     assert.equal(loadCanonicalSleepEntry('2026-12-20').source, 'sleepScores');
   });
+
+  it('saveDailySleepCondition menyinkronkan laju_schedule_v1 yang sudah ada tanpa status bertolak belakang', () => {
+    const win = createMemoryWindow();
+    win.localStorage.setItem(
+      LEGACY_SCHEDULE_STORAGE_KEY,
+      JSON.stringify({
+        sleepScores: { '2026-12-20': 40 },
+        sleepHistory: { '2026-12-20': 'short' },
+      }),
+    );
+    (globalThis as { window?: unknown }).window = win;
+
+    saveDailySleepCondition('2026-12-20', 'cukup');
+    const schedAfter = JSON.parse(win.localStorage.getItem(LEGACY_SCHEDULE_STORAGE_KEY) || '{}');
+    assert.equal(schedAfter.sleepHistory['2026-12-20'], 'adequate');
+    assert.equal(schedAfter.sleepScores['2026-12-20'], 92);
+    assert.equal(loadCanonicalSleepEntry('2026-12-20').status, 'adequate');
+  });
+
+  it('saveDailySleepCondition mempertahankan skor numerik eksisting bila status kanonis selaras', () => {
+    const win = createMemoryWindow();
+    win.localStorage.setItem(
+      LEGACY_SCHEDULE_STORAGE_KEY,
+      JSON.stringify({
+        sleepScores: { '2026-12-20': 84 },
+        sleepHistory: { '2026-12-20': 'adequate' },
+      }),
+    );
+    (globalThis as { window?: unknown }).window = win;
+
+    saveDailySleepCondition('2026-12-20', 'cukup');
+    const schedAfter = JSON.parse(win.localStorage.getItem(LEGACY_SCHEDULE_STORAGE_KEY) || '{}');
+    assert.equal(schedAfter.sleepScores['2026-12-20'], 84);
+    assert.equal(loadCanonicalSleepEntry('2026-12-20').score, 84);
+  });
 });

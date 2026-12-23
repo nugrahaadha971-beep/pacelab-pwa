@@ -9,21 +9,21 @@ import {
   Trophy,
   Upload,
 } from 'lucide-react';
-import type { UserProfile, Workout } from '../analytics/types';
-import { calcWorkloadMetricsV2 } from '../analytics/engineV2Workload';
-import { sessionTrimp } from '../analytics/workload';
-import { fmtPace } from '../plans/pace';
+import type { UserProfile, Workout } from '../engine/types';
+import { sessionTrimp } from '../engine/analytics/workloadBase';
+import { calcAllShoesMileage } from '../engine/analytics/shoeMileage';
+import { fmtPace } from '../engine/format';
 import {
   formatClockHms,
   formatTargetDiff,
   getRaceHrTarget,
-  loadRaceChecklist,
-  saveRaceChecklist,
   type RaceDayPhase,
   type RaceDayState,
-} from '../plans/raceDay';
-import { formatDateId } from '../plans/scheduleDates';
-import { calcAllShoesMileage, loadShoes } from '../plans/shoeStore';
+} from '../engine/planner/raceDay';
+import { formatDateId } from '../engine/dates';
+import { loadRaceChecklist, saveRaceChecklist } from '../storage/raceDayUiStore';
+import { loadShoes } from '../storage/shoeStore';
+import { useAppEngine } from '../hooks/useAppEngineContext';
 import RacePacingStrategyCard from './RacePacingStrategyCard';
 
 interface RaceDayViewProps {
@@ -123,12 +123,12 @@ export default function RaceDayView({
 
   const doneCount = checklistItems.filter((item) => checkedMap[item.id]).length;
 
-  const now = Date.now();
-  const acwrState = useMemo(() => calcWorkloadMetricsV2(workouts, profile, now), [workouts, profile, now]);
+  const engineCtx = useAppEngine();
+  const acwrState = engineCtx?.analytics.workload ?? null;
   const hrTarget = useMemo(() => getRaceHrTarget(profile, workouts), [profile, workouts]);
 
   const taperingMeta = useMemo(() => {
-    const r = acwrState.ewmaAcwr;
+    const r = acwrState?.ewmaAcwr ?? null;
     if (r == null) {
       return {
         headline: 'Belum ada ACWR',
@@ -172,7 +172,7 @@ export default function RaceDayView({
       subClass: 'text-sky-400',
       valueClass: 'text-sky-400',
     };
-  }, [acwrState.ewmaAcwr]);
+  }, [acwrState?.ewmaAcwr]);
 
   const shoeSubLabel = primaryShoe
     ? primaryShoe.status === 'replace'
@@ -500,7 +500,7 @@ export default function RaceDayView({
               <div className="sport-subcard p-3 sm:p-4">
                 <dt className="text-[11px] text-zinc-400">Beban (ACWR)</dt>
                 <dd className={`mt-1 font-mono text-lg font-extrabold tabular-nums sm:text-xl ${taperingMeta.valueClass}`}>
-                  {acwrState.ewmaAcwr != null ? dec(acwrState.ewmaAcwr, 2) : '–'}
+                  {acwrState?.ewmaAcwr != null ? dec(acwrState.ewmaAcwr, 2) : '–'}
                 </dd>
                 <div className={`mt-0.5 text-[11px] font-medium ${taperingMeta.subClass}`}>
                   {taperingMeta.subLabel}

@@ -163,4 +163,58 @@ describe('detectActivityCategory', () => {
     assert.equal(mismatch.badgeLabel, 'Perlu Cek');
     assert.ok(mismatch.anomalies.some((a) => /Metadata file tercatat sebagai lari/i.test(a)));
   });
+
+  it('Batch 2: mendeteksi 5K ~9:00/km dengan proporsi jalan >= 25% sebagai run_walk dan interval terstruktur sebagai interval', () => {
+    const rw5k = detectActivityCategory(
+      makeActivity({ sport: 'running', explicitSportMeta: true }),
+      makeDraft({
+        distanceKm: 5.0,
+        durationSec: 2700, // 45:00 -> 9:00 /km (540 s/km)
+        avgPaceSecPerKm: 540,
+        avgCadence: 146,
+        avgHr: 152,
+        walkSec: 750, // 27.8%
+        runSec: 1950,
+      }),
+    );
+    assert.equal(rw5k.category, 'run_walk');
+    assert.equal(rw5k.badgeLabel, 'Run-Walk');
+    assert.equal(rw5k.isRunWalk, true);
+
+    // Sesi easy murni 9:00/km tanpa jalan kaki tetap berstatus 'run' / 'easy'
+    const pureEasy9 = detectActivityCategory(
+      makeActivity({ sport: 'running', explicitSportMeta: true }),
+      makeDraft({
+        distanceKm: 5.0,
+        durationSec: 2700,
+        avgPaceSecPerKm: 540,
+        avgCadence: 154,
+        avgHr: 146,
+        walkSec: 0,
+        runSec: 2700,
+      }),
+    );
+    assert.equal(pureEasy9.category, 'run');
+    assert.equal(pureEasy9.recommendedWorkoutType, 'easy');
+
+    // Sesi interval terstruktur (id 23/24/27) -> recommendedWorkoutType = 'interval'
+    const intervalAct = makeActivity({
+      sport: 'running',
+      explicitSportMeta: true,
+      intervalLaps: [
+        { lap: 1, stepType: 'warmup', durationSec: 300, distanceKm: 0.5, paceSec: 600, avgHr: 132 },
+        { lap: 2, stepType: 'run', durationSec: 120, distanceKm: 0.35, paceSec: 343, avgHr: 168 },
+        { lap: 3, stepType: 'recover', durationSec: 90, distanceKm: 0.14, paceSec: 643, avgHr: 140 },
+        { lap: 4, stepType: 'run', durationSec: 120, distanceKm: 0.35, paceSec: 343, avgHr: 174 },
+        { lap: 5, stepType: 'recover', durationSec: 90, distanceKm: 0.14, paceSec: 643, avgHr: 144 },
+        { lap: 6, stepType: 'cooldown', durationSec: 300, distanceKm: 0.45, paceSec: 667, avgHr: 136 },
+      ],
+    });
+    const resInterval = detectActivityCategory(
+      intervalAct,
+      makeDraft({ distanceKm: 1.93, durationSec: 1020, avgPaceSecPerKm: 528 }),
+    );
+    assert.equal(resInterval.recommendedWorkoutType, 'interval');
+    assert.notEqual(resInterval.recommendedWorkoutType, 'easy');
+  });
 });
