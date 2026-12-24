@@ -177,7 +177,9 @@ describe('adjustSessionForSleep & blok Garmin', () => {
     assert.match(res.session.name, /Easy Run Z2/i);
     assert.ok(res.session.structuredSteps && res.session.structuredSteps.every((b) => b.type !== 'repeat'));
     const warmup = res.session.structuredSteps?.find((b) => b.type === 'step' && b.kind === 'warmup');
-    assert.ok(warmup && warmup.type === 'step' && warmup.durationValue >= 300);
+    assert.ok(warmup && warmup.type === 'step');
+    assert.ok(warmup.durationValue !== undefined, 'warmup.durationValue harus terdefinisi');
+    assert.ok(warmup.durationValue >= 300);
   });
 
   it('Pendek (<5 jam) mengalihkan sesi menjadi Recovery Walk / Jog Ringan Z1 (maks 20 mnt, 1.8–2.0 km, 125–138 bpm, tanpa interval)', () => {
@@ -3080,8 +3082,16 @@ describe('Matriks Adaptasi Universal 3×3 & Invariant Steps/Monotonisitas', () =
   function sumBlocksSec(blocks: PlanSession['structuredSteps']): number {
     if (!blocks || blocks.length === 0) return 0;
     return blocks.reduce((acc, b) => {
-      if (b.type === 'step') return acc + (b.durationType === 'time' ? b.durationValue : 0);
-      const cycle = b.steps.reduce((s, st) => s + (st.durationType === 'time' ? st.durationValue : 0), 0);
+      if (b.type === 'step') {
+        if (b.durationType !== 'time') return acc;
+        assert.ok(b.durationValue !== undefined, 'b.durationValue harus terdefinisi untuk step time');
+        return acc + b.durationValue;
+      }
+      const cycle = b.steps.reduce((s, st) => {
+        if (st.durationType !== 'time') return s;
+        assert.ok(st.durationValue !== undefined, 'st.durationValue harus terdefinisi untuk sub-step time');
+        return s + st.durationValue;
+      }, 0);
       return acc + b.count * cycle;
     }, 0);
   }
@@ -3090,6 +3100,7 @@ describe('Matriks Adaptasi Universal 3×3 & Invariant Steps/Monotonisitas', () =
     if (!blocks || blocks.length === 0) return 0;
     return blocks.reduce((acc, b) => {
       if (b.type === 'step' && (b.kind === 'warmup' || b.kind === 'cooldown') && b.durationType === 'time') {
+        assert.ok(b.durationValue !== undefined, 'b.durationValue harus terdefinisi untuk warmup/cooldown');
         return acc + b.durationValue;
       }
       return acc;
@@ -3292,7 +3303,9 @@ describe('Matriks Adaptasi Universal 3×3 & Invariant Steps/Monotonisitas', () =
         assert.ok(kurang.session.structuredSteps?.every((b) => b.type !== 'repeat'));
         assert.ok(pendek.session.structuredSteps?.every((b) => b.type !== 'repeat'));
         const wu = kurang.session.structuredSteps?.find((b) => b.type === 'step' && b.kind === 'warmup');
-        assert.ok(wu && wu.type === 'step' && wu.durationValue >= 300, 'Warmup aman Quality minimal 300 detik');
+        assert.ok(wu && wu.type === 'step');
+        assert.ok(wu.durationValue !== undefined, 'wu.durationValue harus terdefinisi');
+        assert.ok(wu.durationValue >= 300, 'Warmup aman Quality minimal 300 detik');
       }
 
       // Sumbu mode: Rest <= Ringan <= Normal (durasi, jarak, dan proyeksi ACWR)
@@ -3387,6 +3400,7 @@ describe('Matriks Adaptasi Universal 3×3 & Invariant Steps/Monotonisitas', () =
       workouts: history,
       now: MATRIX_NOW,
     });
+    assert.ok(lightWithShortSleep.reason !== null, 'lightWithShortSleep.reason harus terisi');
     assert.match(lightWithShortSleep.reason, /tidur kurang|5[–-]6 jam/i);
     assert.match(lightWithShortSleep.reason, /manual|override/i);
 
@@ -3400,6 +3414,7 @@ describe('Matriks Adaptasi Universal 3×3 & Invariant Steps/Monotonisitas', () =
       workouts: history,
       now: MATRIX_NOW,
     });
+    assert.ok(normalOverrideWithShortSleep.reason !== null, 'normalOverrideWithShortSleep.reason harus terisi');
     assert.match(normalOverrideWithShortSleep.reason, /tidur pendek|<5 jam/i);
     assert.match(normalOverrideWithShortSleep.reason, /manual|override|mempertahankan/i);
 
@@ -3413,6 +3428,7 @@ describe('Matriks Adaptasi Universal 3×3 & Invariant Steps/Monotonisitas', () =
       workouts: history,
       now: MATRIX_NOW,
     });
+    assert.ok(restWithShortSleep.reason !== null, 'restWithShortSleep.reason harus terisi');
     assert.match(restWithShortSleep.reason, /tidur pendek|<5 jam/i);
     assert.match(restWithShortSleep.reason, /manual|override/i);
   });
