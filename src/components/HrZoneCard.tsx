@@ -62,8 +62,10 @@ export function HrZoneCard({
               role="radio"
               aria-checked={method === m.value}
               onClick={() => onMethodChange(m.value)}
-              className={`min-h-[44px] whitespace-nowrap rounded-lg px-3 font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
-                method === m.value ? 'bg-[#C6F432] text-[#0C0C0E]' : 'text-zinc-400 hover:text-zinc-100'
+              className={`min-h-[44px] whitespace-nowrap rounded-lg border px-3 font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                method === m.value
+                  ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-100'
               }`}
             >
               {m.label}
@@ -104,12 +106,12 @@ export function HrZoneCard({
               className="flex items-center justify-between gap-2 px-4 py-3 text-xs sm:px-5"
             >
               <div className="flex min-w-0 items-center gap-2.5">
-                <span className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums ${ZONE_BADGE[z.zone]}`}>{z.code}</span>
+                <span className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-xs font-bold tabular-nums ${ZONE_BADGE[z.zone]}`}>{z.code}</span>
                 <div className="min-w-0">
-                  <div className="font-mono font-semibold tabular-nums text-zinc-100">
+                  <div className="font-mono text-xs font-semibold tabular-nums text-zinc-100">
                     {z.min}–{z.max} bpm
                   </div>
-                  <div className="truncate text-[10px] tabular-nums text-zinc-400">
+                  <div className="break-words font-sans text-xs text-zinc-300">
                     {z.zone === 2
                       ? z.method === 'hrr'
                         ? 'Zona 2 Aerobik (Karvonen HRR 60–70%)'
@@ -118,7 +120,7 @@ export function HrZoneCard({
                   </div>
                 </div>
               </div>
-              <span className="shrink-0 text-right text-[11px] text-zinc-400">{z.name}</span>
+              <span className="shrink-0 text-right text-xs text-zinc-300">{z.name}</span>
             </li>
           ))}
         </ul>

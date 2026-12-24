@@ -55,7 +55,7 @@ export function RacePacingPhasesAndSplits({
                       {item.rangeLabel}
                     </span>
                     <span aria-hidden>·</span>
-                    <span>{item.subtitle}</span>
+                    <span>{item.subtitle === 'Hold Back' ? 'Tahan Ritme' : item.subtitle}</span>
                   </div>
                   <div className="mt-0.5 truncate text-xs font-bold text-white sm:text-sm">
                     {item.title}

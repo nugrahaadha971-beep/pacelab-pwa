@@ -194,7 +194,7 @@ export function KpiTile({ label, term, value, unit, context, tone = 'neutral', a
 /* ---------------------------------------------------------- ScreenHeader */
 
 /** Judul layar seragam: judul Plus Jakarta Sans, subjudul ringkas, dan slot tombol aksi di kanan. */
-export function ScreenHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: ReactNode }) {
+export function ScreenHeader({ title, subtitle, action }: { title: string; subtitle?: ReactNode; action?: ReactNode }) {
   return (
     <header className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">

@@ -156,13 +156,6 @@ function decisionBadgeStyle(decision: TargetEvaluationDecision): {
   };
 }
 
-function acwrPillClass(acwr: number | null): string {
-  if (acwr == null) return 'border-white/10 bg-[#18181D] text-zinc-300';
-  if (acwr > 1.5) return 'border-rose-500/45 bg-rose-500/15 text-rose-300';
-  if (acwr > 1.3 || acwr < 0.8) return 'border-amber-400/40 bg-amber-500/15 text-amber-300';
-  return 'border-[#BEF264]/40 bg-[#BEF264]/10 text-[#BEF264]';
-}
-
 export default function TargetLomba({
   profile,
   workouts,
@@ -513,7 +506,7 @@ export default function TargetLomba({
       ? daysRemaining > 0
         ? `${formatDateId(raceIso)} (${daysRemaining} hari lagi)`
         : daysRemaining === 0
-          ? `${formatDateId(raceIso)} (Hari H)`
+          ? `${formatDateId(raceIso)} (Hari Lomba)`
           : `${formatDateId(raceIso)} (Tanggal lewat)`
       : 'Atur Tanggal Lomba';
 
@@ -521,7 +514,7 @@ export default function TargetLomba({
     roadmap.diffTimeSec == null
       ? 'text-zinc-300'
       : roadmap.diffTimeSec >= -15
-        ? 'text-[#BEF264]'
+        ? 'text-emerald-300'
         : roadmap.diffTimeSec >= -180
           ? 'text-amber-300'
           : 'text-rose-400';
@@ -550,8 +543,8 @@ export default function TargetLomba({
   const currentStatusBadge = hasPredData
     ? predictionPack.base5K.usedRunWalkFallback
       ? basisShortDate
-        ? `Estimasi Run-Walk · ${basisShortDate}`
-        : 'Estimasi Run-Walk'
+        ? `Prediksi 5K (lari–jalan) · ${basisShortDate}`
+        : 'Prediksi 5K (lari–jalan)'
       : predictionPack.base5K.usedFallbackHistory
         ? basisShortDate
           ? `Riwayat Lama · ${basisShortDate}`
@@ -578,7 +571,7 @@ export default function TargetLomba({
       : 0;
   const progressBarClass =
     progressPct >= 100
-      ? 'bg-[#C6F432]'
+      ? 'bg-emerald-400'
       : progressPct >= 85
         ? 'bg-amber-400'
         : 'bg-sky-400';
@@ -607,9 +600,9 @@ export default function TargetLomba({
       >
         {/* Baris Atas: badge TARGET AKTIF di kiri + tombol Ubah Target di kanan */}
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-full border border-[#C6F432]/35 bg-[#C6F432]/10 px-2.5 py-1 text-[10px] font-extrabold tracking-wider text-[#C6F432] uppercase sm:text-[11px]">
-            <Target size={12} className="shrink-0" aria-hidden />
-            <span className="truncate">
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold tracking-wider text-zinc-300 uppercase">
+            <Target size={13} className="shrink-0 text-zinc-300" aria-hidden />
+            <span className="break-words">
               {isModified ? 'SIMULASI TARGET' : 'TARGET AKTIF'}
             </span>
           </span>
@@ -617,7 +610,7 @@ export default function TargetLomba({
           <button
             type="button"
             onClick={() => setShowTargetEditor(true)}
-            className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-xl border border-[#C6F432]/40 bg-[#C6F432]/10 px-3 text-xs font-extrabold text-[#BEF264] transition hover:bg-[#C6F432]/20 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-xl border border-white/[0.14] bg-white/[0.04] px-3 text-xs font-bold text-zinc-100 transition hover:border-[#C8F52E]/60 hover:text-[#C8F52E] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
             Ubah Target
           </button>
@@ -625,7 +618,7 @@ export default function TargetLomba({
 
         {/* Konten Utama */}
         <div className="mt-3.5">
-          <div className="font-mono text-3xl font-extrabold leading-tight tracking-tight tabular-nums text-[#BEF264] sm:text-4xl">
+          <div className="font-mono text-3xl font-extrabold leading-tight tracking-tight tabular-nums text-white sm:text-4xl">
             {activeDistanceLabel} · {strategy.targetClockLabel}
           </div>
           <div className="mt-1.5 font-mono text-sm font-semibold tabular-nums text-zinc-200">
@@ -644,9 +637,9 @@ export default function TargetLomba({
           <button
             type="button"
             onClick={() => setShowTargetEditor(true)}
-            className="inline-flex min-h-[36px] items-center gap-2 rounded-xl border border-white/10 bg-[#09090B]/60 px-3 text-xs font-semibold text-zinc-200 transition hover:border-[#BEF264]/45 hover:text-[#BEF264] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[36px] items-center gap-2 rounded-xl border border-white/10 bg-[#09090B]/60 px-3 text-xs font-semibold text-zinc-200 transition hover:border-[#C8F52E]/50 hover:text-[#C8F52E] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
           >
-            <Calendar size={13} className="shrink-0 text-[#BEF264]" aria-hidden />
+            <Calendar size={13} className="shrink-0 text-zinc-300" aria-hidden />
             <span className="tabular-nums">{targetDateLabel}</span>
           </button>
         </div>
@@ -659,7 +652,7 @@ export default function TargetLomba({
       >
         {/* Baris Atas: label KEMAMPUAN SAAT INI + segmen toggle cuaca kompak */}
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-extrabold tracking-wider text-zinc-400 uppercase">
+          <span className="text-xs font-extrabold tracking-wider text-zinc-300 uppercase">
             KEMAMPUAN SAAT INI
           </span>
 
@@ -676,10 +669,10 @@ export default function TargetLomba({
                 setSavedNotice(null);
                 setWeatherCondition('cool');
               }}
-              className={`inline-flex min-h-[28px] items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`inline-flex min-h-[28px] items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                 weatherCondition === 'cool'
-                  ? 'bg-[#BEF264]/15 text-[#BEF264]'
-                  : 'text-zinc-400 hover:text-white'
+                  ? 'border-[#C8F52E]/60 bg-[#C8F52E]/12 text-[#C8F52E]'
+                  : 'border-transparent text-zinc-400 hover:text-white'
               }`}
             >
               <Sun size={11} aria-hidden />
@@ -722,7 +715,7 @@ export default function TargetLomba({
 
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[10px] font-bold ${currentBadgeTone}`}
+              className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-bold ${currentBadgeTone}`}
             >
               {currentStatusBadge}
             </span>
@@ -730,19 +723,19 @@ export default function TargetLomba({
               !predictionPack.base5K.usedRunWalkFallback &&
               !predictionPack.base5K.usedFallbackHistory &&
               basisShortDate && (
-                <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                <span className="font-mono text-xs tabular-nums text-zinc-300">
                   Basis {basisShortDate}
                 </span>
               )}
             {evaluation.predictedVdot != null && (
-              <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+              <span className="font-mono text-xs tabular-nums text-zinc-300">
                 VDOT {dec(evaluation.predictedVdot, 1)}
               </span>
             )}
           </div>
 
           {!hasPredData && (
-            <p className="pt-0.5 text-xs leading-snug text-zinc-400">
+            <p className="pt-0.5 text-xs leading-snug text-zinc-300">
               {workouts.length === 0
                 ? 'Riwayat belum ada — butuh lari ≥ 1,5 km untuk menghitung prediksi.'
                 : predictionPack.base5K.emptyReasonSummary ??
@@ -750,7 +743,7 @@ export default function TargetLomba({
             </p>
           )}
           {activeScaledPrediction.extrapolationWarning && (
-            <p className="pt-0.5 text-[11px] leading-snug text-amber-300/90">
+            <p className="pt-0.5 text-xs leading-snug text-amber-300">
               {activeScaledPrediction.extrapolationWarning}
             </p>
           )}
@@ -758,9 +751,9 @@ export default function TargetLomba({
 
         {/* Progress Bar Menuju Target + Label Selisih */}
         <div className="space-y-2 border-t border-white/[0.08] pt-3">
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-zinc-300">Progres menuju target</span>
-            <span className="font-mono font-bold tabular-nums text-zinc-200">
+            <span className="font-mono font-bold tabular-nums text-zinc-100">
               {hasPredData ? `${Math.round(progressPct)}%` : '–'}
             </span>
           </div>
@@ -822,35 +815,34 @@ export default function TargetLomba({
             </h2>
           </div>
 
-          <span
-            className={`rounded-lg border px-2 py-1 font-mono text-[11px] font-bold tabular-nums ${acwrPillClass(
-              workloadV2.ewmaAcwr,
-            )}`}
-          >
-            EWMA ACWR {workloadV2.ewmaAcwr != null ? dec(workloadV2.ewmaAcwr, 2) : '–'}
+          <span className="text-xs font-semibold tabular-nums text-zinc-300">
+            EWMA ACWR{' '}
+            <strong className="font-mono text-zinc-100">
+              {workloadV2.ewmaAcwr != null ? dec(workloadV2.ewmaAcwr, 2) : '–'}
+            </strong>
           </span>
         </div>
 
-        {/* Badge Keputusan Objektif + Peluang + Durasi Realistis */}
-        <div className={`rounded-2xl border p-3.5 ${decisionCls.banner}`}>
+        {/* Ringkasan Keputusan Objektif (flat hairline, 1 badge utama) */}
+        <div className="space-y-2 border-y border-white/[0.08] py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-extrabold ${decisionCls.pill}`}
             >
               {evaluation.decisionLabel}
             </span>
-            <span className="font-mono text-xs tabular-nums text-zinc-300">
+            <span className="text-xs tabular-nums text-zinc-300">
               Estimasi ideal:{' '}
               <strong className="font-bold text-white">{evaluation.realisticPrepLabel}</strong>
             </span>
           </div>
 
-          <p className="mt-2 text-xs leading-relaxed text-zinc-200">
+          <p className="text-xs leading-relaxed text-zinc-200">
             {evaluation.decisionSummary}
           </p>
 
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2 text-[11px]">
-            <span className="text-zinc-400">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+            <span className="text-zinc-300">
               Peluang Berhasil:{' '}
               <strong className={`font-mono font-extrabold tabular-nums ${decisionCls.text}`}>
                 {probPct != null ? `${Math.round(probPct)}%` : '–'}
@@ -858,22 +850,22 @@ export default function TargetLomba({
               {evaluation.baseProbabilityPct != null &&
                 probPct != null &&
                 evaluation.baseProbabilityPct !== probPct && (
-                  <span className="ml-1.5 font-mono text-[10px] text-zinc-400">
+                  <span className="ml-1.5 font-mono text-xs text-zinc-400">
                     (hari ini {evaluation.baseProbabilityPct}%)
                   </span>
                 )}
             </span>
-            <span className="font-mono tabular-nums text-zinc-400">
+            <span className="text-xs tabular-nums text-zinc-300">
               Basis 42–90 hari ({evaluation.longestRun90Km > 0 ? `maks ${dec(evaluation.longestRun90Km, 1)} km` : 'belum ada log'})
             </span>
           </div>
         </div>
 
-        {/* 2 Blok Ringkas: Modal dari Riwayat & Hambatan Utama */}
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+        {/* 2 Blok Ringkas Datar: Modal dari Riwayat & Hambatan Utama (divider, tanpa card-in-card) */}
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-0 md:divide-x md:divide-white/[0.08]">
           {/* Blok A: Modal dari Riwayat */}
-          <div className="sport-subcard space-y-2 p-3.5">
-            <div className="flex items-center gap-1.5 text-xs font-extrabold text-[#BEF264]">
+          <div className="space-y-2 md:pr-4">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
               <CheckCircle2 size={14} aria-hidden />
               <span>Modal dari Riwayat</span>
             </div>
@@ -884,14 +876,14 @@ export default function TargetLomba({
                   <div className="flex items-baseline justify-between gap-2">
                     <span className="font-semibold text-zinc-200">{asset.label}</span>
                     <span
-                      className={`font-mono text-[11px] font-bold tabular-nums ${
-                        asset.positive ? 'text-[#BEF264]' : 'text-zinc-300'
+                      className={`font-mono text-xs font-bold tabular-nums ${
+                        asset.positive ? 'text-emerald-300' : 'text-zinc-300'
                       }`}
                     >
                       {asset.value}
                     </span>
                   </div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-zinc-400">
+                  <p className="mt-0.5 text-xs leading-snug text-zinc-300">
                     {asset.detail}
                   </p>
                 </li>
@@ -900,7 +892,7 @@ export default function TargetLomba({
           </div>
 
           {/* Blok B: Hambatan Utama */}
-          <div className="sport-subcard space-y-2 p-3.5">
+          <div className="space-y-2 border-t border-white/[0.08] pt-3 md:border-t-0 md:pl-4 md:pt-0">
             <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
               <AlertTriangle size={14} aria-hidden />
               <span>Hambatan Utama</span>
@@ -911,14 +903,14 @@ export default function TargetLomba({
                 {evaluation.blockers.map((blocker) => {
                   const titleColor =
                     blocker.severity === 'good'
-                      ? 'text-[#BEF264]'
+                      ? 'text-emerald-300'
                       : blocker.severity === 'alert'
                         ? 'text-rose-300'
                         : 'text-amber-300';
                   return (
                     <li key={blocker.id} className="text-xs">
                       <div className={`font-semibold ${titleColor}`}>{blocker.title}</div>
-                      <p className="mt-0.5 text-[11px] leading-snug text-zinc-300">
+                      <p className="mt-0.5 text-xs leading-snug text-zinc-300">
                         {blocker.detail}
                       </p>
                     </li>
@@ -926,7 +918,7 @@ export default function TargetLomba({
                 })}
               </ul>
             ) : evaluation.decision === 'terjangkau' && (probPct == null || probPct >= 50) ? (
-              <p className="text-xs font-medium text-[#BEF264]">
+              <p className="text-xs font-medium text-emerald-300">
                 Tidak ada hambatan utama saat ini.
               </p>
             ) : (
@@ -1086,9 +1078,9 @@ export default function TargetLomba({
                         setSaveError(null);
                         setTargetTimeInput(preset.label);
                       }}
-                      className={`min-h-[32px] rounded-lg border px-2 font-mono text-[11px] font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                      className={`min-h-[32px] rounded-lg border px-2 font-mono text-xs font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                         activePreset
-                          ? 'border-[#BEF264]/60 bg-[#BEF264]/15 text-[#BEF264]'
+                          ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
                           : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
                       }`}
                     >
@@ -1100,7 +1092,7 @@ export default function TargetLomba({
                   activeScaledPrediction.estimatedSec != null && (
                     <button
                       type="button"
-                      title="Gunakan waktu prediksi saat ini"
+                      title={`Gunakan waktu prediksi saat ini (${activeScaledPrediction.estimatedFormatted})`}
                       onClick={() => {
                         setSavedNotice(null);
                         setSaveError(null);
@@ -1108,14 +1100,14 @@ export default function TargetLomba({
                           formatEditableDuration(activeScaledPrediction.estimatedSec!),
                         );
                       }}
-                      className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2 font-mono text-[11px] font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                      className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                         Math.abs(effectiveTargetSec - activeScaledPrediction.estimatedSec) <= 2
-                          ? 'border-sky-400/60 bg-sky-400/20 text-sky-200'
-                          : 'border-sky-400/35 bg-sky-400/10 text-sky-300 hover:bg-sky-400/20'
+                          ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
+                          : 'border-white/15 bg-[#18181D] text-zinc-200 hover:border-white/30 hover:text-white'
                       }`}
                     >
-                      <Star size={10} className="fill-current" aria-hidden />
-                      <span>{activeScaledPrediction.estimatedFormatted}</span>
+                      <Star size={11} className="fill-current" aria-hidden />
+                      <span>Pakai Prediksi</span>
                     </button>
                   )}
               </div>
@@ -1138,10 +1130,10 @@ export default function TargetLomba({
                   setSavedNotice(null);
                   setWeatherCondition('cool');
                 }}
-                className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                   weatherCondition === 'cool'
-                    ? 'bg-[#BEF264]/15 text-[#BEF264]'
-                    : 'text-zinc-400 hover:text-white'
+                    ? 'border-[#C8F52E]/60 bg-[#C8F52E]/12 text-[#C8F52E]'
+                    : 'border-transparent text-zinc-400 hover:text-white'
                 }`}
               >
                 <Sun size={11} aria-hidden />
@@ -1155,10 +1147,10 @@ export default function TargetLomba({
                   setSavedNotice(null);
                   setWeatherCondition('humid_hot');
                 }}
-                className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                   weatherCondition === 'humid_hot'
-                    ? 'bg-amber-500/20 text-amber-300'
-                    : 'text-zinc-400 hover:text-white'
+                    ? 'border-amber-400/50 bg-amber-500/20 text-amber-300'
+                    : 'border-transparent text-zinc-400 hover:text-white'
                 }`}
               >
                 <ThermometerSun size={11} aria-hidden />
@@ -1188,7 +1180,7 @@ export default function TargetLomba({
             type="button"
             disabled={savingTarget}
             onClick={() => void handleSaveToProfile()}
-            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C6FF00] px-4 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_20px_rgba(198,255,0,0.18)] transition hover:bg-[#d4ff33] active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
+            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C6FF00] px-4 font-display text-sm font-extrabold text-[#09090B] transition hover:bg-[#d4ff33] active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
           >
             <Save size={15} strokeWidth={2.4} aria-hidden />
             <span>{savingTarget ? 'Menyimpan…' : 'Simpan sebagai Target Aktif'}</span>
@@ -1196,8 +1188,8 @@ export default function TargetLomba({
         </div>
       </section>
 
-      {/* 4. ALAT STRATEGI HARI H (2 SUB-TAB PILL) */}
-      <section aria-label="Alat strategi hari H" className="sport-card space-y-3 p-4 sm:p-5">
+      {/* 4. ALAT STRATEGI LOMBA (2 SUB-TAB) */}
+      <section aria-label="Alat strategi lomba" className="sport-card space-y-3 p-4 sm:p-5">
         <div className="space-y-3">
           <div
             role="tablist"
@@ -1209,10 +1201,10 @@ export default function TargetLomba({
               role="tab"
               aria-selected={toolTab === 'splits'}
               onClick={() => setToolTab('splits')}
-              className={`flex min-h-[42px] items-center justify-center whitespace-nowrap rounded-xl px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`flex min-h-[42px] items-center justify-center whitespace-nowrap rounded-xl border px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                 toolTab === 'splits'
-                  ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
-                  : 'font-bold text-zinc-400 hover:text-zinc-100'
+                  ? 'border-[#C8F52E] bg-[#C8F52E]/10 font-extrabold text-[#C8F52E]'
+                  : 'border-transparent font-bold text-zinc-400 hover:text-zinc-100'
               }`}
             >
               Split &amp; Pacing
@@ -1223,10 +1215,10 @@ export default function TargetLomba({
               role="tab"
               aria-selected={toolTab === 'program'}
               onClick={() => setToolTab('program')}
-              className={`flex min-h-[42px] items-center justify-center whitespace-nowrap rounded-xl px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`flex min-h-[42px] items-center justify-center whitespace-nowrap rounded-xl border px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
                 toolTab === 'program'
-                  ? 'bg-[#BEF264] font-extrabold text-[#09090B]'
-                  : 'font-bold text-zinc-400 hover:text-zinc-100'
+                  ? 'border-[#C8F52E] bg-[#C8F52E]/10 font-extrabold text-[#C8F52E]'
+                  : 'border-transparent font-bold text-zinc-400 hover:text-zinc-100'
               }`}
             >
               Fokus Latihan

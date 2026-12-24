@@ -302,7 +302,7 @@ export default function AdherenceProgressBar({
                       </span>
                     </div>
 
-                    <div className="mt-0.5 truncate text-[10px] font-medium text-zinc-400">
+                    <div className="mt-0.5 break-words text-xs font-medium text-zinc-300">
                       {week.phaseLabel} · {formatDayMonth(week.startDate)}
                     </div>
 
@@ -317,7 +317,7 @@ export default function AdherenceProgressBar({
                           />
                         ))
                       ) : (
-                        <span className="text-[10px] text-zinc-500">Istirahat</span>
+                        <span className="text-xs text-zinc-300">Istirahat</span>
                       )}
                     </div>
                   </button>

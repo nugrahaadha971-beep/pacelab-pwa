@@ -30,7 +30,7 @@ const SESSION_TYPE_OPTIONS: Array<{ value: CustomDaySessionType; label: string }
   { value: 'rest', label: 'Rest' },
   { value: 'easy_z2', label: 'Easy Z2' },
   { value: 'run_walk', label: 'Run-Walk' },
-  { value: 'quality_8020', label: 'Quality 80:20' },
+  { value: 'quality_8020', label: 'Sesi Kualitas (80:20)' },
   { value: 'tempo', label: 'Tempo' },
   { value: 'long_run', label: 'Long Run' },
   { value: 'recovery', label: 'Recovery' },

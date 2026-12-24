@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, Check, ChevronDown, RefreshCw, Sparkles } from 'lucide-react';
+import { AlertTriangle, Check, ChevronDown, RefreshCw } from 'lucide-react';
 import type { UserProfile, Workout } from '../analytics/types';
 import {
   buildDefaultGeneratorConfig,
@@ -159,18 +159,17 @@ export default function FlexibleProgramBuilderPanel({
       {/* Header */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-3.5 py-3 sm:px-4">
         <div className="min-w-0">
-          <h3 className="flex items-center gap-1.5 font-display text-sm font-extrabold text-white">
-            <Sparkles size={14} strokeWidth={1.75} className="shrink-0 text-[#C6F432]" aria-hidden />
-            <span>Buat dari Preset Fleksibel</span>
+          <h3 className="font-display text-sm font-extrabold text-white">
+            Buat dari Preset Fleksibel
           </h3>
-          <p className="mt-0.5 text-[11px] text-zinc-400">
+          <p className="mt-0.5 text-xs text-zinc-400">
             {config.mode === 'focus_block'
               ? 'Blok fokus mandiri berbasis kondisi lari saat ini, tanpa lomba & tanpa taper.'
               : 'Susun otomatis dari Target Aktif & volume latihan tanpa impor JSON.'}
           </p>
         </div>
         {preview.rotationBadge && (
-          <span className="inline-flex shrink-0 items-center rounded-md border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-[10px] font-bold tabular-nums text-sky-300">
+          <span className="inline-flex shrink-0 items-center rounded-md border border-sky-400/35 bg-sky-500/10 px-2 py-0.5 font-mono text-xs font-bold tabular-nums text-sky-300">
             {preview.rotationBadge}
           </span>
         )}
@@ -194,7 +193,7 @@ export default function FlexibleProgramBuilderPanel({
                 onClick={() => handleSelectPreset(preset.id)}
                 className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-semibold transition ${
                   active
-                    ? 'border-[#C6F432]/60 bg-[#C6F432]/15 text-[#C6F432]'
+                    ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
                     : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-200 hover:border-white/20 hover:text-white'
                 }`}
               >
@@ -217,7 +216,7 @@ export default function FlexibleProgramBuilderPanel({
               onClick={() => updateConfig({ mode: 'target_race', autoCheckpoints: true })}
               className={`min-h-[44px] flex-1 rounded-xl border px-2.5 text-xs font-bold transition ${
                 config.mode === 'target_race'
-                  ? 'border-[#C6F432]/60 bg-[#C6F432]/15 text-[#C6F432]'
+                  ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
                   : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300 hover:text-white'
               }`}
             >
@@ -228,7 +227,7 @@ export default function FlexibleProgramBuilderPanel({
               onClick={() => updateConfig({ mode: 'focus_block', autoCheckpoints: false })}
               className={`min-h-[44px] flex-1 rounded-xl border px-2.5 text-xs font-bold transition ${
                 config.mode === 'focus_block'
-                  ? 'border-[#C6F432]/60 bg-[#C6F432]/15 text-[#C6F432]'
+                  ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
                   : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300 hover:text-white'
               }`}
             >
@@ -243,9 +242,9 @@ export default function FlexibleProgramBuilderPanel({
                   key={w}
                   type="button"
                   onClick={() => updateConfig({ weeks: w })}
-                  className={`min-h-[44px] rounded-lg border px-3 font-mono text-[11px] font-bold tabular-nums ${
+                  className={`min-h-[44px] rounded-lg border px-3 font-mono text-xs font-bold tabular-nums ${
                     config.weeks === w
-                      ? 'border-[#C6F432]/60 bg-[#C6F432]/15 text-[#C6F432]'
+                      ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
                       : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300'
                   }`}
                 >
@@ -258,7 +257,7 @@ export default function FlexibleProgramBuilderPanel({
 
         {/* 4. Hari Inti/Minggu + Opsional */}
         <div className="space-y-1.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+          <div className="text-xs font-bold uppercase tracking-wider text-zinc-400">
             Hari Inti / Minggu
           </div>
           <div className="flex items-center gap-1.5">
@@ -269,7 +268,7 @@ export default function FlexibleProgramBuilderPanel({
                 onClick={() => updateConfig({ daysPerWeek: count })}
                 className={`min-h-[44px] flex-1 rounded-xl border font-mono text-xs font-bold tabular-nums transition ${
                   config.daysPerWeek === count
-                    ? 'border-[#C6F432]/60 bg-[#C6F432]/15 text-[#C6F432]'
+                    ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
                     : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300 hover:text-white'
                 }`}
               >
@@ -302,7 +301,7 @@ export default function FlexibleProgramBuilderPanel({
                   onClick={() => handleSelectPrimaryFocus(id)}
                   className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-semibold transition ${
                     active
-                      ? 'border-[#C6F432] bg-[#C6F432] text-[#0C0C0E]'
+                      ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
                       : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-200 hover:border-white/20'
                   }`}
                 >
@@ -315,11 +314,11 @@ export default function FlexibleProgramBuilderPanel({
 
         <div className="space-y-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+            <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
               Fokus Pendamping
             </span>
             {isThreeDayHardPair && (
-              <span className="font-mono text-[10px] font-bold tabular-nums text-sky-300">
+              <span className="font-sans text-xs font-semibold tabular-nums text-zinc-300">
                 {config.hardPairMode === 'alternate_1_1' ? 'Rotasi 1:1' : 'Rotasi 2:1'} · ubah di Atur Lanjutan
               </span>
             )}
@@ -330,7 +329,7 @@ export default function FlexibleProgramBuilderPanel({
               onClick={() => updateConfig({ focusSecondary: 'none' })}
               className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-semibold transition ${
                 config.focusSecondary === 'none'
-                  ? 'border-white/35 bg-white/10 text-white'
+                  ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
                   : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-300 hover:text-white'
               }`}
             >
@@ -346,7 +345,7 @@ export default function FlexibleProgramBuilderPanel({
                   onClick={() => updateConfig({ focusSecondary: id })}
                   className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-semibold transition ${
                     active
-                      ? 'border-sky-400/70 bg-sky-500/20 text-sky-200'
+                      ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
                       : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-200 hover:border-white/20'
                   }`}
                 >

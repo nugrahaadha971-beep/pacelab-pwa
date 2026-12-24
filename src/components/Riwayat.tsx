@@ -62,6 +62,7 @@ import { filterWorkouts, type DistFilter, type PatternFilter, type SourceFilter,
 import { SessionDetailView } from './SessionAnalysisTab';
 import ShareRunModal from './ShareRunModal';
 import {
+  buildHistoryMiniPaceStrip,
   buildWorkoutSplitAnalysis,
   fmtCompactDuration,
   fmtShortWeekdayDate,
@@ -85,12 +86,6 @@ const TYPE_LABEL: Record<WorkoutType, string> = {
   walk: 'Jalan Kaki',
 };
 const TYPE_IDS = Object.keys(TYPE_LABEL) as WorkoutType[];
-
-const SPARK_COLOR: Record<SplitBlockZone, string> = {
-  steady: 'bg-sky-400',
-  target: 'bg-[#C6F432]',
-  push: 'bg-amber-400',
-};
 
 const BLOCK_GRADIENT: Record<SplitBlockZone, string> = {
   steady: 'from-sky-600 to-sky-400',
@@ -434,17 +429,25 @@ export default function Riwayat({
       <div className="space-y-2.5 pt-1">
         {list.map((w, i) => {
           const splitInfo = buildWorkoutSplitAnalysis(w);
+          const miniStrip = buildHistoryMiniPaceStrip(w, 6);
           const title = formatWorkoutDisplayTitle(w);
-          const previewBlocks = splitInfo.blocks.slice(0, 6);
+          const hasExtraDetail =
+            miniStrip.visible ||
+            w.laps.length > 0 ||
+            (w.intervalLaps?.length ?? 0) > 0 ||
+            (w.hrZonePct?.length ?? 0) > 0 ||
+            (w.avgCadence != null && w.avgCadence > 0) ||
+            (w.elevationGain != null && w.elevationGain > 0) ||
+            Boolean(w.note?.trim());
           const sessionAnalysis = analysisByWorkout.get(w);
           const patternChip = sessionAnalysis?.patternChipLabel ?? PATTERN_PROFILES[fallbackPatternFromWorkoutType(w.workoutType)].chipLabel;
           const cmpHeadline = sessionAnalysis?.comparison.headline;
           const cmpTone =
             sessionAnalysis?.comparison.tone === 'good'
-              ? 'text-[#C6F432]'
+              ? 'text-emerald-400'
               : sessionAnalysis?.comparison.tone === 'warn'
                 ? 'text-amber-300'
-                : 'text-zinc-400';
+                : 'text-zinc-300';
 
           return (
             <article
@@ -463,20 +466,20 @@ export default function Riwayat({
               {/* Baris Atas: Tanggal + Tipe + Tombol Share Ikon */}
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+                  <div className="flex flex-wrap items-center gap-1.5 text-xs text-zinc-300">
                     <span className="font-medium tabular-nums">{fmtShortWeekdayDate(w.date)}</span>
-                    <span aria-hidden className="text-zinc-600">·</span>
-                    <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-[10px] font-semibold text-zinc-300">
+                    <span aria-hidden className="text-zinc-500">·</span>
+                    <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-xs font-semibold text-zinc-200">
                       {patternChip}
                     </span>
-                    <span aria-hidden className="text-zinc-600">·</span>
-                    <span className="font-medium text-sky-400">{splitInfo.strategyLabel}</span>
+                    <span aria-hidden className="text-zinc-500">·</span>
+                    <span className="font-medium text-sky-300">{splitInfo.strategyLabel}</span>
                   </div>
-                  <h3 className="mt-1 truncate font-display text-sm font-bold text-white">
+                  <h3 className="mt-1 break-words font-display text-sm font-bold text-white">
                     {title}
                   </h3>
                   {cmpHeadline && (
-                    <p className={`mt-0.5 truncate text-[11px] font-medium ${cmpTone}`}>{cmpHeadline}</p>
+                    <p className={`mt-0.5 break-words text-xs font-medium ${cmpTone}`}>{cmpHeadline}</p>
                   )}
                 </div>
 
@@ -499,46 +502,68 @@ export default function Riwayat({
                 <div className="pr-2">
                   <p className="font-mono text-sm font-extrabold text-white">
                     {w.distanceKm.toFixed(2)}
-                    <span className="ml-0.5 font-sans text-[10px] font-medium text-zinc-500">km</span>
+                    <span className="ml-0.5 font-sans text-xs font-medium text-zinc-400">km</span>
                   </p>
-                  <p className="mt-0.5 text-[11px] text-zinc-400">Jarak</p>
+                  <p className="mt-0.5 text-xs text-zinc-300">Jarak</p>
                 </div>
                 <div className="px-2">
                   <p className="font-mono text-sm font-extrabold text-white">
                     {fmtCompactDuration(w.durationSec)}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-zinc-400">Waktu</p>
+                  <p className="mt-0.5 text-xs text-zinc-300">Waktu</p>
                 </div>
                 <div className="px-2">
-                  <p className="font-mono text-sm font-extrabold text-[#C6F432]">
+                  <p className="font-mono text-sm font-extrabold text-white">
                     {fmtPace(w.avgPaceSecPerKm)}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-zinc-400">Pace</p>
+                  <p className="mt-0.5 text-xs text-zinc-300">Pace</p>
                 </div>
                 <div className="pl-2">
                   <p className="font-mono text-sm font-extrabold text-rose-400">
                     {w.avgHr != null && w.avgHr > 0 ? Math.round(w.avgHr) : '–'}
                   </p>
-                  <p className="mt-0.5 text-[11px] text-zinc-400">Avg HR</p>
+                  <p className="mt-0.5 text-xs text-zinc-300">Avg HR</p>
                 </div>
               </div>
 
-              {/* Preview Mini Split Spark-Bars (flat, tanpa nested card box) */}
-              <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] pt-2">
-                <div className="flex max-w-[160px] flex-1 items-center gap-1">
-                  {previewBlocks.map((b) => (
+              {/* Opsi B: Mini Pace Strip Netral (>= 2 lap asli); sembunyikan total bila 0/1 split */}
+              {(miniStrip.visible || hasExtraDetail) && (
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-white/[0.08] pt-2">
+                  {miniStrip.visible ? (
                     <div
-                      key={b.kmNum}
-                      className={`h-1.5 flex-1 rounded-full ${SPARK_COLOR[b.zone]}`}
-                      style={{ opacity: Math.max(0.35, b.widthPct / 100) }}
-                    />
-                  ))}
+                      aria-label="Ringkasan split pace"
+                      className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs leading-snug text-zinc-200"
+                    >
+                      {miniStrip.items.map((item, idx) => (
+                        <span key={item.key} className="inline-flex items-baseline gap-1 whitespace-nowrap">
+                          {idx > 0 && (
+                            <span aria-hidden className="mr-0.5 text-zinc-500">·</span>
+                          )}
+                          <span className="font-sans text-zinc-400">{item.label}</span>
+                          <span className="font-mono font-semibold tabular-nums text-zinc-100">
+                            {item.paceStr}
+                          </span>
+                        </span>
+                      ))}
+                      {miniStrip.overflowCount > 0 && (
+                        <span className="inline-flex items-baseline gap-1 whitespace-nowrap text-zinc-400">
+                          <span aria-hidden className="text-zinc-500">·</span>
+                          <span>+{miniStrip.overflowCount} split</span>
+                        </span>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="flex-1" aria-hidden />
+                  )}
+
+                  {hasExtraDetail && (
+                    <span className="inline-flex shrink-0 items-center gap-0.5 text-xs font-semibold text-zinc-300">
+                      <span>Detail split</span>
+                      <ChevronRight size={13} strokeWidth={1.75} className="text-zinc-400" aria-hidden />
+                    </span>
+                  )}
                 </div>
-                <span className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-semibold text-zinc-300">
-                  <span>Detail split</span>
-                  <ChevronRight size={13} strokeWidth={1.75} className="text-zinc-500" aria-hidden />
-                </span>
-              </div>
+              )}
             </article>
           );
         })}
@@ -873,21 +898,21 @@ function DetailModal({
               <div className="px-2 py-3 text-center">
                 <p className="font-mono text-base font-extrabold text-white">
                   {w.distanceKm.toFixed(2)}
-                  <span className="ml-0.5 font-sans text-[10px] font-medium text-zinc-500">km</span>
+                  <span className="ml-0.5 font-sans text-xs font-medium text-zinc-400">km</span>
                 </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">Jarak</p>
+                <p className="mt-0.5 text-xs text-zinc-300">Jarak</p>
               </div>
               <div className="px-2 py-3 text-center">
                 <p className="font-mono text-base font-extrabold text-white">
                   {fmtCompactDuration(w.durationSec)}
                 </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">Waktu</p>
+                <p className="mt-0.5 text-xs text-zinc-300">Waktu</p>
               </div>
               <div className="px-2 py-3 text-center">
-                <p className="font-mono text-base font-extrabold text-[#C6F432]">
+                <p className="font-mono text-base font-extrabold text-white">
                   {fmtPace(w.avgPaceSecPerKm)}
                 </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">Avg Pace</p>
+                <p className="mt-0.5 text-xs text-zinc-300">Avg Pace</p>
               </div>
             </div>
             <div className="grid grid-cols-3 divide-x divide-white/[0.08] border-t border-white/[0.08]">
@@ -895,19 +920,19 @@ function DetailModal({
                 <p className="font-mono text-base font-extrabold text-rose-400">
                   {w.avgHr != null && w.avgHr > 0 ? Math.round(w.avgHr) : '–'}
                   {w.avgHr != null && w.avgHr > 0 && (
-                    <span className="ml-0.5 font-sans text-[10px] font-medium text-zinc-500">bpm</span>
+                    <span className="ml-0.5 font-sans text-xs font-medium text-zinc-400">bpm</span>
                   )}
                 </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">Avg HR</p>
+                <p className="mt-0.5 text-xs text-zinc-300">Avg HR</p>
               </div>
               <div className="px-2 py-3 text-center">
                 <p className="font-mono text-base font-extrabold text-sky-400">
                   {cadenceVal != null && cadenceVal > 0 ? cadenceVal : '–'}
                   {cadenceVal != null && cadenceVal > 0 && (
-                    <span className="ml-0.5 font-sans text-[10px] font-medium text-zinc-500">spm</span>
+                    <span className="ml-0.5 font-sans text-xs font-medium text-zinc-400">spm</span>
                   )}
                 </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">
+                <p className="mt-0.5 text-xs text-zinc-300">
                   Kadens{runCadenceSub != null ? ` (Lari ${runCadenceSub})` : ''}
                 </p>
               </div>
@@ -915,7 +940,7 @@ function DetailModal({
                 <p className="font-mono text-base font-extrabold text-amber-300">
                   {trimpVal}
                 </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">TRIMP</p>
+                <p className="mt-0.5 text-xs text-zinc-300">TRIMP</p>
               </div>
             </div>
           </div>
@@ -927,18 +952,18 @@ function DetailModal({
                 <h4 className="font-display text-xs font-bold text-white">
                   Split Pace per KM
                 </h4>
-                <p className="text-[11px] text-zinc-400">
+                <p className="text-xs text-zinc-300">
                   {splitAnalysis.isEstimated
                     ? 'Estimasi ritme per km (input manual)'
                     : 'Blok lebih panjang = pace lebih cepat'}
                 </p>
               </div>
-              <span className="shrink-0 rounded-full border border-[#C6F432]/30 bg-[#C6F432]/10 px-2.5 py-0.5 text-[10px] font-bold text-[#C6F432]">
+              <span className="shrink-0 rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-xs font-bold text-zinc-200">
                 {splitAnalysis.strategyLabel}
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-300">
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-2 rounded-sm bg-sky-400" />
                 Stabil / Z2
@@ -961,7 +986,7 @@ function DetailModal({
                   left: `calc(48px + (100% - 120px) * ${(splitAnalysis.avgBarWidthPct / 100).toFixed(3)})`,
                 }}
               >
-                <span className="inline-block -translate-x-1/2 whitespace-nowrap rounded border border-white/[0.12] bg-[#0C0C0E] px-1.5 py-0.5 font-mono text-[9px] font-semibold tabular-nums text-zinc-200">
+                <span className="inline-block -translate-x-1/2 whitespace-nowrap rounded border border-white/[0.12] bg-[#0C0C0E] px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-zinc-200">
                   Avg {fmtPace(splitAnalysis.avgPaceSec)}
                 </span>
               </div>
@@ -974,11 +999,11 @@ function DetailModal({
                       : s.deltaSec < 0
                         ? `${s.deltaSec} dtk`
                         : `+${s.deltaSec} dtk`;
-                  const deltaColor = s.deltaSec <= 0 ? 'text-[#C6F432]' : 'text-zinc-400';
+                  const deltaColor = s.deltaSec <= 0 ? 'text-emerald-400' : 'text-zinc-300';
 
                   return (
                     <div key={s.kmNum} className="flex items-center gap-2">
-                      <span className="w-10 shrink-0 font-mono text-[11px] font-bold tabular-nums text-zinc-300">
+                      <span className="w-10 shrink-0 font-mono text-xs font-bold tabular-nums text-zinc-300">
                         {s.kmLabel}
                       </span>
                       <div className="relative flex h-8 flex-1 items-center rounded-lg bg-[#0C0C0E]/70 p-0.5">
@@ -986,20 +1011,20 @@ function DetailModal({
                           className={`flex h-full items-center justify-between rounded-md bg-gradient-to-r px-2.5 ${BLOCK_GRADIENT[s.zone]}`}
                           style={{ width: `${s.widthPct}%` }}
                         >
-                          <span className="whitespace-nowrap font-mono text-[11px] font-extrabold tabular-nums text-[#0C0C0E]">
+                          <span className="whitespace-nowrap font-mono text-xs font-extrabold tabular-nums text-[#0C0C0E]">
                             {s.paceStr}
                           </span>
                           {s.isFastest && (
-                            <span className="ml-1 inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-[#0C0C0E]/85 px-1.5 py-0.5 text-[9px] font-bold text-[#C6F432]">
-                              <Zap size={9} strokeWidth={2} aria-hidden />
+                            <span className="ml-1 inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-[#0C0C0E]/85 px-1.5 py-0.5 text-xs font-bold text-[#C6F432]">
+                              <Zap size={10} strokeWidth={2} aria-hidden />
                               <span>Cepat</span>
                             </span>
                           )}
                         </div>
                       </div>
                       <div className="w-16 shrink-0 text-right font-mono leading-tight tabular-nums">
-                        <p className={`text-[10px] font-bold ${deltaColor}`}>{deltaText}</p>
-                        <p className="text-[10px] text-zinc-500">
+                        <p className={`text-xs font-bold ${deltaColor}`}>{deltaText}</p>
+                        <p className="text-xs text-zinc-400">
                           {s.hr != null ? `${s.hr} bpm` : '–'}
                         </p>
                       </div>
@@ -1013,15 +1038,15 @@ function DetailModal({
           {/* Evaluasi Singkat Mesin LAJU (flat hairline section) */}
           <div className="space-y-1.5 border-t border-white/[0.08] pt-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
+              <p className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
                 Evaluasi Mesin LAJU
               </p>
-              <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-2 py-0.5 text-[10px] font-semibold text-sky-300">
+              <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-2 py-0.5 text-xs font-semibold text-sky-300">
                 {analysis.patternChipLabel}
               </span>
             </div>
             <p className="text-xs leading-relaxed text-zinc-200">{analysis.summary}</p>
-            <p className="text-[11px] text-zinc-400">{analysis.comparison.headline}</p>
+            <p className="text-xs text-zinc-300">{analysis.comparison.headline}</p>
           </div>
 
           {/* Analisis Lengkap (Grafik Pace vs HR, Zona HR, & Tabel Lap) */}

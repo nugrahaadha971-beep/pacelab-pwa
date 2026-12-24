@@ -143,7 +143,7 @@ export function formatWorkoutDisplayTitle(w: Pick<Workout, 'workoutType' | 'dist
     return snippet;
   }
   if (w.workoutType === 'walk') {
-    return `Jalan Kaki ${w.distanceKm.toFixed(1)} km`;
+    return `Jalan Kaki ${w.distanceKm.toFixed(2).replace(/\.00$/, '')} km`;
   }
   return `${base} ${w.distanceKm.toFixed(2).replace(/\.00$/, '')} km`;
 }
@@ -606,6 +606,80 @@ export function buildWorkoutSplitAnalysis(
     strategyTone,
     avgPaceSec,
     avgBarWidthPct: getSplitBarWidthPct(avgPaceSec, allPaces),
+  };
+}
+
+export interface HistoryMiniPaceItem {
+  key: string;
+  label: string;
+  paceStr: string;
+}
+
+export interface HistoryMiniPaceStrip {
+  visible: boolean;
+  items: HistoryMiniPaceItem[];
+  totalValidSplits: number;
+  overflowCount: number;
+  isNeutralOrderLabel: boolean;
+}
+
+/**
+ * Membangun data mini pace strip netral (Opsi B) untuk kartu Riwayat.
+ * - Menampilkan strip hanya bila tersedia >= 2 lap valid asli dari `workout.laps`.
+ * - Lap 1 km murni memakai label `KM1`, `KM2`, dst.
+ * - Sesi interval atau lap non-1 km / parsial memakai label urutan netral `S1`, `S2`, dst.
+ * - Maksimal 6 item ditampilkan; sisanya diringkas sebagai `overflowCount` (`+N split`).
+ */
+export function buildHistoryMiniPaceStrip(
+  workout: Pick<Workout, 'workoutType' | 'laps'>,
+  maxVisible = 6,
+): HistoryMiniPaceStrip {
+  const validLaps = workout.laps.filter((l) => Number.isFinite(l.paceSec) && l.paceSec > 0);
+  if (validLaps.length < 2) {
+    return {
+      visible: false,
+      items: [],
+      totalValidSplits: validLaps.length,
+      overflowCount: 0,
+      isNeutralOrderLabel: false,
+    };
+  }
+
+  const limit = Math.max(2, Math.floor(maxVisible));
+  const isInterval = workout.workoutType === 'interval';
+  const hasAnyNonKmLap = validLaps.some(
+    (l) =>
+      l.isPartial === true ||
+      (l.distM != null && Number.isFinite(l.distM) && (l.distM < 900 || l.distM > 1100)),
+  );
+  const allNeutral = isInterval || validLaps.every(
+    (l) =>
+      l.isPartial === true ||
+      (l.distM != null && Number.isFinite(l.distM) && (l.distM < 900 || l.distM > 1100)),
+  );
+
+  const shown = validLaps.slice(0, limit);
+  const items: HistoryMiniPaceItem[] = shown.map((lap, idx) => {
+    const seq = idx + 1;
+    const isNonFullKm =
+      lap.isPartial === true ||
+      (lap.distM != null && Number.isFinite(lap.distM) && (lap.distM < 900 || lap.distM > 1100));
+    const useNeutral = allNeutral || isNonFullKm;
+    const num = lap.km > 0 ? lap.km : seq;
+    const label = useNeutral ? `S${seq}` : `KM${num}`;
+    return {
+      key: `${label}-${seq}`,
+      label,
+      paceStr: fmtPace(Math.round(lap.paceSec)),
+    };
+  });
+
+  return {
+    visible: true,
+    items,
+    totalValidSplits: validLaps.length,
+    overflowCount: Math.max(0, validLaps.length - items.length),
+    isNeutralOrderLabel: hasAnyNonKmLap || isInterval,
   };
 }
 

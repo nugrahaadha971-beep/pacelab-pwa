@@ -2,10 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   build14DayConsistencyDots,
+  buildHistoryMiniPaceStrip,
   buildSmoothBezierPath,
   buildTrendChartSeries,
   buildWorkoutSplitAnalysis,
   calc8020IntensitySplit,
+  formatWorkoutDisplayTitle,
   getActiveShoeSummary,
 } from './statistikHelpers.ts';
 import type { UserProfile, Workout } from '../analytics/types.ts';
@@ -158,4 +160,84 @@ test('buildWorkoutSplitAnalysis memformat km parsial, memboboti avgPaceSec, dan 
   assert.equal(res.blocks[1].hr, null);
   // 2 lap substansial (>= 500 m): rata-rata berbobot = (500 + 520) / 2 = 510 (mengabaikan ekor 300 m)
   assert.equal(res.avgPaceSec, 510);
+});
+
+test('buildHistoryMiniPaceStrip menyembunyikan 0/1 split, memakai KM/S sesuai lap, dan meringkas >6 split', () => {
+  assert.equal(buildHistoryMiniPaceStrip(mkWorkout({ laps: [] })).visible, false);
+  assert.equal(
+    buildHistoryMiniPaceStrip(mkWorkout({ laps: [{ km: 1, paceSec: 420, avgHr: 145, distM: 1000 }] })).visible,
+    false,
+  );
+
+  const km3 = buildHistoryMiniPaceStrip(
+    mkWorkout({
+      workoutType: 'easy',
+      laps: [
+        { km: 1, paceSec: 450, avgHr: 142, distM: 1000 },
+        { km: 2, paceSec: 440, avgHr: 146, distM: 1000 },
+        { km: 3, paceSec: 430, avgHr: 150, distM: 1000 },
+      ],
+    }),
+  );
+  assert.equal(km3.visible, true);
+  assert.equal(km3.overflowCount, 0);
+  assert.equal(km3.isNeutralOrderLabel, false);
+  assert.deepEqual(
+    km3.items.map((x) => x.label),
+    ['KM1', 'KM2', 'KM3'],
+  );
+
+  const mixed = buildHistoryMiniPaceStrip(
+    mkWorkout({
+      workoutType: 'easy',
+      laps: [
+        { km: 1, paceSec: 450, avgHr: 142, distM: 1000 },
+        { km: 2, paceSec: 440, avgHr: 146, distM: 1000 },
+        { km: 3, paceSec: 460, avgHr: 148, distM: 400, isPartial: true },
+      ],
+    }),
+  );
+  assert.deepEqual(
+    mixed.items.map((x) => x.label),
+    ['KM1', 'KM2', 'S3'],
+  );
+
+  const interval = buildHistoryMiniPaceStrip(
+    mkWorkout({
+      workoutType: 'interval',
+      laps: [
+        { km: 1, paceSec: 300, avgHr: 170, distM: 400 },
+        { km: 2, paceSec: 305, avgHr: 172, distM: 400 },
+        { km: 3, paceSec: 298, avgHr: 175, distM: 400 },
+      ],
+    }),
+  );
+  assert.equal(interval.isNeutralOrderLabel, true);
+  assert.deepEqual(
+    interval.items.map((x) => x.label),
+    ['S1', 'S2', 'S3'],
+  );
+
+  const long8 = buildHistoryMiniPaceStrip(
+    mkWorkout({
+      workoutType: 'long_run',
+      laps: Array.from({ length: 8 }, (_, idx) => ({
+        km: idx + 1,
+        paceSec: 420 + idx * 2,
+        avgHr: 144 + idx,
+        distM: 1000,
+      })),
+    }),
+  );
+  assert.equal(long8.items.length, 6);
+  assert.equal(long8.overflowCount, 2);
+});
+
+test('formatWorkoutDisplayTitle menyamakan desimal judul otomatis walk dengan metrik dan menjaga note manual', () => {
+  assert.equal(formatWorkoutDisplayTitle({ workoutType: 'walk', distanceKm: 0.77 }), 'Jalan Kaki 0.77 km');
+  assert.equal(formatWorkoutDisplayTitle({ workoutType: 'walk', distanceKm: 1.0 }), 'Jalan Kaki 1 km');
+  assert.equal(
+    formatWorkoutDisplayTitle({ workoutType: 'walk', distanceKm: 0.77, note: 'Jalan Sore Santai' }),
+    'Jalan Sore Santai',
+  );
 });

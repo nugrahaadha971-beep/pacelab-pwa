@@ -411,7 +411,7 @@ export default function TrainingPlan({
                         : isAdapted
                           ? { label: 'Adaptasi', className: 'text-amber-300' }
                           : isToday
-                            ? { label: 'Hari ini', className: 'text-[#C6F432]' }
+                            ? { label: 'Hari ini', className: 'text-emerald-300' }
                             : null;
 
               return (
@@ -434,15 +434,15 @@ export default function TrainingPlan({
                   {/* Kolom Tanggal & Hari Sejajar */}
                   <div className="w-10 shrink-0 text-center tabular-nums">
                     <div
-                      className={`text-[10px] font-semibold uppercase tracking-wide ${
-                        isToday ? 'text-[#C6F432]' : 'text-zinc-500'
+                      className={`text-xs font-semibold uppercase tracking-wide ${
+                        isToday ? 'text-emerald-300' : 'text-zinc-400'
                       }`}
                     >
                       {day}
                     </div>
                     <div
                       className={`font-mono text-base font-bold leading-tight ${
-                        isToday ? 'text-[#C6F432]' : isDone ? 'text-zinc-400' : 'text-zinc-100'
+                        isToday ? 'text-emerald-300' : isDone ? 'text-zinc-400' : 'text-zinc-100'
                       }`}
                     >
                       {dateNum}
@@ -451,15 +451,15 @@ export default function TrainingPlan({
 
                   {/* Konten Sesi Ringkas */}
                   <div className="min-w-0 flex-1 text-left">
-                    <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400">
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs font-medium text-zinc-300">
                       <span
                         aria-hidden
                         className={`h-1.5 w-1.5 shrink-0 rounded-full ${KIND_DOT_CLASS[s.kind]}`}
                       />
-                      <span className="truncate">{KIND_LABEL[s.kind]}</span>
+                      <span className="break-words">{KIND_LABEL[s.kind]}</span>
                       {statusText && (
                         <>
-                          <span aria-hidden className="text-zinc-600">·</span>
+                          <span aria-hidden className="text-zinc-500">·</span>
                           <span className={`shrink-0 font-semibold ${statusText.className}`}>
                             {statusText.label}
                           </span>
@@ -467,13 +467,13 @@ export default function TrainingPlan({
                       )}
                     </div>
 
-                    <h3 className="mt-0.5 truncate font-display text-sm font-bold text-white">
+                    <h3 className="mt-0.5 break-words font-display text-sm font-bold text-white">
                       {sessionTitle}
                     </h3>
 
-                    <div className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-zinc-400">
-                      <span className="text-zinc-200">{loadPrimary}</span>
-                      <span className="mx-1.5 text-zinc-600" aria-hidden>·</span>
+                    <div className="mt-0.5 break-words font-sans text-xs tabular-nums text-zinc-300">
+                      <span className="text-zinc-100">{loadPrimary}</span>
+                      <span className="mx-1.5 text-zinc-500" aria-hidden>·</span>
                       <span>{targetHrDisplay}</span>
                     </div>
                   </div>

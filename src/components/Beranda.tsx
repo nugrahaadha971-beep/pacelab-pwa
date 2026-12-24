@@ -485,11 +485,18 @@ export default function Beranda({
 
   return (
     <div className="space-y-4 pb-28 md:pb-6">
-      <div className="flex items-end justify-between gap-3">
-        <ScreenHeader
-          title="Hari Ini"
-          subtitle="Sesi latihan, kesiapan & progres 7 hari"
-        />
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <ScreenHeader
+            title="Hari Ini"
+            subtitle={
+              <>
+                Sesi latihan, kesiapan &amp; progres{' '}
+                <span className="whitespace-nowrap">7 hari</span>
+              </>
+            }
+          />
+        </div>
         <button
           type="button"
           onClick={onOpenCatat}
@@ -502,11 +509,11 @@ export default function Beranda({
 
       {isActualRaceDay && (
         <section
-          aria-label="Kembali ke Mode Hari H Lomba"
+          aria-label="Kembali ke Mode Lomba"
           className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C6F432]/30 bg-[#151518] px-4 py-3"
         >
           <p className="text-xs font-medium text-zinc-200 sm:text-sm">
-            Hari ini adalah Hari H target <strong className="font-bold text-[#C6F432]">{profile.targetDistance}</strong>.
+            Hari ini adalah hari lomba target <strong className="font-bold text-white">{profile.targetDistance}</strong>.
           </p>
           <button
             type="button"
@@ -514,7 +521,7 @@ export default function Beranda({
             className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#C6F432]/40 bg-[#C6F432]/10 px-3.5 text-xs font-bold text-[#C6F432] transition hover:bg-[#C6F432]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
           >
             <Flag size={14} strokeWidth={1.75} aria-hidden />
-            <span>Mode Hari H</span>
+            <span>Mode Lomba</span>
           </button>
         </section>
       )}
@@ -557,22 +564,22 @@ export default function Beranda({
               </span>
             )}
             {effectiveNext && dateText && (
-              <span className={`truncate text-xs font-medium tabular-nums ${effectiveNext.isToday ? 'text-[#C6F432]' : 'text-zinc-400'}`}>
+              <span className={`break-words text-xs font-medium tabular-nums ${effectiveNext.isToday ? 'text-emerald-300' : 'text-zinc-300'}`}>
                 {dateText}
               </span>
             )}
           </div>
 
           <span
-            className={`shrink-0 font-mono text-[11px] font-semibold tabular-nums ${
+            className={`shrink-0 text-xs font-semibold tabular-nums ${
               dailyReadiness.readinessTone === 'good'
-                ? 'text-[#C6F432]'
+                ? 'text-emerald-400'
                 : dailyReadiness.readinessTone === 'warn'
                   ? 'text-amber-300'
                   : 'text-rose-400'
             }`}
           >
-            Kesiapan {dailyReadiness.readinessScorePct}%
+            Kesiapan <span className="font-mono">{dailyReadiness.readinessScorePct}%</span>
           </span>
         </div>
 
@@ -582,9 +589,9 @@ export default function Beranda({
             role="status"
             className="mt-3 flex items-center gap-2 border-t border-white/[0.08] pt-3 text-xs text-zinc-200"
           >
-            <CheckCircle2 size={15} strokeWidth={1.75} className="shrink-0 text-[#C6F432]" aria-hidden />
-            <span className="min-w-0 truncate">
-              <strong className="font-semibold text-[#C6F432]">Selesai:</strong>{' '}
+            <CheckCircle2 size={15} strokeWidth={1.75} className="shrink-0 text-emerald-400" aria-hidden />
+            <span className="min-w-0 break-words">
+              <strong className="font-semibold text-emerald-300">Selesai:</strong>{' '}
               {stripMarkdown(todayScheduledSession.name || KIND_LABEL[todayScheduledSession.kind])}
               {todayRunWorkouts.length > 0
                 ? ` · ${todayRunWorkouts.reduce((sum, w) => sum + w.distanceKm, 0).toFixed(2).replace('.', ',')} km`
@@ -602,16 +609,16 @@ export default function Beranda({
 
             <dl className="mt-4 grid grid-cols-2 divide-x divide-white/[0.08] border-t border-white/[0.08] pt-3.5">
               <div className="pr-3">
-                <dt className="text-[11px] font-medium text-zinc-400">Durasi / Jarak</dt>
+                <dt className="text-xs font-medium text-zinc-400">Durasi / Jarak</dt>
                 <dd className="mt-1 font-mono text-base font-extrabold tabular-nums text-white sm:text-lg">
                   {targetDistanceOrDuration}
                 </dd>
               </div>
               <div className="pl-3">
-                <dt className="text-[11px] font-medium text-zinc-400">Target HR</dt>
+                <dt className="text-xs font-medium text-zinc-400">Target HR</dt>
                 <dd
-                  className={`mt-1 font-mono text-base font-extrabold tabular-nums sm:text-lg ${
-                    hrTuple ? 'text-[#C6F432]' : 'text-zinc-200'
+                  className={`mt-1 text-base font-extrabold sm:text-lg ${
+                    hrTuple ? 'font-mono tabular-nums text-white' : 'font-sans text-zinc-300'
                   }`}
                 >
                   {targetHrText}
@@ -720,15 +727,16 @@ export default function Beranda({
                 ? 'ACWR di hari sesi'
                 : 'ACWR 7 hari';
             return (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
-                <span className="font-mono tabular-nums text-zinc-400">
-                  {projectionLabel}: <strong className="text-zinc-200">{dec(acwrProjection7d.startAcwr, 2)}</strong>
-                  <span aria-hidden className="mx-1 text-zinc-600">→</span>
-                  <strong className="text-white">{dec(acwrProjection7d.projectedAcwr, 2)}</strong>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-xs">
+                <span className="tabular-nums text-zinc-300">
+                  {projectionLabel}:{' '}
+                  <strong className="font-mono text-zinc-100">{dec(acwrProjection7d.startAcwr, 2)}</strong>
+                  <span aria-hidden className="mx-1 text-zinc-500">→</span>
+                  <strong className="font-mono text-white">{dec(acwrProjection7d.projectedAcwr, 2)}</strong>
                 </span>
                 <span
                   title={acwrProjection7d.endZoneLabel}
-                  className={`inline-flex items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${zonePill.className}`}
+                  className={`inline-flex items-center whitespace-nowrap rounded-md border px-1.5 py-0.5 text-xs font-semibold ${zonePill.className}`}
                 >
                   {pillLabel}
                 </span>
@@ -978,23 +986,29 @@ export default function Beranda({
           </button>
 
           <div className="min-w-0 px-2.5">
-            <dt className="truncate text-[11px] font-medium text-zinc-400">Mundur</dt>
-            <dd className="mt-1 font-mono text-lg font-extrabold tabular-nums text-white sm:text-xl">
+            <dt className="text-xs font-medium text-zinc-400">Mundur</dt>
+            <dd
+              className={`mt-1 text-lg font-extrabold sm:text-xl ${
+                raceRemaining != null && raceRemaining.daysRemaining > 0
+                  ? 'font-mono tabular-nums text-white'
+                  : 'font-sans text-zinc-200'
+              }`}
+            >
               {countdownText}
             </dd>
-            <div className="mt-0.5 truncate text-[11px] tabular-nums text-zinc-400">
+            <div className="mt-0.5 break-words text-xs tabular-nums text-zinc-300">
               {countdownHint}
             </div>
           </div>
 
           <div className="min-w-0 pl-2.5">
-            <dt className="truncate text-[11px] font-medium text-zinc-400">7 Hari</dt>
+            <dt className="text-xs font-medium text-zinc-400">7 Hari</dt>
             <dd className="mt-1 font-mono text-lg font-extrabold tabular-nums text-white sm:text-xl">
               {dec(km7, 1)}
-              <span className="ml-0.5 font-sans text-[11px] font-medium text-zinc-400">km</span>
+              <span className="ml-0.5 font-sans text-xs font-medium text-zinc-400">km</span>
             </dd>
-            <div className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-zinc-400">
-              {last7Runs.length} lari
+            <div className="mt-0.5 break-words text-xs tabular-nums text-zinc-300">
+              <span className="font-mono">{last7Runs.length}</span> lari
             </div>
           </div>
         </dl>
@@ -1023,7 +1037,7 @@ export default function Beranda({
               className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-[#C6F432]/40 hover:text-[#C6F432] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
             >
               <Flag size={13} strokeWidth={1.75} aria-hidden />
-              <span>Hari H</span>
+              <span>Mode Lomba</span>
             </button>
           )}
         </div>
@@ -1072,21 +1086,21 @@ export default function Beranda({
 
         <ol className="mt-2 divide-y divide-white/[0.08] text-xs leading-relaxed text-zinc-300">
           <li className="flex items-start gap-3 py-2.5">
-            <span className="font-mono text-xs font-bold tabular-nums text-zinc-500">01</span>
+            <span className="font-mono text-xs font-bold tabular-nums text-zinc-400">01</span>
             <span>
-              <strong className="font-semibold text-zinc-100">HR-First:</strong> jadikan zona detak jantung patokan utama intensitas, bukan sekadar mengejar kecepatan.
+              <strong className="font-semibold text-zinc-100">Patokan HR (detak jantung):</strong> jadikan zona detak jantung patokan utama intensitas, bukan sekadar mengejar kecepatan.
             </span>
           </li>
           <li className="flex items-start gap-3 py-2.5">
-            <span className="font-mono text-xs font-bold tabular-nums text-zinc-500">02</span>
+            <span className="font-mono text-xs font-bold tabular-nums text-zinc-400">02</span>
             <span>
               <strong className="font-semibold text-zinc-100">Easy &amp; Long Run:</strong> pertahankan ritme santai sehingga Anda tetap bisa berbicara lancar saat berlari.
             </span>
           </li>
           <li className="flex items-start gap-3 pt-2.5">
-            <span className="font-mono text-xs font-bold tabular-nums text-zinc-500">03</span>
+            <span className="font-mono text-xs font-bold tabular-nums text-zinc-400">03</span>
             <span>
-              <strong className="font-semibold text-zinc-100">Speed terpisah:</strong> sisipkan hari mudah atau istirahat di antara sesi cepat dan <em>Long Run</em>.
+              <strong className="font-semibold text-zinc-100">Pisahkan sesi cepat:</strong> sisipkan hari mudah atau istirahat di antara sesi cepat dan <em>Long Run</em>.
             </span>
           </li>
         </ol>

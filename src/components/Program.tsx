@@ -879,10 +879,10 @@ export default function Program({
       <section aria-label="Ringkasan Program dan Target Lomba" className="rounded-2xl border border-white/[0.08] bg-[#151518]">
         <div className="flex items-center justify-between gap-2.5 px-4 py-2.5">
           <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-            <h1 className="truncate font-display text-sm font-bold tracking-tight text-white sm:text-base">
+            <h1 className="break-words font-display text-sm font-bold tracking-tight text-white sm:text-base">
               {programSummaryTitle}
             </h1>
-            <span className="inline-flex shrink-0 items-center rounded-md border border-[#C6F432]/30 bg-[#C6F432]/10 px-2 py-0.5 font-mono text-[11px] font-semibold tabular-nums text-[#C6F432]">
+            <span className="inline-flex shrink-0 items-center rounded-md border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-zinc-200">
               {targetBadgeLabel}
             </span>
           </div>
@@ -1533,7 +1533,7 @@ export default function Program({
           className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C6F432]/30 bg-[#151518] px-4 py-3 text-xs"
         >
           <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="truncate font-display text-sm font-bold text-white">
+            <div className="break-words font-display text-sm font-bold text-white">
               {programReport.programName} selesai
             </div>
             <div className="tabular-nums text-zinc-300">

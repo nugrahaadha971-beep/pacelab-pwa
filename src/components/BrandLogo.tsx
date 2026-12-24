@@ -19,7 +19,7 @@ export default function BrandLogo({ size = 32, showText = false, showWordmark }:
       />
 
       {showLabel && (
-        <span className="font-display text-xl font-black italic tracking-tight text-[#A3E635]">
+        <span className="font-display text-xl font-black italic tracking-tight text-[#C7F12B]">
           LAJU
         </span>
       )}
