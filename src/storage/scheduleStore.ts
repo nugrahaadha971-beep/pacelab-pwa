@@ -55,6 +55,8 @@ import {
 import {
   applyAdaptiveSleepSchedule,
   applySleepAdjustmentToScheduleState,
+  buildSessionVariant,
+  resolveAdaptationHrZones,
   revertSingleSessionSleepAdaptation,
   sleepConditionToStatus,
   sleepStatusToCondition,
@@ -281,13 +283,31 @@ export function applyMissedRecoveryActionState(
 
 export function downgradeTodaySessionToEasyState(
   current: ScheduleState,
-  session: Pick<PlanSession, 'id' | 'date' | 'kind' | 'name'>,
+  session: Pick<PlanSession, 'id' | 'date' | 'kind' | 'name'> &
+    Partial<Pick<PlanSession, 'durationMin' | 'distanceKm' | 'hr' | 'pace' | 'steps' | 'structuredSteps' | 'zone' | 'sessionPattern' | 'weekNo' | 'phase' | 'baseDate'>>,
   profile: UserProfile,
   workouts: readonly Workout[],
   todayIso: IsoDate,
   reasons: readonly string[] = [],
 ): ScheduleState {
-  const z1z2Hr = resolveRecoveryZ1Z2HrRange(profile, workouts);
+  const hrZones = resolveAdaptationHrZones(profile, workouts);
+  const baseSession: PlanSession = {
+    weekNo: session.weekNo ?? 1,
+    phase: session.phase ?? 'base',
+    zone: session.zone ?? (session.kind === 'speed' ? 'interval' : 'easy'),
+    steps: session.steps ?? [],
+    distanceKm: session.distanceKm ?? null,
+    durationMin: session.durationMin ?? null,
+    hr: session.hr ?? resolveRecoveryZ1Z2HrRange(profile, workouts),
+    baseDate: session.baseDate ?? session.date,
+    ...session,
+  };
+  const variant = buildSessionVariant({
+    original: baseSession,
+    mode: 'light',
+    hrZones,
+    severeRecovery: true,
+  });
   const reasonText =
     reasons.length > 0
       ? `Alasan: ${reasons.join('; ')}.`
@@ -297,17 +317,14 @@ export function downgradeTodaySessionToEasyState(
     { id: session.id, date: session.date },
     {
       date: todayIso,
-      kind: 'recovery',
-      name: 'Recovery / Easy Run Z1–Z2',
-      durationMin: 25,
-      distanceKm: 3.5,
-      hr: z1z2Hr,
-      steps: [
-        '5 menit pemanasan jalan cepat & ayunan kaki berdiri',
-        '15 menit lari sangat santai di Zona 1–2 (napas nyaman, bisa mengobrol)',
-        '5 menit pendinginan jalan santai',
-      ],
-      note: `Diturunkan dari ${session.name}. ${reasonText} Atau pilih istirahat penuh bila tubuh masih sangat lelah.`,
+      kind: variant.kind,
+      name: variant.name,
+      durationMin: variant.durationMin,
+      distanceKm: variant.distanceKm,
+      hr: variant.hr,
+      steps: variant.steps,
+      structuredSteps: variant.structuredSteps,
+      note: `Diturunkan dari ${session.name}. ${reasonText} ${variant.note ?? ''}`.trim(),
     },
   );
   saveScheduleState(next);

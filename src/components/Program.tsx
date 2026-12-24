@@ -1458,9 +1458,9 @@ export default function Program({
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display text-sm font-bold text-white">
                   {todaySleep === 'pendek'
-                    ? 'Mode Pemulihan Z1 Aktif'
+                    ? 'Mode Pemulihan Tidur Pendek Aktif'
                     : todaySleep === 'kurang'
-                      ? 'Penyesuaian Tidur 5–6 Jam (-20%)'
+                      ? 'Penyesuaian Tidur 5–6 Jam'
                       : 'Pemulihan Jadwal Hari Ini'}
                 </h2>
                 {isTodaySleepSynced && (

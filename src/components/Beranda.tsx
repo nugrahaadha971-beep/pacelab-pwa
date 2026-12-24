@@ -153,6 +153,13 @@ export default function Beranda({
     engineCtx ? canonicalTodaySleep : loadDailySleepCondition(todayIso),
   );
   const [downgradeNotice, setDowngradeNotice] = useState<string | null>(null);
+  const [dismissedRecalKey, setDismissedRecalKey] = useState<string | null>(() => {
+    try {
+      return typeof window !== 'undefined' ? window.localStorage.getItem('laju_recal_dismissed_v1') : null;
+    } catch {
+      return null;
+    }
+  });
 
   useEffect(() => {
     setSleepCondition(engineCtx ? canonicalTodaySleep : loadDailySleepCondition(todayIso));
@@ -356,7 +363,9 @@ export default function Beranda({
       dailyReadiness.downgradeReasons,
     );
     setLocalScheduleTick((t) => t + 1);
-    setDowngradeNotice('Jadwal hari ini diturunkan ke Recovery / Easy Run Z1–Z2 (25 mnt).');
+    setDowngradeNotice(
+      `Jadwal hari ini diturunkan ke Recovery / Easy Run (${dailyReadiness.recommendedEasyMinutes} mnt).`,
+    );
     onScheduleChanged?.();
   };
 
@@ -745,21 +754,38 @@ export default function Beranda({
           })()}
 
           {/* Kontrol Override Ringkas (Normal / Ringan / Rest / Urungkan) */}
-          {(adaptiveContext.targetSession != null || canUndoAdaptation) &&
-            (adaptiveContext.activeAdaptation != null ||
-              canUndoAdaptation ||
-              adaptiveContext.dualGuard.cautionLowBaseline ||
-              adaptiveContext.dualGuard.isRealOverload ||
-              adaptiveContext.recalibration.suggested ||
-              adaptiveContext.blockedReason === 'race' ||
-              adaptiveContext.blockedReason === 'manual_locked' ||
-              (sleepCondition != null && sleepCondition !== 'cukup')) && (() => {
-              const activeMeta = adaptiveContext.activeAdaptation;
-              const reasonText =
-                activeMeta?.reason ??
-                (adaptiveContext.blockedReason === 'manual_locked'
-                  ? 'Sesi ini dikunci/diedit manual sehingga tidak diubah otomatis.'
-                  : adaptiveContext.blockedReason === 'race' && sleepCondition !== 'cukup'
+          {(() => {
+            const recal = adaptiveContext.recalibration;
+            const recalKey = recal.suggested
+              ? `${todayIso}:${recal.triggerSource ?? 'none'}:${recal.compliance.missedKeySessions}:${recal.chronicShortSleep ? 1 : 0}`
+              : null;
+            const showRecalibration = Boolean(recal.suggested && recalKey && dismissedRecalKey !== recalKey);
+            const handleDismissRecalibration = () => {
+              if (!recalKey) return;
+              setDismissedRecalKey(recalKey);
+              try {
+                window.localStorage.setItem('laju_recal_dismissed_v1', recalKey);
+              } catch {
+                // ignore storage quota / privacy mode
+              }
+            };
+            const showPanel =
+              (adaptiveContext.targetSession != null || canUndoAdaptation) &&
+              (adaptiveContext.activeAdaptation != null ||
+                canUndoAdaptation ||
+                adaptiveContext.dualGuard.cautionLowBaseline ||
+                adaptiveContext.dualGuard.isRealOverload ||
+                showRecalibration ||
+                adaptiveContext.blockedReason === 'race' ||
+                adaptiveContext.blockedReason === 'manual_locked' ||
+                (sleepCondition != null && sleepCondition !== 'cukup'));
+            if (!showPanel) return null;
+            const activeMeta = adaptiveContext.activeAdaptation;
+            const reasonText =
+              activeMeta?.reason ??
+              (adaptiveContext.blockedReason === 'manual_locked'
+                ? 'Sesi ini dikunci/diedit manual sehingga tidak diubah otomatis.'
+                : adaptiveContext.blockedReason === 'race' && sleepCondition !== 'cukup'
                     ? 'Hari Lomba dilindungi. Utamakan tidur, hidrasi, dan mulai konservatif.'
                     : adaptiveContext.dualGuard.cautionLowBaseline &&
                         adaptiveContext.effectiveMode === 'normal'
@@ -824,12 +850,48 @@ export default function Beranda({
                     )}
                   </div>
 
-                  {adaptiveContext.recalibration.suggested && (
-                    <p className="text-[11px] leading-relaxed text-amber-300/90">
-                      <strong className="font-semibold text-amber-200">Rekalibrasi:</strong>{' '}
-                      {adaptiveContext.recalibration.reason}{' '}
-                      Opsi: {adaptiveContext.recalibration.options.map((o) => o.title).join(' / ')}.
-                    </p>
+                  {showRecalibration && (
+                    <div className="space-y-2 rounded-xl border border-amber-400/25 bg-amber-500/[0.06] p-3 text-xs">
+                      <p className="font-semibold text-amber-200">Saran Penyesuaian Jadwal</p>
+                      <p className="text-[11px] leading-relaxed text-zinc-200">
+                        {recal.reason}
+                      </p>
+                      <ul className="space-y-1 text-[11px] leading-relaxed text-zinc-300">
+                        {recal.options.map((opt) => (
+                          <li key={opt.id} className="flex items-start gap-1.5">
+                            <span aria-hidden className="mt-0.5 text-amber-300/80">•</span>
+                            <span>
+                              <strong className="font-semibold text-zinc-100">{opt.title}</strong>
+                              <span className="text-zinc-400"> — {opt.description}</span>
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                      {recal.detailMetric && (
+                        <p
+                          title={recal.detailMetric}
+                          className="text-[10px] tabular-nums text-zinc-500"
+                        >
+                          {recal.detailMetric}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => onNavigate('program')}
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-amber-300/40 bg-amber-400/10 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                        >
+                          Atur di Jadwal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleDismissRecalibration}
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                        >
+                          Lanjut Sesuai Jadwal
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
               );
@@ -860,7 +922,7 @@ export default function Beranda({
                   className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#C6F432]/45 bg-[#C6F432]/10 px-3 text-xs font-bold text-[#C6F432] transition hover:bg-[#C6F432]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] sm:w-auto"
                 >
                   <Sparkles size={14} strokeWidth={1.75} aria-hidden />
-                  <span>Turunkan ke Recovery Z1–Z2 (25 mnt)</span>
+                  <span>Turunkan ke Recovery ({dailyReadiness.recommendedEasyMinutes} mnt)</span>
                 </button>
               </div>
             )}

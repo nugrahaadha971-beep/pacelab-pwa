@@ -629,9 +629,12 @@ export function applyAcceptedSuggestions(
 
 export const KEY_SESSION_COMPLIANCE_THRESHOLD_PCT = 70;
 export const RECALIBRATION_TAPER_CUTOFF_DAYS = 14;
+export const RECALIBRATION_MIN_PROGRAM_DAYS = 7;
 
 export interface KeySessionComplianceResult {
   completedKeySessions: number;
+  missedKeySessions: number;
+  upcomingKeySessions: number;
   totalKeySessions: number;
   compliancePct: number;
   belowThreshold: boolean;
@@ -648,6 +651,7 @@ export interface TargetRecalibrationAdvice {
   suppressedByTaper: boolean;
   triggerSource: 'chronic_short_sleep' | 'low_key_compliance' | 'both' | null;
   reason: string | null;
+  detailMetric: string | null;
   daysToRace: number | null;
   compliance: KeySessionComplianceResult;
   chronicShortSleep: boolean;
@@ -656,8 +660,9 @@ export interface TargetRecalibrationAdvice {
 
 /**
  * Hitung kepatuhan sesi kunci (speed / long) dalam 14 hari terakhir [todayIso - 14 .. todayIso].
- * Sesi kunci asli yang dibatalkan menjadi light/rest via adaptasi tidur tetap dihitung dalam penyebut
- * (sedangkan slot asal yang hanya dipindahkan via swap ke hari lain tidak dihitung ganda).
+ * - Memisahkan sesi kunci terjadwal yang belum waktunya (`upcoming`) dari sesi yang sudah terkonfirmasi `missed` / dibatalkan tidur.
+ * - Sesi `upcoming` dan slot `skipped_safe` TIDAK dimasukkan ke penyebut rasio kepatuhan.
+ * - Slot asal yang hanya dipindahkan via swap ke hari lain tidak dihitung ganda.
  */
 export function evaluateKeySessionCompliance14d(
   sessions: ReadonlyArray<PlanSession>,
@@ -668,10 +673,12 @@ export function evaluateKeySessionCompliance14d(
 
   let totalKeySessions = 0;
   let completedKeySessions = 0;
+  let missedKeySessions = 0;
+  let upcomingKeySessions = 0;
 
   for (const s of sessions) {
     const dn = dayNum(s.date);
-    if (dn < minDn || dn > todayDn) continue;
+    if (dn < minDn) continue;
 
     // Jika slot ini hanya vacated karena key session di-swap ke tanggal lain, hitung di tanggal tujuannya saja.
     if (s.sleepAdaptation?.swappedWithDate && (s.kind === 'rest' || s.kind === 'recovery')) {
@@ -683,29 +690,45 @@ export function evaluateKeySessionCompliance14d(
     const isOrigKey = origKind === 'speed' || origKind === 'long';
     if (!isCurrentKey && !isOrigKey) continue;
 
+    if (s.status === 'skipped_safe') {
+      continue;
+    }
+
+    if (dn > todayDn) {
+      upcomingKeySessions++;
+      continue;
+    }
+
     const wasCancelledBySleep =
       !isCurrentKey &&
       isOrigKey &&
       (s.sleepAdaptation?.mode === 'light' || s.sleepAdaptation?.mode === 'rest' || Boolean(s.convertedFrom));
 
-    // Jangan penalti sesi kunci hari ini yang masih upcoming dan belum diubah/diselesaikan.
-    if (dn === todayDn && s.status !== 'completed' && !wasCancelledBySleep && s.status !== 'missed' && s.status !== 'skipped_safe') {
+    if (s.status === 'completed' && isCurrentKey) {
+      completedKeySessions++;
+      totalKeySessions++;
       continue;
     }
 
-    totalKeySessions++;
-    if (s.status === 'completed' && isCurrentKey) {
-      completedKeySessions++;
+    if (s.status === 'missed' || wasCancelledBySleep) {
+      missedKeySessions++;
+      totalKeySessions++;
+      continue;
     }
+
+    // Sesi kunci yang masih terjadwal / belum terkonfirmasi missed tidak boleh menghukum rasio kepatuhan.
+    upcomingKeySessions++;
   }
 
   const compliancePct =
     totalKeySessions > 0 ? Math.round((completedKeySessions / totalKeySessions) * 100) : 100;
   const belowThreshold =
-    totalKeySessions > 0 && compliancePct < KEY_SESSION_COMPLIANCE_THRESHOLD_PCT;
+    totalKeySessions > 0 && missedKeySessions > 0 && compliancePct < KEY_SESSION_COMPLIANCE_THRESHOLD_PCT;
 
   return {
     completedKeySessions,
+    missedKeySessions,
+    upcomingKeySessions,
     totalKeySessions,
     compliancePct,
     belowThreshold,
@@ -713,7 +736,9 @@ export function evaluateKeySessionCompliance14d(
 }
 
 /**
- * Evaluasi saran rekalibrasi target (read-only):
+ * Evaluasi saran penyesuaian jadwal (read-only):
+ * - Tidak muncul saat program baru dimulai (`completedSessions === 0` dan belum ada sesi kunci `missed`).
+ * - Membutuhkan sampel minimal: program aktif >= 7 hari ATAU >= 1 sesi kunci berstatus `missed` terkonfirmasi.
  * - Aktif jika `chronicShortSleep` (>=3 hari tidur pendek dalam 7 hari) ATAU kepatuhan sesi kunci 14 hari < 70%.
  * - Dikecualikan jika `daysToRace <= 14` (fase taper akhir).
  */
@@ -722,20 +747,45 @@ export function evaluateTargetRecalibration(input: {
   todayIso: IsoDate;
   chronicShortSleep: boolean;
   raceIso?: IsoDate | null;
+  programStartDate?: IsoDate | null;
 }): TargetRecalibrationAdvice {
   const compliance = evaluateKeySessionCompliance14d(input.sessions, input.todayIso);
+  const todayDn = dayNum(input.todayIso);
   const daysToRace =
     input.raceIso && isValidIso(input.raceIso)
-      ? dayNum(input.raceIso) - dayNum(input.todayIso)
+      ? dayNum(input.raceIso) - todayDn
       : null;
 
-  const hasLowCompliance = compliance.belowThreshold;
-  const hasTrigger = input.chronicShortSleep || hasLowCompliance;
-  const suppressedByTaper =
-    hasTrigger && daysToRace != null && daysToRace <= RECALIBRATION_TAPER_CUTOFF_DAYS;
-  const suggested = hasTrigger && !suppressedByTaper;
+  let completedSessionsCount = 0;
+  let earliestSessionDn: number | null = null;
+  for (const s of input.sessions) {
+    if (s.status === 'completed' && s.kind !== 'rest') {
+      completedSessionsCount++;
+    }
+    if (s.kind !== 'rest' && isValidIso(s.date)) {
+      const dn = dayNum(s.date);
+      if (earliestSessionDn == null || dn < earliestSessionDn) {
+        earliestSessionDn = dn;
+      }
+    }
+  }
 
-  const triggerSource: TargetRecalibrationAdvice['triggerSource'] = !hasTrigger
+  const startDn =
+    input.programStartDate && isValidIso(input.programStartDate)
+      ? dayNum(input.programStartDate)
+      : earliestSessionDn;
+  const programActiveDays = startDn != null ? Math.max(0, todayDn - startDn) : 0;
+  const hasConfirmedMissedKey = compliance.missedKeySessions >= 1;
+  const isFreshProgramStart = completedSessionsCount === 0 && !hasConfirmedMissedKey;
+  const meetsMinSample = programActiveDays >= RECALIBRATION_MIN_PROGRAM_DAYS || hasConfirmedMissedKey;
+
+  const hasLowCompliance = compliance.belowThreshold && hasConfirmedMissedKey;
+  const rawTrigger = !isFreshProgramStart && meetsMinSample && (input.chronicShortSleep || hasLowCompliance);
+  const suppressedByTaper =
+    rawTrigger && daysToRace != null && daysToRace <= RECALIBRATION_TAPER_CUTOFF_DAYS;
+  const suggested = rawTrigger && !suppressedByTaper;
+
+  const triggerSource: TargetRecalibrationAdvice['triggerSource'] = !rawTrigger
     ? null
     : input.chronicShortSleep && hasLowCompliance
       ? 'both'
@@ -743,12 +793,20 @@ export function evaluateTargetRecalibration(input: {
         ? 'chronic_short_sleep'
         : 'low_key_compliance';
 
+  const detailMetric =
+    compliance.totalKeySessions > 0
+      ? `Detail 14 hari: ${compliance.completedKeySessions}/${compliance.totalKeySessions} sesi utama selesai (${compliance.compliancePct}%)${compliance.missedKeySessions > 0 ? ` · ${compliance.missedKeySessions} terlewat` : ''}`
+      : input.chronicShortSleep
+        ? 'Detail 7 hari: tidur pendek (<5 jam) tercatat ≥3 kali'
+        : null;
+
   if (!suggested) {
     return {
       suggested: false,
       suppressedByTaper,
       triggerSource,
       reason: null,
+      detailMetric: null,
       daysToRace,
       compliance,
       chronicShortSleep: input.chronicShortSleep,
@@ -756,38 +814,35 @@ export function evaluateTargetRecalibration(input: {
     };
   }
 
-  const reasons: string[] = [];
-  if (input.chronicShortSleep) {
-    reasons.push('tidur pendek (<5 jam) ≥3 kali dalam 7 hari terakhir');
-  }
-  if (hasLowCompliance) {
-    reasons.push(
-      `kepatuhan sesi kunci 14 hari ${compliance.compliancePct}% (${compliance.completedKeySessions}/${compliance.totalKeySessions})`,
-    );
+  let reason: string;
+  if (input.chronicShortSleep && hasLowCompliance) {
+    reason = `${compliance.missedKeySessions} sesi latihan utama sudah terlewat dan tidur kurang (<5 jam) tercatat ≥3 kali dalam 7 hari terakhir. Agar progres tetap aman, pilih cara melanjutkan jadwal:`;
+  } else if (input.chronicShortSleep) {
+    reason =
+      'Tidur kurang (<5 jam) tercatat ≥3 kali dalam 7 hari terakhir. Agar pemulihan tetap aman, pilih cara melanjutkan jadwal:';
+  } else {
+    reason = `${compliance.missedKeySessions} sesi latihan utama sudah terlewat. Agar progres tetap aman, pilih cara melanjutkan jadwal:`;
   }
 
   const options: TargetRecalibrationOption[] = [
     {
       id: 'maintenance_week',
-      title: 'Maintenance Week (Z1–Z2)',
-      description:
-        'Ambil 1 minggu lari santai Z1–Z2 tanpa interval berat untuk memulihkan sistem saraf dan kebugaran.',
+      title: 'Minggu Santai (Z1–Z2)',
+      description: 'Lari ringan jaga kebugaran tanpa tambah beban.',
     },
   ];
 
   if (daysToRace == null || daysToRace > 28) {
     options.push({
       id: 'repeat_block_week',
-      title: 'Ulangi 1 Minggu Blok Latihan',
-      description:
-        'Ulangi blok minggu berjalan setelah pola tidur kembali stabil sebelum menambah beban baru.',
+      title: 'Ulangi Minggu Ini',
+      description: 'Ulang menu latihan minggu ini di minggu depan.',
     });
   } else {
     options.push({
       id: 'adjust_target_pace',
-      title: 'Sesuaikan Target Pace +2%–5%',
-      description:
-        'Longgarkan target pace lomba +2% s.d. +5% agar realistis menuju hari H.',
+      title: 'Longgarkan Target Pace',
+      description: 'Sesuaikan target pace +2%–5% agar tetap realistis menuju hari H.',
     });
   }
 
@@ -795,7 +850,8 @@ export function evaluateTargetRecalibration(input: {
     suggested: true,
     suppressedByTaper: false,
     triggerSource,
-    reason: `Pertimbangkan rekalibrasi ringan karena ${reasons.join(' dan ')}.`,
+    reason,
+    detailMetric,
     daysToRace,
     compliance,
     chronicShortSleep: input.chronicShortSleep,

@@ -1,7 +1,6 @@
 // Mesin penyesuaian dinamis target latihan & blok Garmin berdasarkan kondisi tidur hari ini.
 import type { EwmaAcwrZone, SleepCondition, WorkloadMetricsV2 } from '../analytics/workloadTypes.ts';
 import { resolveHrBoundsV2 } from '../analytics/workloadTypes.ts';
-import { isSessionQualityOrHard } from '../recovery/readiness.ts';
 import {
   calcWorkloadMetricsV2,
   calcZoneWeightedTrimpV2,
@@ -10,6 +9,7 @@ import {
   computeWeeklyPlannedRampPct,
   estimatePlannedSessionTrimpV2,
   evaluateDualGuardAcwr,
+  PLANNED_FALLBACK_MINUTES,
   projectEwmaAcwr7Days,
   simulateEwma,
   todayDailyTrimp,
@@ -28,7 +28,6 @@ import {
   calcHrZonePresetRange,
   DEFAULT_MAX_HR,
   DEFAULT_RESTING_HR,
-  hrRange,
   resolveMaxHr,
   zoneRestingHr,
 } from '../core/hrZones.ts';
@@ -65,10 +64,32 @@ import {
   type WorkoutBlock,
 } from './workoutTypes.ts';
 
+/** Ambang minimum durasi sesi lari aktif (menit); di bawah ini dialihkan ke jalan santai / saran Rest. */
+export const MIN_RUNNING_SESSION_MIN = 15;
+
+/** Rasio maksimum gabungan pemanasan + pendinginan terhadap total durasi anggaran sesi time-based. */
+export const MAX_WARM_COOL_TOTAL_SHARE = 0.3;
+
+/** Batas aman pemanasan minimum (detik) untuk sesi kualitas bila anggaran mencukupi. */
+export const QUALITY_SAFE_WARMUP_SEC = 300;
+
+/** Batas atas durasi sesi pemulihan akibat tidur pendek (<5 jam) pada penyesuaian harian otomatis. */
+export const SEVERE_RECOVERY_MAX_MIN = 20;
+
+/** Rentang pace jalan cepat / jog pemulihan Z1 (detik/km) sebagai single source of truth. */
+export const RECOVERY_WALK_JOG_PACE_RANGE: readonly [number, number] = [660, 750];
+
+/** Rasio pemangkasan volume per kategori & tingkat pemulihan (single source of truth). */
+export const ADAPTATION_DURATION_RATIOS = {
+  easy: { moderate: 0.88, severe: 0.6 },
+  long: { moderate: 0.78, severe: 0.68 },
+  hard: { moderate: 0.75, severe: 0.62 },
+} as const;
+
 export const SLEEP_MODERATE_NOTE =
-  'Disesuaikan otomatis (-20% volume, target HR -5 bpm) karena tidur 5–6 jam.';
+  'Sesi disesuaikan otomatis mengikuti kondisi tidur 5–6 jam tanpa melebihi batas intensitas aman.';
 export const SLEEP_PENDEK_NOTE =
-  'Sesi dialihkan ke Pemulihan Ringan Z1 untuk menjaga kesegaran kaki dan mencegah cedera.';
+  'Sesi dialihkan ke pemulihan ringan sesuai zona HR profil untuk menjaga kesegaran kaki dan mencegah cedera.';
 
 export interface SleepAdjustedSessionResult {
   session: PlanSession;
@@ -95,94 +116,171 @@ export function lowerHrUpperBy5(range: [number, number]): [number, number] {
   return [Math.round(nextMin), Math.round(nextMax)];
 }
 
-function scaleStepDurationOrDistance(step: SingleStep, ratio: number): SingleStep {
-  if (step.durationType === 'time' && step.durationValue != null) {
-    const minSec = step.kind === 'run' ? 60 : 60;
-    const scaled = Math.max(minSec, Math.round((step.durationValue * ratio) / 15) * 15);
-    return { ...step, durationValue: scaled };
-  }
-  if (step.durationType === 'distance' && step.durationValue != null) {
-    const scaled = Math.max(100, Math.round((step.durationValue * ratio) / 50) * 50);
-    return { ...step, durationValue: scaled };
-  }
-  return step;
+/** Hitung persentase pemangkasan aktual dari durasi asli ke durasi final (0..100). */
+export function computeActualCutPct(origDurMin: number | null | undefined, finalDurMin: number): number {
+  if (origDurMin == null || !Number.isFinite(origDurMin) || origDurMin <= 0) return 0;
+  return Math.max(0, Math.round(((origDurMin - finalDurMin) / origDurMin) * 100));
 }
 
-function adjustStepHrLower5(
-  step: SingleStep,
-  maxHr: number,
-  restHr: number | null,
-): SingleStep {
-  if (step.kind !== 'run') return step;
-  if (step.targetType === 'custom_hr' && step.hrRange) {
-    return { ...step, hrRange: lowerHrUpperBy5(step.hrRange) };
+/** Hitung total durasi eksak (detik) dari array WorkoutBlock dengan rumus identik summarizeWorkout. */
+export function sumBlocksDurationSec(
+  blocks: ReadonlyArray<WorkoutBlock> | undefined,
+  defaultPaceSecPerKm = 390,
+): number {
+  if (!blocks || blocks.length === 0) return 0;
+  const safePace = Number.isFinite(defaultPaceSecPerKm) && defaultPaceSecPerKm > 0 ? defaultPaceSecPerKm : 390;
+  let totalSec = 0;
+
+  const addSingle = (s: SingleStep, mult: number) => {
+    const stepPace =
+      s.paceRange &&
+      Number.isFinite(s.paceRange[0]) &&
+      Number.isFinite(s.paceRange[1]) &&
+      s.paceRange[0] > 0 &&
+      s.paceRange[1] > 0
+        ? (s.paceRange[0] + s.paceRange[1]) / 2
+        : safePace;
+    if (s.durationType === 'time' && s.durationValue) {
+      totalSec += s.durationValue * mult;
+    } else if (s.durationType === 'distance' && s.durationValue) {
+      totalSec += (s.durationValue / 1000) * stepPace * mult;
+    } else {
+      totalSec += 300 * mult;
+    }
+  };
+
+  for (const b of blocks) {
+    if (b.type === 'step') {
+      addSingle(b, 1);
+    } else {
+      const count = Math.max(0, Math.round(b.count));
+      for (const sub of b.steps) {
+        addSingle(sub, count);
+      }
+    }
   }
-  if (step.targetType === 'hr_zone' && step.hrZone) {
-    const zRange = getDisplayZoneBpm(step.hrZone, maxHr, restHr);
-    return {
-      ...step,
-      targetType: 'custom_hr',
-      hrRange: lowerHrUpperBy5(zRange),
-    };
-  }
-  return step;
+  return Math.round(totalSec);
 }
 
-function reduceRepeatCount(count: number): number {
-  if (count >= 6) return Math.max(2, Math.round((count * 2) / 3));
-  if (count >= 4) return count - 1;
-  return Math.max(2, count - 1);
+/**
+ * Hitung alokasi pemanasan & pendinginan adaptif di DALAM anggaran `targetTotalSec`.
+ * Menjamin `warmSec + coolSec <= targetTotalSec * maxShare` dan `coreSec = targetTotalSec - warmSec - coolSec >= 60`.
+ */
+export function computeAdaptiveWarmCoolBudget(
+  targetTotalSec: number,
+  options?: {
+    maxShare?: number;
+    preferSafeWarmupSec?: number;
+  },
+): { warmSec: number; coreSec: number; coolSec: number } {
+  const safeTotal = Math.max(60, Math.round(targetTotalSec / 60) * 60);
+  if (safeTotal < 360) {
+    return { warmSec: 0, coreSec: safeTotal, coolSec: 0 };
+  }
+
+  const maxShare = options?.maxShare ?? MAX_WARM_COOL_TOTAL_SHARE;
+  const maxCombinedSec = Math.floor((safeTotal * maxShare) / 60) * 60;
+  const safeCombined = Math.max(0, Math.min(safeTotal - 60, maxCombinedSec));
+
+  if (safeCombined < 120) {
+    return { warmSec: 0, coreSec: safeTotal, coolSec: 0 };
+  }
+
+  // Untuk sesi panjang atau hasil konversi sesi kualitas, izinkan warmup mencapai QUALITY_SAFE_WARMUP_SEC selama tetap <= maxShare.
+  const desiredWarm =
+    options?.preferSafeWarmupSec != null && safeCombined >= options.preferSafeWarmupSec + 60
+      ? Math.min(options.preferSafeWarmupSec, safeCombined - 60)
+      : Math.floor(safeCombined / 120) * 60;
+  const warmCap = Math.min(desiredWarm, 360);
+  const warmSec = Math.max(60, warmCap);
+  const coolSec = Math.max(60, Math.min(warmSec, Math.floor((safeCombined - warmSec) / 60) * 60));
+  const finalCoolSec = Math.min(coolSec, Math.max(0, safeCombined - warmSec));
+  const coreSec = safeTotal - warmSec - finalCoolSec;
+  return { warmSec, coreSec, coolSec: finalCoolSec };
 }
 
-function buildCompactGarminBlocks(
-  prefix: string,
-  totalMinutes: number,
-  mainHrRange: [number, number],
-  mainNote?: string,
-): WorkoutBlock[] {
-  const safeMin = Math.max(10, Math.round(totalMinutes));
-  const warmMin = safeMin >= 16 ? 3 : 2;
-  const coolMin = safeMin >= 16 ? 3 : 2;
-  const mainMin = Math.max(6, safeMin - warmMin - coolMin);
-  const warmMax = Math.max(105, mainHrRange[0] - 2);
-  const warmMinHr = Math.max(95, warmMax - 14);
+/**
+ * Hitung estimasi TRIMP langsung dari array `WorkoutBlock` final menggunakan `calcZoneWeightedTrimpV2`.
+ * Menjamin proyeksi ACWR diturunkan dari sumber langkah (`steps`) yang sama dengan durasi & jarak.
+ */
+export function estimateTrimpFromBlocks(
+  blocks: ReadonlyArray<WorkoutBlock>,
+  hrBounds: { restingHr: number; maxHr: number; hrMethod?: UserProfile['hrMethod']; sex?: UserProfile['sex'] },
+  defaultPaceSecPerKm = 420,
+  fallbackKind: PlanSession['kind'] = 'recovery',
+): number {
+  if (!blocks || blocks.length === 0) return 0;
+  const safePace = Number.isFinite(defaultPaceSecPerKm) && defaultPaceSecPerKm > 0 ? defaultPaceSecPerKm : 420;
+  let totalTrimp = 0;
 
-  return [
-    {
-      id: `${prefix}-w`,
-      type: 'step',
-      kind: 'warmup',
-      durationType: 'time',
-      durationValue: warmMin * 60,
-      targetType: 'custom_hr',
-      hrRange: [warmMinHr, warmMax],
-      note: 'Pemanasan jalan santai & mobilitas ringan',
-    },
-    {
-      id: `${prefix}-m`,
-      type: 'step',
-      kind: 'run',
-      durationType: 'time',
-      durationValue: mainMin * 60,
-      targetType: 'custom_hr',
-      hrRange: mainHrRange,
-      ...(mainNote ? { note: mainNote } : {}),
-    },
-    {
-      id: `${prefix}-c`,
-      type: 'step',
-      kind: 'cooldown',
-      durationType: 'time',
-      durationValue: coolMin * 60,
-      targetType: 'custom_hr',
-      hrRange: [Math.max(90, warmMinHr - 4), warmMax],
-      note: 'Pendinginan jalan santai',
-    },
-  ];
+  const stepDurationSec = (s: SingleStep): number => {
+    const stepPace =
+      s.paceRange &&
+      Number.isFinite(s.paceRange[0]) &&
+      Number.isFinite(s.paceRange[1]) &&
+      s.paceRange[0] > 0 &&
+      s.paceRange[1] > 0
+        ? (s.paceRange[0] + s.paceRange[1]) / 2
+        : safePace;
+    if (s.durationType === 'time' && s.durationValue) return Math.max(0, s.durationValue);
+    if (s.durationType === 'distance' && s.durationValue) return Math.max(0, (s.durationValue / 1000) * stepPace);
+    return 300;
+  };
+
+  const stepWorkoutType = (s: SingleStep): Workout['workoutType'] => {
+    if (s.kind === 'warmup' || s.kind === 'cooldown' || s.kind === 'recover') return 'walk';
+    if (fallbackKind === 'race') return 'race';
+    if (fallbackKind === 'long') return 'long_run';
+    if (fallbackKind === 'speed') return 'interval';
+    return 'easy';
+  };
+
+  const stepMidHr = (s: SingleStep): number | null => {
+    if (s.ignoreHr) return null;
+    if (s.targetType === 'custom_hr' && s.hrRange) {
+      return Math.round((s.hrRange[0] + s.hrRange[1]) / 2);
+    }
+    if (s.targetType === 'hr_zone' && s.hrZone) {
+      const restForZone = hrBounds.hrMethod === 'hrmax' ? null : hrBounds.restingHr;
+      const z = getDisplayZoneBpm(s.hrZone, hrBounds.maxHr, restForZone);
+      return Math.round((z[0] + z[1]) / 2);
+    }
+    return null;
+  };
+
+  const addSingle = (s: SingleStep, mult: number) => {
+    const durSec = stepDurationSec(s) * mult;
+    if (durSec <= 0) return;
+    totalTrimp += calcZoneWeightedTrimpV2(
+      {
+        durationSec: Math.round(durSec),
+        workoutType: stepWorkoutType(s),
+        avgHr: stepMidHr(s),
+        hrZonePct: undefined,
+        laps: [],
+        rpe: null,
+      },
+      hrBounds,
+    );
+  };
+
+  for (const b of blocks) {
+    if (b.type === 'step') {
+      addSingle(b, 1);
+    } else {
+      const count = Math.max(0, Math.round(b.count));
+      for (const sub of b.steps) {
+        addSingle(sub, count);
+      }
+    }
+  }
+
+  return Number.isFinite(totalTrimp) && totalTrimp > 0 ? totalTrimp : 0;
 }
 
 /**
  * Menghitung sesi target yang disesuaikan dengan kondisi tidur tanpa memodifikasi objek asli.
+ * Mendelegasikan sepenuhnya ke `buildSessionVariant` agar menjadi satu sumber kebenaran universal.
  */
 export function adjustSessionForSleep(input: {
   session: PlanSession;
@@ -192,7 +290,7 @@ export function adjustSessionForSleep(input: {
 }): SleepAdjustedSessionResult {
   const { session: original, sleepCondition, profile, workouts } = input;
 
-  if (original.kind === 'race' || sleepCondition === 'cukup') {
+  if (original.kind === 'race' || original.kind === 'rest' || sleepCondition === 'cukup') {
     return {
       session: original,
       mode: 'normal',
@@ -201,253 +299,66 @@ export function adjustSessionForSleep(input: {
     };
   }
 
-  const maxHr = resolveEffectiveMaxHr(profile, workouts);
-  const restHr = zoneRestingHr(profile);
+  const hrZones = resolveAdaptationHrZones(profile, workouts);
+  const origDur = original.adjDurationMin ?? original.durationMin;
 
-  // ── Opsi 3: Pendek (<5 jam) → Mode Pemulihan Z1 (maks 20 mnt, 1.8–2.0 km, Z1 125–138 bpm) ──
   if (sleepCondition === 'pendek') {
-    const z1DurationMin =
-      original.durationMin != null
-        ? Math.min(20, Math.max(15, Math.round(original.durationMin)))
-        : 20;
-    const z1Hr: [number, number] =
-      maxHr >= 155
-        ? [125, 138]
-        : (() => {
-            const z1 = calcHrZonePresetRange(1, maxHr, restHr);
-            return z1 ? [z1.min, z1.max] : [115, 130];
-          })();
-    const mainMin = Math.max(8, z1DurationMin - 6);
-    const z1Blocks = buildCompactGarminBlocks(
-      `sleep-z1-${original.date}`,
-      z1DurationMin,
-      z1Hr,
-      'Jalan cepat / jog sangat ringan Zona 1 (tanpa interval berat)',
-    );
-    const z1Summary = summarizeWorkout(z1Blocks, maxHr, restHr, 705);
-    const z1DistanceKm =
-      z1Summary.distanceKm > 0
-        ? z1Summary.distanceKm
-        : Number(((z1DurationMin * 60) / 705).toFixed(1));
-
-    const z1Guidance = buildPatternGuidance({
-      pattern: 'recovery',
-      baseCadenceSpm: resolveEasyBaseCadence(original),
-      durationMin: z1DurationMin,
-      distanceKm: z1DistanceKm,
-    });
-    const nextSession: PlanSession = {
-      ...original,
-      kind: 'recovery',
-      zone: 'easy',
-      name: 'Recovery Walk / Jog Ringan Z1',
-      durationMin: z1DurationMin,
-      distanceKm: z1DistanceKm,
-      hr: z1Hr,
-      pace: [660, 750],
-      ...z1Guidance,
-      structuredSteps: z1Blocks,
-      steps: [
-        '3 menit pemanasan jalan santai & mobilitas engkel',
-        `${mainMin} menit jalan cepat / jog ringan Zona 1 (${z1Hr[0]}–${z1Hr[1]} bpm)`,
-        '3 menit pendinginan jalan santai & peregangan ringan',
-      ],
-      note: `${SLEEP_PENDEK_NOTE} Tanpa pengulangan atau interval berat.`,
-      ...(original.kind !== 'recovery' ? { convertedFrom: original.kind } : {}),
-    };
-    stripGuidanceFields(nextSession, false);
-
-    return {
-      session: nextSession,
-      mode: 'recovery_z1',
-      badgeText: `Mode Pemulihan Z1 · Maks ${z1DurationMin} mnt · ${z1Hr[0]}–${z1Hr[1]} bpm`,
-      noteText: SLEEP_PENDEK_NOTE,
-    };
-  }
-
-  // ── Opsi 2: Kurang (5–6 jam) → Penyesuaian Moderat -20% & Target HR -5 bpm ──
-  const baseHr: [number, number] =
-    original.hr ??
-    hrRange(original.zone ?? (original.kind === 'speed' ? 'interval' : 'easy'), maxHr) ?? [
-      125, 145,
+    const recoveryPace: [number, number] = [
+      RECOVERY_WALK_JOG_PACE_RANGE[0],
+      RECOVERY_WALK_JOG_PACE_RANGE[1],
     ];
-  const cutDurationMin =
-    original.durationMin != null ? Math.max(10, Math.round(original.durationMin * 0.8)) : null;
-  const cutDistanceKm =
-    original.distanceKm != null
-      ? Math.max(0.5, Number((original.distanceKm * 0.8).toFixed(1)))
-      : null;
-
-  const LIGHT_CONVERT_PATTERNS = new Set<PlanSessionPattern>([
-    'vo2max',
-    'tempo',
-    'race_pace',
-    'easy_strides',
-    'cadence',
-    'strides',
-  ]);
-  if (original.sessionPattern != null && LIGHT_CONVERT_PATTERNS.has(original.sessionPattern)) {
-    const hrZones = resolveAdaptationHrZones(profile, workouts);
     const variant = buildSessionVariant({
       original,
       mode: 'light',
       hrZones,
+      severeRecovery: true,
+      maxDurationMin: SEVERE_RECOVERY_MAX_MIN,
+      paceOverride: recoveryPace,
+      forceContinuousRecovery: true,
     });
+    const zoneTag = formatActualZoneShortLabel(variant.hr ?? hrZones.z1Range, hrZones);
+    const hrLabel = variant.hr ? `${variant.hr[0]}–${variant.hr[1]} bpm` : `${hrZones.z1Range[0]}–${hrZones.z1Range[1]} bpm`;
+    const durLabel = variant.durationMin ?? SEVERE_RECOVERY_MAX_MIN;
+    const isWalkOnly = (origDur != null ? durLabel < MIN_RUNNING_SESSION_MIN : false);
+    const badgeText = isWalkOnly
+      ? `Jalan Santai ${zoneTag} · ${durLabel} mnt · ${hrLabel}`
+      : `Mode Pemulihan ${zoneTag} · ${durLabel} mnt · ${hrLabel}`;
+    const noteText = SLEEP_PENDEK_NOTE;
     const nextSession: PlanSession = {
       ...variant,
-      note: variant.note ? `${SLEEP_MODERATE_NOTE} ${variant.note}` : SLEEP_MODERATE_NOTE,
+      note: variant.note ? `${noteText}\n${variant.note}` : noteText,
     };
-    const hrBadgeMax = nextSession.hr?.[1] ?? baseHr[1];
     return {
       session: nextSession,
-      mode: 'moderate_cut',
-      badgeText: `Penyesuaian Moderat -20% · Target HR maks ${hrBadgeMax} bpm`,
-      noteText: SLEEP_MODERATE_NOTE,
+      mode: 'recovery_z1',
+      badgeText,
+      noteText,
     };
   }
 
-  const isQuality = isSessionQualityOrHard(original);
-  const hasRepeatBlock = Boolean(original.structuredSteps?.some((b) => b.type === 'repeat'));
-
-  if (isQuality && !hasRepeatBlock) {
-    // Sesi berat non-interval → konversi penuh ke Easy Run Z2 (-20% & HR -5 bpm) dengan panduan & metrik disinkronkan
-    const z2Preset = calcHrZonePresetRange(2, maxHr, restHr);
-    const z1Preset = calcHrZonePresetRange(1, maxHr, restHr);
-    const z2Base: [number, number] = z2Preset ? [z2Preset.min, z2Preset.max] : [128, 144];
-    const z1Base: [number, number] = z1Preset ? [z1Preset.min, z1Preset.max] : [115, 128];
-    const z2CutHr = lowerHrUpperBy5(z2Base);
-    const easyPace = deriveEasyPaceRange(original);
-    const fallbackPaceMid = getFallbackPaceSecPerKm(original, easyPace);
-    const z2DurationTarget = cutDurationMin ?? 24;
-    const z2Blocks: WorkoutBlock[] = buildEasyConversionBlocks(
-      `sleep-z2-${original.date}`,
-      z2DurationTarget,
-      z1Base,
-      z2CutHr,
-      easyPace,
-      'Easy Run Z2 ringan (adaptasi kurang tidur)',
-    );
-    const summary = summarizeWorkout(z2Blocks, maxHr, restHr, fallbackPaceMid);
-    const z2Duration = summary.durationMin > 0 ? summary.durationMin : z2DurationTarget;
-    const z2Distance =
-      summary.distanceKm > 0
-        ? summary.distanceKm
-        : cutDistanceKm ?? Math.max(1.2, Number((z2Duration * 0.1).toFixed(1)));
-    const easyGuidance = buildPatternGuidance({
-      pattern: 'easy',
-      baseCadenceSpm: resolveEasyBaseCadence(original),
-      durationMin: z2Duration,
-      distanceKm: z2Distance,
-    });
-
-    const nextSession: PlanSession = {
-      ...original,
-      kind: 'recovery',
-      zone: 'easy',
-      name: `Easy Run Z2 · ${z2Duration} mnt`,
-      durationMin: z2Duration,
-      distanceKm: z2Distance,
-      hr: z2CutHr,
-      ...easyGuidance,
-      structuredSteps: z2Blocks,
-      steps:
-        summary.steps.length > 0
-          ? summary.steps
-          : [`${z2Duration} menit Easy Run Z2 (${z2CutHr[0]}–${z2CutHr[1]} bpm)`],
-      note: SLEEP_MODERATE_NOTE,
-      convertedFrom: original.kind,
-    };
-    if (easyPace) {
-      nextSession.pace = easyPace;
-    } else {
-      delete nextSession.pace;
-    }
-    stripGuidanceFields(nextSession, false);
-
-    return {
-      session: nextSession,
-      mode: 'moderate_cut',
-      badgeText: `Penyesuaian Moderat -20% · Target HR -5 bpm (${z2CutHr[0]}–${z2CutHr[1]} bpm)`,
-      noteText: SLEEP_MODERATE_NOTE,
-    };
-  }
-
-  const adjustedHr = lowerHrUpperBy5(baseHr);
-  let nextName = original.name;
-  let adjustedBlocks: WorkoutBlock[] | undefined;
-
-  if (original.structuredSteps && original.structuredSteps.length > 0) {
-    let firstOldRepeat: number | null = null;
-    let firstNewRepeat: number | null = null;
-
-    adjustedBlocks = original.structuredSteps.map((block): WorkoutBlock => {
-      if (block.type === 'repeat') {
-        const nextCount = reduceRepeatCount(block.count);
-        if (firstOldRepeat == null) {
-          firstOldRepeat = block.count;
-          firstNewRepeat = nextCount;
-        }
-        const nextSteps = block.steps.map((sub) => adjustStepHrLower5(sub, maxHr, restHr));
-        const repeatBlock: RepeatBlock = {
-          ...block,
-          count: nextCount,
-          steps: nextSteps,
-        };
-        return repeatBlock;
-      }
-      const scaled = scaleStepDurationOrDistance(block, 0.8);
-      return adjustStepHrLower5(scaled, maxHr, restHr);
-    });
-
-    if (firstOldRepeat != null && firstNewRepeat != null && firstOldRepeat !== firstNewRepeat) {
-      const re = new RegExp(`\\b${firstOldRepeat}\\s*[×x]`, 'i');
-      if (re.test(nextName)) {
-        nextName = nextName.replace(re, `${firstNewRepeat}×`);
-      }
-    }
-  } else if (cutDurationMin != null) {
-    adjustedBlocks = buildCompactGarminBlocks(
-      `sleep-mod-${original.date}`,
-      cutDurationMin,
-      adjustedHr,
-      `Volume -20% & target HR maks ${adjustedHr[1]} bpm`,
-    );
-  }
-
-  const fallbackPaceMid = getFallbackPaceSecPerKm(original, deriveEasyPaceRange(original));
-  const blockSummary = adjustedBlocks
-    ? summarizeWorkout(adjustedBlocks, maxHr, restHr, fallbackPaceMid)
-    : null;
-  const finalDurationMin =
-    blockSummary && blockSummary.durationMin > 0
-      ? blockSummary.durationMin
-      : cutDurationMin ?? null;
-  const finalDistanceKm =
-    blockSummary && blockSummary.distanceKm > 0
-      ? blockSummary.distanceKm
-      : cutDistanceKm ?? null;
-  const finalSteps =
-    adjustedBlocks && adjustedBlocks.length > 0
-      ? (blockSummary?.steps ?? original.steps)
-      : original.steps;
-
+  // sleepCondition === 'kurang' (5–6 jam) → delegasi universal ke buildSessionVariant(mode: 'light')
+  const variant = buildSessionVariant({
+    original,
+    mode: 'light',
+    hrZones,
+    severeRecovery: false,
+  });
+  const finalDur = variant.durationMin ?? origDur ?? PLANNED_FALLBACK_MINUTES.recovery;
+  const cutPct = computeActualCutPct(origDur, finalDur);
+  const zoneTag = formatActualZoneShortLabel(variant.hr ?? hrZones.z1z2Range, hrZones);
+  const hrBadge = variant.hr ? `${variant.hr[0]}–${variant.hr[1]} bpm` : zoneTag;
+  const cutPart = cutPct > 0 ? ` -${cutPct}%` : '';
+  const badgeText = `Penyesuaian Moderat${cutPart} · ${zoneTag} (${hrBadge})`;
+  const noteText = SLEEP_MODERATE_NOTE;
   const nextSession: PlanSession = {
-    ...original,
-    name: nextName,
-    durationMin: finalDurationMin,
-    distanceKm: finalDistanceKm,
-    hr: adjustedHr,
-    ...(adjustedBlocks ? { structuredSteps: adjustedBlocks } : {}),
-    steps: finalSteps,
-    note: original.note ? `${SLEEP_MODERATE_NOTE} ${original.note}` : SLEEP_MODERATE_NOTE,
+    ...variant,
+    note: variant.note ? `${noteText}\n${variant.note}` : noteText,
   };
-  delete nextSession.adjDurationMin;
-
   return {
     session: nextSession,
     mode: 'moderate_cut',
-    badgeText: `Penyesuaian Moderat -20% · Target HR -5 bpm (${adjustedHr[0]}–${adjustedHr[1]} bpm)`,
-    noteText: SLEEP_MODERATE_NOTE,
+    badgeText,
+    noteText,
   };
 }
 
@@ -818,9 +729,11 @@ export function resolveAdaptationHrZones(
 
 function stripStridesFromName(name: string): string {
   const cleaned = name
-    .replace(/\s*[\+&]\s*strides?\b/gi, '')
-    .replace(/,\s*strides?\b/gi, '')
+    .replace(/\s*[\+&]\s*(?:\d+\s*[×x]\s*(?:\d+\s*(?:dtk|detik|s|m|mnt|menit)\s*)?)?strides?\b/gi, '')
+    .replace(/,\s*(?:\d+\s*[×x]\s*(?:\d+\s*(?:dtk|detik|s|m|mnt|menit)\s*)?)?strides?\b/gi, '')
+    .replace(/\b\d+\s*[×x]\s*(?:\d+\s*(?:dtk|detik|s|m|mnt|menit)\s*)?strides?\b/gi, '')
     .replace(/\bstrides?\b/gi, '')
+    .replace(/\s*[+&]\s*$/g, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
   return cleaned || 'Easy Run Ringan';
@@ -840,207 +753,270 @@ function isStridesRepeatBlock(block: RepeatBlock, sessionName: string): boolean 
   return STRIDE_RE.test(sessionName) && hasShortBurst;
 }
 
-function estimateSingleStepSeconds(st: SingleStep): number {
-  if (st.durationType === 'time' && st.durationValue != null) {
-    return Math.max(30, st.durationValue);
+/** Label zona HR ringkas (mis. `Z1`, `Z2`, `Z1–Z2`) yang diturunkan langsung dari rentang BPM aktual. */
+export function formatActualZoneShortLabel(
+  targetHr: [number, number],
+  hrZones: AdaptationHrZones,
+): string {
+  const [lo, hi] = targetHr;
+  if (Math.abs(lo - hrZones.z1Range[0]) <= 2 && Math.abs(hi - hrZones.z1Range[1]) <= 2) {
+    return 'Z1';
   }
-  if (st.durationType === 'distance' && st.durationValue != null) {
-    return Math.max(60, Math.round((st.durationValue / 1000) * 390));
+  if (Math.abs(lo - hrZones.z2Range[0]) <= 2 && Math.abs(hi - hrZones.z2Range[1]) <= 2) {
+    return 'Z2';
   }
-  return 180;
+  if (hi <= hrZones.z1Range[1] + 2) return 'Z1';
+  if (lo >= hrZones.z2Range[0] - 2 && hi <= hrZones.z2Range[1] + 2) return 'Z2';
+  return 'Z1–Z2';
 }
 
 function formatLightZoneLabel(
   targetHr: [number, number],
   hrZones: AdaptationHrZones,
 ): string {
-  if (
-    targetHr[0] === hrZones.z1Range[0] &&
-    targetHr[1] === hrZones.z1Range[1]
-  ) {
-    return `Z1 (${targetHr[0]}–${targetHr[1]} bpm)`;
-  }
-  if (
-    targetHr[0] === hrZones.z2Range[0] &&
-    targetHr[1] === hrZones.z2Range[1]
-  ) {
-    return `Z2 (${targetHr[0]}–${targetHr[1]} bpm)`;
-  }
-  return `Z1–Z2 (${targetHr[0]}–${targetHr[1]} bpm)`;
+  return `${formatActualZoneShortLabel(targetHr, hrZones)} (${targetHr[0]}–${targetHr[1]} bpm)`;
 }
 
-function ensureWarmupCooldownStages(
-  blocks: WorkoutBlock[],
-  prefix: string,
-  hrZones: AdaptationHrZones,
-  mainTargetHr: [number, number],
-  fallbackMinutes: number,
-  fallbackMainNote?: string,
-): WorkoutBlock[] {
-  const out = [...blocks];
-  const hasRun = out.some(
-    (b) => (b.type === 'step' && b.kind === 'run') || b.type === 'repeat',
+const WALK_RUN_RE =
+  /lari[\s\-–]+jalan|run[\s\-–]+walk|\b\d+\s*[×x]\s*\(.*(?:jog|lari).*(?:jalan|walk)/i;
+
+function findWalkRunRepeatInfo(session: PlanSession): {
+  count: number;
+  workStep: SingleStep;
+  walkStep: SingleStep;
+  blockId: string;
+} | null {
+  if (isHardPatternOrKind(session) || session.sessionPattern === 'cadence' || session.sessionPattern === 'strides') {
+    return null;
+  }
+  const blocks = session.structuredSteps ?? [];
+  for (const b of blocks) {
+    if (b.type !== 'repeat') continue;
+    if (isStridesRepeatBlock(b, session.name)) continue;
+    const workStep = b.steps.find((st) => st.kind === 'run' && st.durationType === 'time' && (st.durationValue ?? 0) >= 30);
+    const walkStep = b.steps.find((st) => st.kind === 'recover' && st.durationType === 'time' && (st.durationValue ?? 0) >= 30);
+    if (workStep && walkStep) {
+      return { count: Math.max(1, Math.round(b.count)), workStep, walkStep, blockId: b.id };
+    }
+  }
+  return null;
+}
+
+function isWalkRunSession(session: PlanSession): boolean {
+  if (isHardPatternOrKind(session) || session.sessionPattern === 'cadence' || session.sessionPattern === 'strides') {
+    return false;
+  }
+  if (findWalkRunRepeatInfo(session) != null) return true;
+  if (WALK_RUN_RE.test(session.name)) return true;
+  return session.steps.some((st) => WALK_RUN_RE.test(st));
+}
+
+function parseWalkRunTextSpec(session: PlanSession): {
+  count: number;
+  workSec: number;
+  walkSec: number;
+} | null {
+  const source = [session.name, ...session.steps].join(' ');
+  const m = source.match(
+    /(\d+)\s*[×x]\s*\(\s*(\d+)\s*(dtk|detik|m|mnt|menit)\s*(?:jog|lari)[^/]*\/\s*(\d+)\s*(dtk|detik|m|mnt|menit)\s*(?:jalan|walk)/i,
   );
-  if (!hasRun) {
-    return buildCompactGarminBlocks(
-      prefix,
-      fallbackMinutes,
-      mainTargetHr,
-      fallbackMainNote,
-    );
+  if (!m) return null;
+  const count = Math.max(1, Number(m[1]));
+  const toSec = (val: string, unit: string) =>
+    /^d/i.test(unit) ? Math.max(30, Number(val)) : Math.max(60, Number(val) * 60);
+  return { count, workSec: toSec(m[2], m[3]), walkSec: toSec(m[4], m[5]) };
+}
+
+function buildWalkFallbackBlocks(
+  prefix: string,
+  targetTotalSec: number,
+  z1HrRange: [number, number],
+  paceRange?: [number, number] | null,
+): WorkoutBlock[] {
+  const safeTotal = Math.max(60, Math.round(targetTotalSec / 60) * 60);
+  const walkNote =
+    safeTotal < MIN_RUNNING_SESSION_MIN * 60
+      ? `Jalan santai pemulihan · durasi < ${MIN_RUNNING_SESSION_MIN} mnt, atau pilih Rest`
+      : 'Jalan santai / jog sangat ringan pemulihan Z1';
+
+  if (safeTotal < 360) {
+    return [
+      {
+        id: `${prefix}-walk`,
+        type: 'step',
+        kind: 'run',
+        durationType: 'time',
+        durationValue: safeTotal,
+        targetType: 'custom_hr',
+        hrRange: z1HrRange,
+        ...(paceRange ? { paceRange } : {}),
+        note: walkNote,
+      },
+    ];
   }
 
-  const hasWarmup = out.some((b) => b.type === 'step' && b.kind === 'warmup');
-  const hasCooldown = out.some((b) => b.type === 'step' && b.kind === 'cooldown');
-  const warmCoolSec = fallbackMinutes <= 25 ? 180 : 300;
-
-  if (!hasWarmup) {
-    out.unshift({
+  const { warmSec, coreSec, coolSec } = computeAdaptiveWarmCoolBudget(safeTotal);
+  const out: WorkoutBlock[] = [];
+  if (warmSec > 0) {
+    out.push({
       id: `${prefix}-w`,
       type: 'step',
       kind: 'warmup',
       durationType: 'time',
-      durationValue: warmCoolSec,
+      durationValue: warmSec,
       targetType: 'custom_hr',
-      hrRange: hrZones.z1Range,
-      note: 'Pemanasan jalan santai & mobilitas berdiri',
+      hrRange: z1HrRange,
+      note: 'Pemanasan jalan santai & mobilitas engkel',
     });
   }
-  if (!hasCooldown) {
+  out.push({
+    id: `${prefix}-walk`,
+    type: 'step',
+    kind: 'run',
+    durationType: 'time',
+    durationValue: coreSec,
+    targetType: 'custom_hr',
+    hrRange: z1HrRange,
+    ...(paceRange ? { paceRange } : {}),
+    note: walkNote,
+  });
+  if (coolSec > 0) {
     out.push({
       id: `${prefix}-c`,
       type: 'step',
       kind: 'cooldown',
       durationType: 'time',
-      durationValue: warmCoolSec,
+      durationValue: coolSec,
       targetType: 'custom_hr',
-      hrRange: hrZones.z1Range,
-      note: 'Pendinginan jalan santai & peregangan betis ringan',
+      hrRange: z1HrRange,
+      note: 'Pendinginan jalan santai & peregangan ringan',
     });
   }
   return out;
 }
 
-function adaptBlocksForLightMode(input: {
-  blocks: ReadonlyArray<WorkoutBlock>;
-  sessionName: string;
-  sessionKind: PlanSession['kind'];
+/**
+ * Bangun blok lari-jalan di dalam anggaran `targetTotalSec` sambil menjaga struktur bergantian lari–jalan
+ * dengan jumlah repetisi bilangan bulat. `sum(blocks.duration)` selalu `<= targetTotalSec`.
+ */
+function buildWalkRunBlocksWithinBudget(input: {
+  prefix: string;
+  targetTotalSec: number;
+  origCount: number;
+  workSec: number;
+  walkSec: number;
   hrZones: AdaptationHrZones;
   targetHr: [number, number];
-  mainRatio: number;
-  severeRecovery: boolean;
-  stripStrides: boolean;
-  flattenCadenceRepeats?: boolean;
-  prefix: string;
   easyPace?: [number, number] | null;
+  severeRecovery: boolean;
 }): {
   blocks: WorkoutBlock[];
-  removedStrides: boolean;
-  repeatChange: { from: number; to: number | null } | null;
+  nextCount: number;
+  workSec: number;
+  walkSec: number;
 } {
-  const out: WorkoutBlock[] = [];
-  let removedStrides = false;
-  let repeatChange: { from: number; to: number | null } | null = null;
-  const warmCoolScale = input.mainRatio < 0.7 ? 0.75 : 0.85;
+  const safeTotal = Math.max(120, Math.round(input.targetTotalSec / 60) * 60);
+  const { warmSec, coreSec, coolSec } = computeAdaptiveWarmCoolBudget(safeTotal);
 
-  for (const block of input.blocks) {
-    if (block.type === 'repeat') {
-      if (input.stripStrides && isStridesRepeatBlock(block, input.sessionName)) {
-        removedStrides = true;
-        continue;
-      }
+  let workSec = Math.max(30, Math.round(input.workSec));
+  let walkSec = Math.max(30, Math.round(input.walkSec));
+  const origCycleSec = workSec + walkSec;
+  let nextCount = Math.floor(coreSec / origCycleSec);
 
-      const keptSubSteps = block.steps.filter((st) => {
-        if (input.stripStrides && st.note && STRIDE_RE.test(st.note)) {
-          removedStrides = true;
-          return false;
-        }
-        return true;
-      });
-      if (keptSubSteps.length === 0) continue;
-
-      if (input.severeRecovery || input.flattenCadenceRepeats) {
-        const repeatSec = keptSubSteps.reduce(
-          (sum, st) => sum + estimateSingleStepSeconds(st),
-          0,
-        ) * block.count;
-        const ratio = input.severeRecovery ? 0.6 : input.mainRatio;
-        const easyMainSec = Math.max(300, Math.round((repeatSec * ratio) / 60) * 60);
-        const origWorkNote = keptSubSteps.find((st) => st.kind === 'run' && st.note)?.note;
-        if (!repeatChange) {
-          repeatChange = { from: block.count, to: null };
-        }
-        out.push({
-          id: `${block.id}-easy`,
-          type: 'step',
-          kind: 'run',
-          durationType: 'time',
-          durationValue: easyMainSec,
-          targetType: 'custom_hr',
-          hrRange: input.targetHr,
-          ...(input.easyPace ? { paceRange: input.easyPace } : {}),
-          note: input.flattenCadenceRepeats
-            ? 'Easy run kontinu (pengganti blok kadens untuk mode ringan)'
-            : origWorkNote
-              ? `Easy / Run-Walk terkontrol (${origWorkNote})`
-              : 'Easy / Run-Walk santai (pengganti repetisi keras untuk pemulihan)',
-        });
-        continue;
-      }
-
-      const nextCount = block.count > 1 ? reduceRepeatCount(block.count) : block.count;
-      if (!repeatChange && nextCount !== block.count) {
-        repeatChange = { from: block.count, to: nextCount };
-      }
-
-      const adaptedSubSteps = keptSubSteps.map((st): SingleStep => {
-        if (st.kind === 'run') {
-          const scaled =
-            st.durationType === 'time' && (st.durationValue ?? 0) >= 240
-              ? scaleStepDurationOrDistance(st, 0.85)
-              : st;
-          return sanitizeLightStep(scaled, input.targetHr, input.easyPace);
-        }
-        return sanitizeLightStep(st, input.hrZones.z1Range);
-      });
-
-      out.push({
-        ...block,
-        count: nextCount,
-        steps: adaptedSubSteps,
-      });
-      continue;
-    }
-
-    if (input.stripStrides && block.note && STRIDE_RE.test(block.note)) {
-      removedStrides = true;
-      continue;
-    }
-
-    if (block.kind === 'warmup' || block.kind === 'cooldown') {
-      const scaledWarmCool =
-        block.durationType === 'time' && (block.durationValue ?? 0) > 300
-          ? {
-              ...block,
-              durationValue: Math.max(
-                180,
-                Math.round(((block.durationValue ?? 300) * warmCoolScale) / 60) * 60,
-              ),
-            }
-          : block;
-      out.push(sanitizeLightStep(scaledWarmCool, input.hrZones.z1Range));
-      continue;
-    }
-
-    const scaled = scaleStepDurationOrDistance(block, input.mainRatio);
-    out.push(
-      scaled.kind === 'run'
-        ? sanitizeLightStep(scaled, input.targetHr, input.easyPace)
-        : sanitizeLightStep(scaled, input.hrZones.z1Range),
-    );
+  if (nextCount >= input.origCount && input.origCount > 1 && safeTotal < input.origCount * origCycleSec + warmSec + coolSec) {
+    nextCount = input.origCount - 1;
   }
 
-  return { blocks: out, removedStrides, repeatChange };
+  if (nextCount >= 1) {
+    // Jika masih ada sisa waktu non-kelipatan siklus di dalam coreSec, alokasikan ke warmup/cooldown hanya selama <= maxShare,
+    // atau biarkan totalDuration mengikuti jumlah eksak blok (tetap <= safeTotal).
+    nextCount = Math.min(input.origCount, nextCount);
+  } else {
+    // Bahkan 1 siklus penuh tidak muat di coreSec: skala proporsional menjaga rasio lari-jalan (min 30 dtk masing-masing).
+    const ratio = workSec / origCycleSec;
+    const scaledWork = Math.max(30, Math.round((coreSec * ratio) / 15) * 15);
+    const scaledWalk = Math.max(30, coreSec - scaledWork);
+    workSec = Math.min(scaledWork, coreSec - 30);
+    walkSec = Math.max(30, scaledWalk);
+    if (workSec + walkSec > coreSec) {
+      workSec = Math.max(30, Math.floor(coreSec / 2));
+      walkSec = coreSec - workSec;
+    }
+    nextCount = 1;
+  }
+
+  // Untuk mode severeRecovery, bila ada lebih dari 1 repetisi dan panjang kerja cukup panjang, pastikan tidak melebihi rasio awal.
+  const actualCoreSec = nextCount * (workSec + walkSec);
+  const remainderSec = Math.max(0, safeTotal - warmSec - coolSec - actualCoreSec);
+  // Batasi total waktu WU+CD tetap <= 30% anggaran.
+  const maxCombinedWc = Math.floor((safeTotal * MAX_WARM_COOL_TOTAL_SHARE) / 60) * 60;
+  let finalWarmSec = warmSec;
+  let finalCoolSec = coolSec;
+  if (remainderSec >= 60 && finalWarmSec + finalCoolSec + 60 <= maxCombinedWc) {
+    const addTotal = Math.min(Math.floor(remainderSec / 60) * 60, maxCombinedWc - (finalWarmSec + finalCoolSec));
+    const addWarm = Math.floor(addTotal / 120) * 60;
+    const addCool = addTotal - addWarm;
+    finalWarmSec += addWarm;
+    finalCoolSec += addCool;
+  }
+
+  const blocks: WorkoutBlock[] = [];
+  if (finalWarmSec > 0) {
+    blocks.push({
+      id: `${input.prefix}-w`,
+      type: 'step',
+      kind: 'warmup',
+      durationType: 'time',
+      durationValue: finalWarmSec,
+      targetType: 'custom_hr',
+      hrRange: input.hrZones.z1Range,
+      note: 'Pemanasan jalan santai & mobilitas berdiri',
+    });
+  }
+  blocks.push({
+    id: `${input.prefix}-rw`,
+    type: 'repeat',
+    count: nextCount,
+    steps: [
+      {
+        id: `${input.prefix}-run`,
+        type: 'step',
+        kind: 'run',
+        durationType: 'time',
+        durationValue: workSec,
+        targetType: 'custom_hr',
+        hrRange: input.targetHr,
+        ...(input.easyPace ? { paceRange: input.easyPace } : {}),
+        note: input.severeRecovery
+          ? 'Shuffle jog sangat pelan (pemulihan)'
+          : 'Jog santai terkontrol sesuai zona HR',
+      },
+      {
+        id: `${input.prefix}-walk`,
+        type: 'step',
+        kind: 'recover',
+        durationType: 'time',
+        durationValue: walkSec,
+        targetType: 'custom_hr',
+        hrRange: input.hrZones.z1Range,
+        note: 'Jalan aktif sampai napas & HR turun stabil',
+      },
+    ],
+  });
+  if (finalCoolSec > 0) {
+    blocks.push({
+      id: `${input.prefix}-c`,
+      type: 'step',
+      kind: 'cooldown',
+      durationType: 'time',
+      durationValue: finalCoolSec,
+      targetType: 'custom_hr',
+      hrRange: input.hrZones.z1Range,
+      note: 'Pendinginan jalan santai & peregangan betis ringan',
+    });
+  }
+
+  return { blocks, nextCount, workSec, walkSec };
 }
 
 const HARD_SESSION_PATTERNS = new Set<PlanSessionPattern>([
@@ -1152,31 +1128,6 @@ function resolveEasyBaseCadence(session: PlanSession): number {
   return Math.max(150, Math.min(185, Math.round(mid - offset)));
 }
 
-function sanitizeLightStep(
-  step: SingleStep,
-  hrRange: [number, number],
-  easyPace?: [number, number] | null,
-): SingleStep {
-  const cleaned: SingleStep = {
-    ...step,
-    targetType: 'custom_hr',
-    hrRange,
-  };
-  delete cleaned.hrZone;
-  delete cleaned.paceRange;
-  delete cleaned.cadenceRange;
-  delete cleaned.rpeRange;
-  delete cleaned.ignoreHr;
-  delete cleaned.instruction;
-  if (step.kind === 'run' && easyPace) {
-    cleaned.paceRange = easyPace;
-  }
-  if (cleaned.note && STALE_NOTE_LINE_RE.test(cleaned.note)) {
-    delete cleaned.note;
-  }
-  return cleaned;
-}
-
 function buildEasyConversionBlocks(
   prefix: string,
   totalMinutes: number,
@@ -1184,44 +1135,50 @@ function buildEasyConversionBlocks(
   mainHrRange: [number, number],
   easyPace: [number, number] | null,
   mainNote: string,
+  preferSafeWarmupSec?: number,
 ): WorkoutBlock[] {
-  const safeMin = Math.max(10, Math.round(totalMinutes));
-  const warmMin = safeMin >= 28 ? 4 : safeMin >= 16 ? 3 : 2;
-  const coolMin = safeMin >= 28 ? 4 : safeMin >= 16 ? 3 : 2;
-  const mainMin = Math.max(6, safeMin - warmMin - coolMin);
-  return [
-    {
+  const safeMin = Math.max(1, Math.round(totalMinutes));
+  const targetTotalSec = safeMin * 60;
+  const { warmSec, coreSec, coolSec } = computeAdaptiveWarmCoolBudget(targetTotalSec, {
+    preferSafeWarmupSec,
+  });
+  const blocks: WorkoutBlock[] = [];
+  if (warmSec > 0) {
+    blocks.push({
       id: `${prefix}-w`,
       type: 'step',
       kind: 'warmup',
       durationType: 'time',
-      durationValue: warmMin * 60,
+      durationValue: warmSec,
       targetType: 'custom_hr',
       hrRange: z1HrRange,
       note: 'Pemanasan jalan santai & mobilitas berdiri',
-    },
-    {
-      id: `${prefix}-m`,
-      type: 'step',
-      kind: 'run',
-      durationType: 'time',
-      durationValue: mainMin * 60,
-      targetType: 'custom_hr',
-      hrRange: mainHrRange,
-      ...(easyPace ? { paceRange: easyPace } : {}),
-      note: mainNote,
-    },
-    {
+    });
+  }
+  blocks.push({
+    id: `${prefix}-m`,
+    type: 'step',
+    kind: 'run',
+    durationType: 'time',
+    durationValue: coreSec,
+    targetType: 'custom_hr',
+    hrRange: mainHrRange,
+    ...(easyPace ? { paceRange: easyPace } : {}),
+    note: mainNote,
+  });
+  if (coolSec > 0) {
+    blocks.push({
       id: `${prefix}-c`,
       type: 'step',
       kind: 'cooldown',
       durationType: 'time',
-      durationValue: coolMin * 60,
+      durationValue: coolSec,
       targetType: 'custom_hr',
       hrRange: z1HrRange,
       note: 'Pendinginan jalan santai & peregangan betis ringan',
-    },
-  ];
+    });
+  }
+  return blocks;
 }
 
 function filterSafeEasyNoteLines(note: string | undefined): string[] {
@@ -1249,16 +1206,22 @@ function stripGuidanceFields(target: PlanSession, clearAll: boolean): void {
 /**
  * Bangun varian sesi target dari `originalSnapshot` tanpa penumpukan pemotongan:
  * - `'normal'`: pulih ke `originalSnapshot` bersih
- * - `'light'`: minimal 15 menit (jika asli >=15m), pertahankan Pemanasan -> Inti -> Pendinginan,
- *   sesuaikan beban & repetisi secara proporsional, kunci Z1–Z2 Karvonen, pertahankan catatan teknik & tampilkan perbandingan
- * - `'rest'`: `kind: 'rest'`, `name: 'Rest (Istirahat)'`, `durationMin: 0`, `distanceKm: 0`, `structuredSteps: []`,
- *   dengan panduan pemulihan aktif terstruktur pada `steps` & `note`
+ * - `'light'`: hitung `targetTotal` lebih dulu, buang sub-blok opsional terlarang (strides),
+ *   lalu bentuk `steps` DI DALAM anggaran `targetTotal` sehingga `sum(steps.duration) === totalDuration`
+ *   dan `Rest <= Ringan <= Normal` selalu terpenuhi.
+ *   - Sesi kualitas (Interval / Tempo / Threshold / Race Pace / TT) diturunkan ke Easy/Pemulihan.
+ *   - Sesi lari-jalan (Walk-Run) memangkas repetisi bulat di dalam blok inti tanpa merusak struktur lari-jalan.
+ *   - Sesi sangat pendek (`targetTotal < MIN_RUNNING_SESSION_MIN`) dialihkan ke Jalan Santai Z1 / saran Rest.
+ * - `'rest'`: `kind: 'rest'`, `durationMin: 0`, `distanceKm: 0`, `structuredSteps: []`.
  */
 export function buildSessionVariant(input: {
   original: PlanSession;
   mode: SleepAdaptationMode;
   hrZones: AdaptationHrZones;
   severeRecovery?: boolean;
+  maxDurationMin?: number;
+  paceOverride?: [number, number];
+  forceContinuousRecovery?: boolean;
 }): PlanSession {
   const cleanOrig = structuredClone(input.original);
   delete cleanOrig.sleepAdaptation;
@@ -1302,24 +1265,68 @@ export function buildSessionVariant(input: {
 
   // mode === 'light'
   const severeRecovery = Boolean(input.severeRecovery);
-  const origDur = cleanOrig.adjDurationMin ?? cleanOrig.durationMin;
+  const rawOrigDur = cleanOrig.adjDurationMin ?? cleanOrig.durationMin;
+  const fallbackKind: Exclude<PlanSession['kind'], 'rest'> =
+    cleanOrig.kind === 'rest' ? 'recovery' : cleanOrig.kind;
+  const origDur =
+    rawOrigDur != null && Number.isFinite(rawOrigDur) && rawOrigDur > 0
+      ? rawOrigDur
+      : PLANNED_FALLBACK_MINUTES[fallbackKind];
   const origKm = cleanOrig.distanceKm;
-  const enforceMin15 = origDur == null || origDur >= 15;
   const isHard = isHardPatternOrKind(cleanOrig);
   const isLong = !isHard && cleanOrig.kind === 'long';
-  const easyPace = deriveEasyPaceRange(cleanOrig);
-  const fallbackPaceMid = getFallbackPaceSecPerKm(cleanOrig, easyPace);
+  const walkRunRepeat = findWalkRunRepeatInfo(cleanOrig);
+  const walkRunTextSpec = !walkRunRepeat && isWalkRunSession(cleanOrig) ? parseWalkRunTextSpec(cleanOrig) : null;
+  const isWalkRun =
+    !isHard &&
+    !input.forceContinuousRecovery &&
+    (walkRunRepeat != null || walkRunTextSpec != null);
+  const origHasCadenceRepeat =
+    cleanOrig.sessionPattern === 'cadence' &&
+    Boolean(cleanOrig.structuredSteps?.some((b) => b.type === 'repeat'));
+
+  const easyPace = input.paceOverride ?? deriveEasyPaceRange(cleanOrig);
+  const fallbackPaceMid = input.paceOverride
+    ? Math.round((input.paceOverride[0] + input.paceOverride[1]) / 2)
+    : getFallbackPaceSecPerKm(cleanOrig, easyPace);
   const baseCadenceSpm = resolveEasyBaseCadence(cleanOrig);
 
-  const clampMin15 = (val: number) => (enforceMin15 ? Math.max(15, val) : Math.max(5, val));
-  const targetHr: [number, number] = isHard
+  const mainRatio = isHard
     ? severeRecovery
+      ? ADAPTATION_DURATION_RATIOS.hard.severe
+      : ADAPTATION_DURATION_RATIOS.hard.moderate
+    : isLong
+      ? severeRecovery
+        ? ADAPTATION_DURATION_RATIOS.long.severe
+        : ADAPTATION_DURATION_RATIOS.long.moderate
+      : severeRecovery
+        ? ADAPTATION_DURATION_RATIOS.easy.severe
+        : ADAPTATION_DURATION_RATIOS.easy.moderate;
+
+  // 1. Hitung targetTotal lebih dulu (tidak pernah melebihi origDur saat ratio < 1).
+  let targetDurMin = Math.max(1, Math.round(origDur * mainRatio));
+  if (origDur >= 2 && targetDurMin > Math.floor(origDur)) {
+    targetDurMin = Math.floor(origDur);
+  }
+  if (input.maxDurationMin != null && input.maxDurationMin > 0) {
+    targetDurMin = Math.min(targetDurMin, Math.round(input.maxDurationMin));
+  }
+  if (cleanOrig.kind === 'rest') {
+    targetDurMin = 0;
+  }
+
+  const isVeryShortWalkFallback = targetDurMin > 0 && targetDurMin < MIN_RUNNING_SESSION_MIN;
+
+  const targetHr: [number, number] = isVeryShortWalkFallback || severeRecovery
+    ? isHard && !isVeryShortWalkFallback && !input.forceContinuousRecovery
       ? input.hrZones.z1z2Range
-      : input.hrZones.z2Range
-    : severeRecovery
-      ? input.hrZones.z1Range
+      : input.hrZones.z1Range
+    : isHard
+      ? input.hrZones.z2Range
       : input.hrZones.z1z2Range;
+  const shortZoneLabel = formatActualZoneShortLabel(targetHr, input.hrZones);
   const zoneLabel = formatLightZoneLabel(targetHr, input.hrZones);
+
   const origHasStrides =
     STRIDE_RE.test(cleanOrig.name) ||
     cleanOrig.steps.some((st) => STRIDE_RE.test(st)) ||
@@ -1331,40 +1338,8 @@ export function buildSessionVariant(input: {
       ),
     );
 
-  const mainRatio = isHard
-    ? severeRecovery
-      ? 0.62
-      : 0.75
-    : isLong
-      ? severeRecovery
-        ? 0.68
-        : 0.78
-      : severeRecovery
-        ? 0.6
-        : 0.88;
-
-  let nextKind = cleanOrig.kind;
-  let nextName = stripStridesFromName(cleanOrig.name);
-  let nextDurationMin: number;
-  let nextDistanceKm: number | null;
-  let nextConvertedFrom = cleanOrig.convertedFrom;
-  let nextBlocks: WorkoutBlock[];
-  let removedStrides = origHasStrides;
-  let repeatChange: { from: number; to: number | null } | null = null;
-  let nextPattern: PlanSessionPattern;
-
-  const fallbackMainHint = isHard
-    ? severeRecovery
-      ? `Easy / Run-Walk ${zoneLabel} santai (pengganti sesi berat)`
-      : `Easy Run terkontrol di ${zoneLabel} (tanpa interval/lonjakan intensitas)`
-    : isLong
-      ? `Long Run dipendekkan proporsional di ${zoneLabel}`
-      : severeRecovery
-        ? 'Jog ringan atau jalan cepat Zona 1 tanpa strides'
-        : `Easy Run ringan ${zoneLabel} tanpa strides`;
-
   const origNonStrideStepNotes =
-    isHard || isLong
+    isHard || isLong || isWalkRun || isVeryShortWalkFallback
       ? []
       : stripStridesFromSteps(cleanOrig.steps)
           .filter(
@@ -1374,164 +1349,153 @@ export function buildSessionVariant(input: {
           )
           .slice(0, 2);
 
-  if (isHard) {
-    // Konversi penuh sesi berat (VO2max / Tempo / Race Pace / TT / Gladi Resik) ke Easy atau Recovery.
+  let nextKind = cleanOrig.kind;
+  let nextName = stripStridesFromName(cleanOrig.name);
+  let nextConvertedFrom = cleanOrig.convertedFrom;
+  let nextBlocks: WorkoutBlock[];
+  let removedStrides = origHasStrides;
+  let repeatChange: { from: number; to: number | null } | null = null;
+  let nextPattern: PlanSessionPattern;
+
+  const targetTotalSec = targetDurMin * 60;
+
+  if (cleanOrig.kind === 'rest') {
+    nextPattern = 'recovery';
+    nextBlocks = [];
+  } else if (isVeryShortWalkFallback) {
+    // 2a. Sesi sangat pendek (< MIN_RUNNING_SESSION_MIN) → Jalan Santai Z1 / rekomendasi Rest
+    nextKind = 'recovery';
+    if (cleanOrig.kind !== 'recovery') nextConvertedFrom = cleanOrig.kind;
+    nextPattern = 'recovery';
+    nextBlocks = buildWalkFallbackBlocks(
+      `sleep-light-${cleanOrig.date}`,
+      targetTotalSec,
+      input.hrZones.z1Range,
+      easyPace,
+    );
+    nextName = `Jalan Santai ${shortZoneLabel} · ${targetDurMin} mnt`;
+  } else if (isHard) {
+    // 2b. Sesi kualitas (Interval / Tempo / Threshold / Race Pace / TT) → downgrade penuh ke Easy / Pemulihan
     nextKind = 'recovery';
     nextConvertedFrom = cleanOrig.kind;
     nextPattern = severeRecovery ? 'recovery' : 'easy';
-    const targetDur = clampMin15(
-      origDur != null ? Math.round(origDur * mainRatio) : severeRecovery ? 20 : 24,
-    );
+    const mainHint = severeRecovery
+      ? `Pemulihan / Easy Run sangat ringan di ${zoneLabel} (pengganti sesi berat)`
+      : `Easy Run terkontrol di ${zoneLabel} (tanpa interval/lonjakan intensitas)`;
     nextBlocks = buildEasyConversionBlocks(
       `sleep-light-${cleanOrig.date}`,
-      targetDur,
+      targetDurMin,
       input.hrZones.z1Range,
       targetHr,
       easyPace,
-      fallbackMainHint,
+      mainHint,
+      QUALITY_SAFE_WARMUP_SEC,
     );
-    const blockSummary = summarizeWorkout(
-      nextBlocks,
-      input.hrZones.maxHr,
-      input.hrZones.restHr,
-      fallbackPaceMid,
-    );
-    nextDurationMin = blockSummary.durationMin > 0 ? blockSummary.durationMin : targetDur;
-    nextDistanceKm =
-      blockSummary.distanceKm > 0
-        ? blockSummary.distanceKm
-        : Math.max(1.2, Number(((nextDurationMin * 60) / fallbackPaceMid / 1000).toFixed(1)));
-    nextName = severeRecovery
-      ? `Recovery Z1–Z2 · ${Math.round(nextDurationMin)} mnt`
-      : `Easy Run Z2 · ${Math.round(nextDurationMin)} mnt`;
-  } else if (isLong) {
-    nextPattern = severeRecovery ? 'recovery' : 'long';
-    const targetDur = clampMin15(origDur != null ? Math.round(origDur * mainRatio) : 35);
-    if (!/ringan/i.test(nextName)) {
-      nextName = `${nextName} Ringan Z1–Z2`;
+    const kindWord = severeRecovery ? 'Recovery' : 'Easy Run';
+    nextName = `${kindWord} ${shortZoneLabel} · ${targetDurMin} mnt`;
+  } else if (isWalkRun) {
+    // 2c. Walk-Run (lari-jalan) → pangkas siklus repetisi bulat di dalam anggaran tanpa menghapus struktur lari-jalan
+    nextPattern = severeRecovery || cleanOrig.sessionPattern === 'recovery' ? 'recovery' : 'easy';
+    const origCount = walkRunRepeat?.count ?? walkRunTextSpec?.count ?? 4;
+    const origWorkSec = walkRunRepeat?.workStep.durationValue ?? walkRunTextSpec?.workSec ?? 60;
+    const origWalkSec = walkRunRepeat?.walkStep.durationValue ?? walkRunTextSpec?.walkSec ?? 120;
+    const wr = buildWalkRunBlocksWithinBudget({
+      prefix: `sleep-light-${cleanOrig.date}`,
+      targetTotalSec,
+      origCount,
+      workSec: origWorkSec,
+      walkSec: origWalkSec,
+      hrZones: input.hrZones,
+      targetHr,
+      easyPace,
+      severeRecovery,
+    });
+    nextBlocks = wr.blocks;
+    if (wr.nextCount !== origCount) {
+      repeatChange = { from: origCount, to: wr.nextCount };
     }
-    const adapted = cleanOrig.structuredSteps?.length
-      ? adaptBlocksForLightMode({
-          blocks: cleanOrig.structuredSteps,
-          sessionName: cleanOrig.name,
-          sessionKind: cleanOrig.kind,
-          hrZones: input.hrZones,
-          targetHr,
-          mainRatio,
-          severeRecovery,
-          stripStrides: true,
-          prefix: `sleep-light-${cleanOrig.date}`,
-          easyPace,
-        })
-      : null;
-    if (adapted) {
-      removedStrides = removedStrides || adapted.removedStrides;
-      repeatChange = adapted.repeatChange;
+    const repRe = new RegExp(`\\b${origCount}\\s*[×x]`, 'i');
+    if (repRe.test(nextName)) {
+      nextName = nextName.replace(repRe, `${wr.nextCount}×`);
     }
-    nextBlocks =
-      adapted && adapted.blocks.length > 0
-        ? ensureWarmupCooldownStages(
-            adapted.blocks,
-            `sleep-light-${cleanOrig.date}`,
-            input.hrZones,
-            targetHr,
-            targetDur,
-            fallbackMainHint,
-          )
-        : buildEasyConversionBlocks(
-            `sleep-light-${cleanOrig.date}`,
-            targetDur,
-            input.hrZones.z1Range,
-            targetHr,
-            easyPace,
-            fallbackMainHint,
-          );
-    const blockSummary = summarizeWorkout(
-      nextBlocks,
-      input.hrZones.maxHr,
-      input.hrZones.restHr,
-      fallbackPaceMid,
-    );
-    nextDurationMin = blockSummary.durationMin > 0 ? blockSummary.durationMin : targetDur;
-    nextDistanceKm =
-      blockSummary.distanceKm > 0
-        ? blockSummary.distanceKm
-        : origKm != null
-          ? Math.max(2.0, Math.round(origKm * mainRatio * 10) / 10)
-          : null;
+    if (!/ringan|pemulihan/i.test(nextName)) {
+      nextName = `${nextName} · ${shortZoneLabel}`;
+    }
   } else {
-    // recovery / easy / easy_strides / cadence / strides
-    nextPattern =
-      severeRecovery || cleanOrig.sessionPattern === 'recovery' ? 'recovery' : 'easy';
-    const targetDur = clampMin15(
-      origDur != null
-        ? severeRecovery
-          ? Math.min(25, Math.round(origDur * mainRatio))
-          : Math.round(origDur * mainRatio)
-        : severeRecovery
-          ? 20
-          : 25,
+    // 2d. Easy / Recovery / Easy+Strides / Cadence / Long Run (time-based budget ketat)
+    nextPattern = isLong
+      ? severeRecovery
+        ? 'recovery'
+        : 'long'
+      : severeRecovery || cleanOrig.sessionPattern === 'recovery'
+        ? 'recovery'
+        : 'easy';
+    if (origHasCadenceRepeat) {
+      const cadRep = cleanOrig.structuredSteps?.find((b) => b.type === 'repeat');
+      if (cadRep && cadRep.type === 'repeat') {
+        repeatChange = { from: cadRep.count, to: null };
+      }
+    }
+    const mainHint = isLong
+      ? `Long Run dipendekkan proporsional di ${zoneLabel}`
+      : severeRecovery
+        ? `Jog ringan / jalan cepat ${zoneLabel}${origHasStrides ? ' tanpa strides' : ''}`
+        : `Easy Run ringan ${zoneLabel}${origHasStrides ? ' tanpa strides' : ''}`;
+    const mainNote =
+      origNonStrideStepNotes.length > 0
+        ? `${mainHint} · ${origNonStrideStepNotes[0]}`
+        : mainHint;
+
+    nextBlocks = buildEasyConversionBlocks(
+      `sleep-light-${cleanOrig.date}`,
+      targetDurMin,
+      input.hrZones.z1Range,
+      targetHr,
+      easyPace,
+      mainNote,
     );
-    if (severeRecovery) {
-      nextName = /ringan|pemulihan/i.test(nextName) ? nextName : `${nextName} · Pemulihan Z1`;
+
+    const origWasWalkRun = !isHard && (walkRunRepeat != null || walkRunTextSpec != null || isWalkRunSession(cleanOrig));
+    if (isLong) {
+      if (severeRecovery) {
+        nextKind = 'recovery';
+        nextConvertedFrom = cleanOrig.kind;
+      }
+      nextName = /ringan/i.test(nextName) ? nextName : `${nextName} Ringan ${shortZoneLabel}`;
+    } else if (origWasWalkRun && input.forceContinuousRecovery) {
+      nextName = `Recovery ${shortZoneLabel} · ${targetDurMin} mnt`;
+    } else if (severeRecovery) {
+      nextName = /ringan|pemulihan/i.test(nextName)
+        ? nextName
+        : `${nextName} · Pemulihan ${shortZoneLabel}`;
     } else if (!/ringan/i.test(nextName)) {
       nextName = `${nextName} Ringan`;
     }
-    const adapted = cleanOrig.structuredSteps?.length
-      ? adaptBlocksForLightMode({
-          blocks: cleanOrig.structuredSteps,
-          sessionName: cleanOrig.name,
-          sessionKind: cleanOrig.kind,
-          hrZones: input.hrZones,
-          targetHr,
-          mainRatio,
-          severeRecovery,
-          stripStrides: true,
-          flattenCadenceRepeats: cleanOrig.sessionPattern === 'cadence',
-          prefix: `sleep-light-${cleanOrig.date}`,
-          easyPace,
-        })
-      : null;
-    if (adapted) {
-      removedStrides = removedStrides || adapted.removedStrides;
-      repeatChange = adapted.repeatChange;
-    }
-    const mainNote =
-      origNonStrideStepNotes.length > 0
-        ? `${fallbackMainHint} · ${origNonStrideStepNotes[0]}`
-        : fallbackMainHint;
-    nextBlocks =
-      adapted && adapted.blocks.length > 0
-        ? ensureWarmupCooldownStages(
-            adapted.blocks,
-            `sleep-light-${cleanOrig.date}`,
-            input.hrZones,
-            targetHr,
-            targetDur,
-            mainNote,
-          )
-        : buildEasyConversionBlocks(
-            `sleep-light-${cleanOrig.date}`,
-            targetDur,
-            input.hrZones.z1Range,
-            targetHr,
-            easyPace,
-            mainNote,
-          );
-    const blockSummary = summarizeWorkout(
-      nextBlocks,
-      input.hrZones.maxHr,
-      input.hrZones.restHr,
-      fallbackPaceMid,
-    );
-    nextDurationMin = blockSummary.durationMin > 0 ? blockSummary.durationMin : targetDur;
-    nextDistanceKm =
-      blockSummary.distanceKm > 0
-        ? blockSummary.distanceKm
-        : origKm != null
-          ? Math.max(1.0, Math.round(origKm * mainRatio * 10) / 10)
-          : null;
   }
+
+  // 3. Hitung ulang durasi & jarak final LANGSUNG dari array structuredSteps final yang sama.
+  const exactTotalSec = sumBlocksDurationSec(nextBlocks, fallbackPaceMid);
+  const blockSummary = summarizeWorkout(
+    nextBlocks,
+    input.hrZones.maxHr,
+    input.hrZones.restHr,
+    fallbackPaceMid,
+  );
+  const nextDurationMin =
+    exactTotalSec > 0 ? Math.max(1, Math.round(exactTotalSec / 60)) : 0;
+  let nextDistanceKm: number | null =
+    nextBlocks.length === 0
+      ? 0
+      : blockSummary.distanceKm > 0
+        ? blockSummary.distanceKm
+        : origKm != null && origDur > 0
+          ? Number(((origKm * nextDurationMin) / origDur).toFixed(1))
+          : null;
+  if (origKm != null && nextDistanceKm != null && nextDistanceKm > origKm) {
+    nextDistanceKm = origKm;
+  }
+
+  const cutPct = computeActualCutPct(origDur, nextDurationMin);
 
   const regeneratedGuidance = buildPatternGuidance({
     pattern: nextPattern,
@@ -1571,17 +1535,18 @@ export function buildSessionVariant(input: {
     ...extraNonStrideGuidance,
   ]);
 
-  // Ringkasan perubahan eksplisit (durasi / jarak / repetisi / strides / zona HR)
+  // 4. Ringkasan perubahan dinamis dari hasil steps & faktor efektif aktual
   const diffParts: string[] = [];
-  if (isHard) {
-    diffParts.push(
-      nextPattern === 'recovery'
-        ? 'Dialihkan penuh ke Recovery Z1–Z2'
-        : 'Dialihkan penuh ke Easy Run Z2',
-    );
+  if (isVeryShortWalkFallback) {
+    diffParts.push(`Di bawah ${MIN_RUNNING_SESSION_MIN} mnt → dialihkan ke Jalan Santai ${shortZoneLabel} atau pilih Rest`);
+  } else if (isHard) {
+    const targetKindLabel = severeRecovery ? `Recovery ${shortZoneLabel}` : `Easy Run ${shortZoneLabel}`;
+    diffParts.push(`Dialihkan penuh ke ${targetKindLabel}`);
   }
-  if (origDur != null && Math.round(origDur) !== Math.round(nextDurationMin)) {
-    diffParts.push(`Durasi ${Math.round(origDur)} mnt → ${Math.round(nextDurationMin)} mnt`);
+  if (rawOrigDur != null && Math.round(rawOrigDur) !== Math.round(nextDurationMin)) {
+    diffParts.push(
+      `Durasi ${Math.round(rawOrigDur)} mnt → ${Math.round(nextDurationMin)} mnt${cutPct > 0 ? ` (-${cutPct}%)` : ''}`,
+    );
   } else {
     diffParts.push(`Durasi ${Math.round(nextDurationMin)} mnt`);
   }
@@ -1596,7 +1561,7 @@ export function buildSessionVariant(input: {
     diffParts.push(
       repeatChange.to != null
         ? `Inti ${repeatChange.from} rep → ${repeatChange.to} rep`
-        : `Inti ${repeatChange.from} rep → Easy/Run-Walk`,
+        : `Inti ${repeatChange.from} rep → Easy kontinu`,
     );
   }
   if (removedStrides) {
@@ -1605,7 +1570,7 @@ export function buildSessionVariant(input: {
   diffParts.push(`HR dijaga di ${zoneLabel}`);
 
   const changeComparison = `Catatan: Penyesuaian Ringan — ${diffParts.join(' · ')}.`;
-  const safeExtraNotes = isHard || isLong ? [] : filterSafeEasyNoteLines(cleanOrig.note);
+  const safeExtraNotes = isHard || isLong || isVeryShortWalkFallback ? [] : filterSafeEasyNoteLines(cleanOrig.note);
   const finalNote =
     safeExtraNotes.length > 0
       ? [changeComparison, ...safeExtraNotes].join('\n')
@@ -1712,22 +1677,30 @@ export function decideSleepAdaptationMode(input: {
 
   if (sleepStatus === 'low') {
     if (isKeySession) {
+      const cutPct = Math.round(
+        (1 -
+          (targetSession.kind === 'long'
+            ? ADAPTATION_DURATION_RATIOS.long.moderate
+            : ADAPTATION_DURATION_RATIOS.hard.moderate)) *
+          100,
+      );
       return {
         mode: 'light',
         allowSwap: false,
         severeRecovery: sleepDebt.sleepDebtActive,
         reason: sleepDebt.sleepDebtActive
-          ? 'Tidur 5–6 jam dengan utang tidur 3 hari aktif: sesi kunci diturunkan ke Z1–Z2 ringan.'
-          : 'Tidur 5–6 jam: sesi kunci diringankan ke Easy Z1–Z2 tanpa beban intensitas tinggi.',
+          ? 'Tidur 5–6 jam dengan utang tidur 3 hari aktif: sesi kunci diturunkan ke pemulihan ringan.'
+          : `Tidur 5–6 jam: sesi kunci diringankan (target sekitar -${cutPct}%) tanpa beban intensitas tinggi.`,
       };
     }
+    const easyCutPct = Math.round((1 - ADAPTATION_DURATION_RATIOS.easy.moderate) * 100);
     return {
       mode: 'light',
       allowSwap: false,
       severeRecovery: sleepDebt.sleepDebtActive,
       reason: sleepDebt.sleepDebtActive
-        ? 'Utang tidur ≥2 hari (3 hari terakhir): Easy Run dipangkas ringan & dikunci Z1–Z2.'
-        : 'Tidur 5–6 jam: Easy Run diringankan -12% di Z1–Z2 tanpa strides.',
+        ? 'Utang tidur ≥2 hari (3 hari terakhir): Easy Run dipangkas ringan ke zona pemulihan.'
+        : `Tidur 5–6 jam: Easy Run diringankan (target sekitar -${easyCutPct}%) tanpa strides.`,
     };
   }
 
@@ -1750,8 +1723,7 @@ export function decideSleepAdaptationMode(input: {
   } else {
     desiredMode = 'light';
     allowSwap = false;
-    reason =
-      'Tidur pendek (<5 jam): sesi diringankan ke Pemulihan Z1 (min 15 mnt) tanpa hutang km.';
+    reason = `Tidur pendek (<5 jam): sesi diringankan ke Pemulihan Z1 (jalan santai/Rest bila < ${MIN_RUNNING_SESSION_MIN} mnt).`;
   }
 
   if (dualGuard.cautionLowBaseline && desiredMode === 'rest') {
@@ -2828,7 +2800,19 @@ export function applyAdaptiveSleepSchedule(input: {
   const targetMode: SleepAdaptationMode = input.modeOverride ?? autoDecision.mode;
   const source: SleepAdaptationMeta['source'] = input.modeOverride ? 'manual_override' : 'auto';
 
+  const sleepContextLabel =
+    effectiveSleep === 'short'
+      ? 'tidur Pendek (<5 jam)'
+      : effectiveSleep === 'low'
+        ? 'tidur Kurang (5–6 jam)'
+        : null;
+
   if (targetMode === 'normal') {
+    const normalReason = input.modeOverride
+      ? sleepContextLabel
+        ? `Override manual ke Normal aktif (mengesampingkan penyesuaian otomatis ${sleepContextLabel}).`
+        : 'Mode dikembalikan ke jadwal Normal.'
+      : autoDecision.reason;
     return {
       state: workingState,
       changed: reverted.revertedAny || workingState !== input.state,
@@ -2836,7 +2820,7 @@ export function applyAdaptiveSleepSchedule(input: {
       mode: 'normal',
       adaptedSession: restoredForReturn,
       swappedWithDate: null,
-      reason: input.modeOverride ? 'Mode dikembalikan ke jadwal Normal.' : autoDecision.reason,
+      reason: normalReason,
       blockedByGuard: null,
       dualGuard,
       sleepDebt,
@@ -2916,26 +2900,39 @@ export function applyAdaptiveSleepSchedule(input: {
     }
   }
 
-  let finalReason = input.modeOverride
-    ? targetMode === 'light'
-      ? 'Mode Ringan dipilih manual: beban dipangkas ke Z1–Z2 tanpa strides.'
-      : swappedWithDate
-        ? `Mode Rest dipilih manual: hari ini istirahat & sesi kunci digeser ke ${swappedWithDate}.`
-        : 'Mode Rest dipilih manual: hari ini istirahat penuh tanpa hutang km.'
-    : autoDecision.reason;
-
-  if (!input.modeOverride && targetMode === 'rest' && autoDecision.allowSwap) {
-    finalReason = swappedWithDate
-      ? `Tidur pendek (<5 jam): hari ini Rest & sesi kunci dipindah aman ke ${swappedWithDate} (tanpa hutang km).`
-      : 'Tidur pendek (<5 jam): tidak ada slot swap aman (+1..+3 hr, ≥48j, >H-4); dialihkan ke Rest tanpa hutang km.';
-  }
-
   const variant = buildSessionVariant({
     original: canonicalOriginal,
     mode: targetMode,
     hrZones,
     severeRecovery: autoDecision.severeRecovery,
   });
+
+  const variantZoneTag = variant.hr ? formatActualZoneShortLabel(variant.hr, hrZones) : 'Z1';
+  const variantOrigDur = canonicalOriginal.adjDurationMin ?? canonicalOriginal.durationMin;
+  const variantCutPct = computeActualCutPct(variantOrigDur, variant.durationMin ?? 0);
+  const cutSuffix = variantCutPct > 0 ? ` (-${variantCutPct}%)` : '';
+
+  let finalReason = input.modeOverride
+    ? targetMode === 'light'
+      ? sleepContextLabel
+        ? `Override manual ke Ringan aktif saat ${sleepContextLabel}: disesuaikan ke ${variantZoneTag}${cutSuffix} tanpa strides.`
+        : `Mode Ringan dipilih manual: beban dipangkas ke ${variantZoneTag}${cutSuffix} tanpa strides.`
+      : swappedWithDate
+        ? sleepContextLabel
+          ? `Override manual ke Rest aktif saat ${sleepContextLabel}: hari ini istirahat & sesi kunci digeser ke ${swappedWithDate}.`
+          : `Mode Rest dipilih manual: hari ini istirahat & sesi kunci digeser ke ${swappedWithDate}.`
+        : sleepContextLabel
+          ? `Override manual ke Rest aktif saat ${sleepContextLabel}: hari ini istirahat penuh tanpa hutang km.`
+          : 'Mode Rest dipilih manual: hari ini istirahat penuh tanpa hutang km.'
+    : autoDecision.reason;
+
+  if (!input.modeOverride && targetMode === 'rest' && autoDecision.allowSwap) {
+    finalReason = swappedWithDate
+      ? `Tidur pendek (<5 jam): hari ini Rest & sesi kunci dipindah aman ke ${swappedWithDate} (tanpa hutang km).`
+      : 'Tidur pendek (<5 jam): tidak ada slot swap aman (+1..+3 hr, ≥48j, >H-4); dialihkan ke Rest tanpa hutang km.';
+  } else if (!input.modeOverride && targetMode === 'light' && sleepContextLabel && variantCutPct > 0) {
+    finalReason = `${sleepContextLabel === 'tidur Pendek (<5 jam)' ? 'Tidur pendek (<5 jam)' : 'Tidur 5–6 jam'}: disesuaikan ke ${variantZoneTag} (${variant.durationMin} mnt, -${variantCutPct}%) tanpa strides.`;
+  }
 
   const cleanSnap = structuredClone(canonicalOriginal);
   delete cleanSnap.sleepAdaptation;
@@ -3088,50 +3085,34 @@ export function projectAcwrForAdaptiveMode(input: {
   let targetSessionTrimp = 0;
   if (input.targetSession && input.targetDate && !(input.targetDate === todayIso && todayHasRecordedRun)) {
     const canonical = getCanonicalOriginal(input.targetSession);
+    const defaultPace = input.easyPaceSecPerKm ?? 420;
+    const normalTrimp =
+      canonical.kind === 'rest'
+        ? 0
+        : canonical.structuredSteps && canonical.structuredSteps.length > 0
+          ? estimateTrimpFromBlocks(canonical.structuredSteps, hrBounds, defaultPace, canonical.kind)
+          : estimatePlannedSessionTrimpV2(canonical, hrBounds, input.easyPaceSecPerKm);
     if (input.mode === 'rest') {
       targetSessionTrimp = 0;
     } else if (input.mode === 'normal') {
-      targetSessionTrimp = estimatePlannedSessionTrimpV2(
-        canonical,
-        hrBounds,
-        input.easyPaceSecPerKm,
-      );
+      targetSessionTrimp = normalTrimp;
     } else {
-      const normalTrimp = estimatePlannedSessionTrimpV2(
-        canonical,
-        hrBounds,
-        input.easyPaceSecPerKm,
-      );
       const lightVariant = buildSessionVariant({
         original: canonical,
         mode: 'light',
         hrZones,
         severeRecovery: input.severeRecovery,
       });
-      const rawLightTrimp = estimatePlannedSessionTrimpV2(
-        lightVariant,
-        hrBounds,
-        input.easyPaceSecPerKm,
-      );
-      if (lightVariant.hr && normalTrimp > 0) {
-        const durMin = lightVariant.adjDurationMin ?? lightVariant.durationMin ?? 20;
-        const midHr = Math.round((lightVariant.hr[0] + lightVariant.hr[1]) / 2);
-        const hrWeightedTrimp = calcZoneWeightedTrimpV2(
-          {
-            durationSec: Math.round(durMin * 60),
-            workoutType: lightVariant.kind === 'long' ? 'long_run' : 'easy',
-            avgHr: midHr,
-            hrZonePct: undefined,
-            laps: [],
-            rpe: null,
-          },
-          hrBounds,
-        );
-        targetSessionTrimp = Math.min(rawLightTrimp, hrWeightedTrimp, normalTrimp * 0.85);
-      } else {
-        targetSessionTrimp = rawLightTrimp;
-      }
-      targetSessionTrimp = normalTrimp > 0 ? Math.min(targetSessionTrimp, normalTrimp) : 0;
+      const blockTrimp =
+        lightVariant.structuredSteps && lightVariant.structuredSteps.length > 0
+          ? estimateTrimpFromBlocks(
+              lightVariant.structuredSteps,
+              hrBounds,
+              defaultPace,
+              lightVariant.kind,
+            )
+          : estimatePlannedSessionTrimpV2(lightVariant, hrBounds, input.easyPaceSecPerKm);
+      targetSessionTrimp = normalTrimp > 0 ? Math.max(0, Math.min(blockTrimp, normalTrimp)) : 0;
     }
   }
 

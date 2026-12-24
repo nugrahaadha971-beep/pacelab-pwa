@@ -296,7 +296,7 @@ export function calcZoneWeightedTrimpV2(
   return Number.isFinite(val) && val > 0 ? val : 0;
 }
 
-const PLANNED_FALLBACK_MINUTES: Record<Exclude<PlanSession['kind'], 'rest'>, number> = {
+export const PLANNED_FALLBACK_MINUTES: Record<Exclude<PlanSession['kind'], 'rest'>, number> = {
   recovery: 25,
   speed: 35,
   long: 50,
