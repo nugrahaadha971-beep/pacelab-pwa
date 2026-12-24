@@ -472,7 +472,7 @@ export default function TargetLomba({
         return;
       }
       setSavedNotice(
-        `Target aktif disimpan: ${nextTargetDistance} · ${strategy.targetClockLabel} (${fmtPace(roadmap.targetPaceSecPerKm)} /km).`,
+        `Target aktif disimpan: ${nextTargetDistance} · ${formatSplitClock(strategy.targetSeconds)} (${fmtPace(roadmap.targetPaceSecPerKm)} /km).`,
       );
       onSaved();
     } catch (err) {
@@ -556,12 +556,12 @@ export default function TargetLomba({
 
   const currentBadgeTone = hasPredData
     ? predictionPack.base5K.usedRunWalkFallback || predictionPack.base5K.usedFallbackHistory
-      ? 'border-amber-400/35 bg-amber-400/10 text-amber-300'
+      ? 'border-amber-400/25 bg-amber-400/[0.06] text-amber-200/90'
       : (activeScaledPrediction.confidence ?? predictionPack.base5K.confidence) === 'tinggi'
-        ? 'border-sky-400/30 bg-sky-400/10 text-sky-300'
-        : 'border-amber-400/30 bg-amber-400/10 text-amber-300'
+        ? 'border-sky-400/25 bg-sky-400/[0.06] text-sky-200/90'
+        : 'border-amber-400/25 bg-amber-400/[0.06] text-amber-200/90'
     : workouts.length > 0
-      ? 'border-amber-400/30 bg-amber-400/10 text-amber-300'
+      ? 'border-amber-400/25 bg-amber-400/[0.06] text-amber-200/90'
       : 'border-white/10 bg-[#121216] text-zinc-400';
 
   const predSec = activeScaledPrediction.estimatedSec;
@@ -593,15 +593,15 @@ export default function TargetLomba({
         subtitle="Target aktif dan progres kemampuan saat ini"
       />
 
-      {/* 1. KARTU HERO ATAS — TARGET AKTIF (Penuh, border lime tipis) */}
+      {/* 1. KARTU HERO ATAS — TARGET AKTIF (Elevated surface, border lime + subtle radial glow) */}
       <section
         aria-label="Target aktif"
-        className="sport-card border-[#C6F432]/40 bg-[#C6F432]/[0.03] p-4 sm:p-5"
+        className="target-hero-card p-4 sm:p-5"
       >
         {/* Baris Atas: badge TARGET AKTIF di kiri + tombol Ubah Target di kanan */}
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold tracking-wider text-zinc-300 uppercase">
-            <Target size={13} className="shrink-0 text-zinc-300" aria-hidden />
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold tracking-wider text-[#C6F432] uppercase">
+            <Target size={13} strokeWidth={2} className="shrink-0 text-[#C6F432]" aria-hidden />
             <span className="break-words">
               {isModified ? 'SIMULASI TARGET' : 'TARGET AKTIF'}
             </span>
@@ -610,38 +610,52 @@ export default function TargetLomba({
           <button
             type="button"
             onClick={() => setShowTargetEditor(true)}
-            className="inline-flex min-h-[34px] shrink-0 items-center justify-center rounded-xl border border-white/[0.14] bg-white/[0.04] px-3 text-xs font-bold text-zinc-100 transition hover:border-[#C8F52E]/60 hover:text-[#C8F52E] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-xl border border-white/[0.14] bg-white/[0.05] px-3 text-xs font-semibold text-zinc-100 transition hover:border-[#C6F432]/50 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
           >
             Ubah Target
           </button>
         </div>
 
-        {/* Konten Utama */}
-        <div className="mt-3.5">
-          <div className="font-mono text-3xl font-extrabold leading-tight tracking-tight tabular-nums text-white sm:text-4xl">
-            {activeDistanceLabel} · {strategy.targetClockLabel}
-          </div>
-          <div className="mt-1.5 font-mono text-sm font-semibold tabular-nums text-zinc-200">
-            {fmtPace(roadmap.targetPaceSecPerKm)} /km
-            <span aria-hidden className="mx-1.5 text-zinc-500">
-              ·
+        {/* Konten Utama: Pill Jarak Lime + Angka Waktu Besar (MM:SS jika < 1 jam, H:MM:SS jika >= 1 jam) */}
+        <div className="mt-4">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <span className="inline-flex shrink-0 items-center rounded-lg bg-[#C6F432] px-2.5 py-1 font-mono text-sm font-extrabold tracking-tight text-[#09090B]">
+              {activeDistanceLabel}
             </span>
-            {evaluation.targetVdot != null
-              ? `VDOT ${dec(evaluation.targetVdot, 1)}`
-              : `${dec(strategy.distanceKm, 1)} km`}
+            <span className="font-mono text-4xl font-extrabold leading-none tracking-tight tabular-nums text-white sm:text-5xl">
+              {formatSplitClock(strategy.targetSeconds)}
+            </span>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-zinc-100">
+              {fmtPace(roadmap.targetPaceSecPerKm)} /km
+            </span>
+            <span className="inline-flex items-center rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-zinc-200">
+              {evaluation.targetVdot != null
+                ? `VDOT ${dec(evaluation.targetVdot, 1)}`
+                : `${dec(strategy.distanceKm, 1)} km`}
+            </span>
           </div>
         </div>
 
         {/* Baris Bawah: Tanggal Lomba + Hitung Mundur (klik buka TargetRaceModal) */}
-        <div className="mt-3.5 border-t border-white/[0.08] pt-3">
-          <button
-            type="button"
-            onClick={() => setShowTargetEditor(true)}
-            className="inline-flex min-h-[36px] items-center gap-2 rounded-xl border border-white/10 bg-[#09090B]/60 px-3 text-xs font-semibold text-zinc-200 transition hover:border-[#C8F52E]/50 hover:text-[#C8F52E] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
-          >
-            <Calendar size={13} className="shrink-0 text-zinc-300" aria-hidden />
-            <span className="tabular-nums">{targetDateLabel}</span>
-          </button>
+        <div className="mt-4 border-t border-white/[0.08] pt-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            <button
+              type="button"
+              onClick={() => setShowTargetEditor(true)}
+              className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-[#C6F432]/45 bg-[#C6F432]/[0.09] px-3 text-xs font-bold text-[#C6F432] transition hover:border-[#C6F432]/65 hover:bg-[#C6F432]/[0.15] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            >
+              <Calendar size={13} strokeWidth={2} className="shrink-0 text-[#C6F432]" aria-hidden />
+              <span className="tabular-nums">{targetDateLabel}</span>
+            </button>
+            {profile.targetRaceDate <= 0 && (
+              <span className="min-w-0 text-[11px] leading-snug text-zinc-400">
+                Tentukan hari lomba untuk hitung mundur &amp; fase taper.
+              </span>
+            )}
+          </div>
         </div>
       </section>
 
@@ -715,7 +729,7 @@ export default function TargetLomba({
 
           <div className="flex flex-wrap items-center gap-2">
             <span
-              className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-bold ${currentBadgeTone}`}
+              className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-semibold ${currentBadgeTone}`}
             >
               {currentStatusBadge}
             </span>
@@ -873,10 +887,10 @@ export default function TargetLomba({
             <ul className="space-y-2">
               {evaluation.assets.map((asset) => (
                 <li key={asset.label} className="text-xs">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-semibold text-zinc-200">{asset.label}</span>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+                    <span className="min-w-0 font-semibold text-zinc-200">{asset.label}</span>
                     <span
-                      className={`font-mono text-xs font-bold tabular-nums ${
+                      className={`shrink-0 font-mono text-xs font-bold tabular-nums ${
                         asset.positive ? 'text-emerald-300' : 'text-zinc-300'
                       }`}
                     >
@@ -1256,7 +1270,9 @@ export default function TargetLomba({
                     {roadmap.steppingStoneLabel}
                   </strong>{' '}
                   sebelum mengejar penuh{' '}
-                  <strong className="font-mono text-white">{strategy.targetClockLabel}</strong>.
+                  <strong className="font-mono text-white">
+                    {formatSplitClock(strategy.targetSeconds)}
+                  </strong>.
                 </p>
               )}
 

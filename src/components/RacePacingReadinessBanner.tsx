@@ -104,7 +104,7 @@ export default function RacePacingReadinessBanner({
 
               {readiness.speedProof && (
                 <p className="rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
-                  <strong className="text-white">Speed Proof (28h): </strong>
+                  <strong className="text-white">Speed Proof (28 hari): </strong>
                   {readiness.speedProof.evidenceSummary}
                 </p>
               )}
@@ -175,7 +175,7 @@ export default function RacePacingReadinessBanner({
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-[11px] text-zinc-400">Speed Proof (28h)</dt>
+                  <dt className="text-[11px] text-zinc-400">Speed Proof (28 hari)</dt>
                   <dd
                     className={`mt-0.5 text-xs font-bold ${
                       readiness.speedProof?.passed ? 'text-[#BEF264]' : 'text-amber-300'
@@ -224,7 +224,7 @@ export default function RacePacingReadinessBanner({
                       </span>
                     )}
                     <span className="font-mono text-[11px] tabular-nums text-zinc-300">
-                      {readiness.validSessionCount} sesi (42h)
+                      {readiness.validSessionCount} sesi (42 hari)
                     </span>
                   </div>
                 </div>

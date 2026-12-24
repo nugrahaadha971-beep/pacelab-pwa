@@ -61,6 +61,13 @@ h1, h2, h3 {
       linear-gradient(160deg, #1d2316 0%, #161918 60%, #141716 100%);
     border: 1px solid rgba(190, 242, 100, 0.35);
   }
+  .target-hero-card {
+    @apply rounded-2xl;
+    background:
+      radial-gradient(circle at top left, rgba(198, 244, 50, 0.11), transparent 58%),
+      linear-gradient(155deg, #1b1e16 0%, #17171b 52%, #151518 100%);
+    border: 1px solid rgba(198, 244, 50, 0.42);
+  }
   .finish-hero-glow {
     @apply rounded-3xl;
     background:

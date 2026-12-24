@@ -297,7 +297,7 @@ export function evaluateTargetFromHistory(
     value:
       runs42.length > 0
         ? `${dec(sessionsPerWeek42, 1)} sesi/mgg · ${dec(weeklyKm42, 1)} km/mgg`
-        : '0 sesi (42h)',
+        : '0 sesi (42 hari)',
     detail:
       sessionsPerWeek42 >= 2.5
         ? 'Frekuensi latihan rutin menjaga adaptasi otot dan jantung.'
@@ -306,7 +306,7 @@ export function evaluateTargetFromHistory(
   };
 
   const longestAsset: HistoryAssetItem = {
-    label: 'Lari Terpanjang (90h)',
+    label: 'Lari Terpanjang (90 hari)',
     value: longestRun90Km > 0 ? `${dec(longestRun90Km, 1)} km` : 'Belum ada',
     detail: !distanceShort
       ? `Sudah melampaui ambang fondasi ${dec(neededLongestKm, 1)} km untuk ${input.distanceLabel}.`
@@ -353,13 +353,13 @@ export function evaluateTargetFromHistory(
         id: 'pace_gap',
         title: 'Celah Kecepatan vs Riwayat Terbaik',
         severity: gapVsBest < -25 ? 'alert' : 'warn',
-        detail: `Target ${fmtPace(targetPaceSec)} /km masih ${Math.abs(Math.round(gapVsBest))} dtk/km lebih cepat dari pace terbaik 90h (${fmtPace(fastestRecentPaceSec)} /km).`,
+        detail: `Target ${fmtPace(targetPaceSec)} /km masih ${Math.abs(Math.round(gapVsBest))} dtk/km lebih cepat dari pace terbaik 90 hari terakhir (${fmtPace(fastestRecentPaceSec)} /km).`,
       });
     } else {
       assets.push({
         label: 'Kecepatan Dasar Terbukti',
         value: `${fmtPace(fastestRecentPaceSec)} /km`,
-        detail: `Pace terbaik 90h sudah menyentuh atau melampaui pace target (${fmtPace(targetPaceSec)} /km).`,
+        detail: `Pace terbaik 90 hari terakhir sudah menyentuh atau melampaui pace target (${fmtPace(targetPaceSec)} /km).`,
         positive: true,
       });
     }
@@ -371,7 +371,7 @@ export function evaluateTargetFromHistory(
       id: 'distance_readiness',
       title: 'Jarak Maksimum Belum Mencukupi',
       severity: longestRun90Km < neededLongestKm * 0.65 ? 'alert' : 'warn',
-      detail: `Jarak terpanjang 90h (${dec(longestRun90Km, 1)} km) belum mencapai ${dec(neededLongestKm, 1)} km yang ideal untuk menuntaskan ${input.distanceLabel} dengan kuat.`,
+      detail: `Jarak terpanjang 90 hari terakhir (${dec(longestRun90Km, 1)} km) belum mencapai ${dec(neededLongestKm, 1)} km yang ideal untuk menuntaskan ${input.distanceLabel} dengan kuat.`,
     });
   }
 
