@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { BarChart3, HelpCircle, History } from 'lucide-react';
 import type { AchievementStatus } from '../analytics/achievements';
-import type { UserProfile, Workout } from '../analytics/types';
+import type { PlanSession, UserProfile, Workout } from '../analytics/types';
 import Analitik from './Analitik';
 import GlossarySheet from './GlossarySheet';
 import Riwayat from './Riwayat';
@@ -11,6 +11,7 @@ export type StatistikSubTab = 'analitik' | 'riwayat';
 interface StatistikProps {
   profile: UserProfile;
   workouts: Workout[];
+  plannedSessions?: ReadonlyArray<PlanSession>;
   achievements?: ReadonlyArray<AchievementStatus>;
   reload: () => void;
   subTab: StatistikSubTab;
@@ -21,6 +22,7 @@ interface StatistikProps {
 export default function Statistik({
   profile,
   workouts,
+  plannedSessions,
   reload,
   subTab,
   onSubTabChange,
@@ -95,6 +97,7 @@ export default function Statistik({
         <Analitik
           profile={profile}
           workouts={workouts}
+          plannedSessions={plannedSessions}
           embedded
           onOpenGlossary={openGlossary}
           onNavigateToTarget={onNavigateToTarget}

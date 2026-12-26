@@ -165,6 +165,9 @@ export function isTodaySessionDone(
 ): boolean {
   if (session.kind === 'rest') return false;
   const meta = state.sessionMeta?.[session.id];
+  if (meta?.manualUnchecked && !state.done?.[session.id]) {
+    return false;
+  }
   if (
     session.status === 'completed' ||
     Boolean(session.completedWorkoutId) ||
@@ -282,8 +285,9 @@ export function resolveScheduleItems(
       sessionsByDate.get(merged.date) ?? [merged],
     );
     const hasDoneFlag = Boolean(state.done[merged.id]);
+    const isManualUnchecked = Boolean(meta?.manualUnchecked) && !hasDoneFlag;
 
-    if (matched || hasDoneFlag) {
+    if (!isManualUnchecked && (matched || hasDoneFlag)) {
       if (merged.status !== 'skipped_safe' || matched?.linkedScheduleId === merged.id || hasDoneFlag) {
         return {
           ...merged,
@@ -312,6 +316,7 @@ export function syncMissedSchedules(
   todayIso: IsoDate,
   workouts: readonly Workout[] = [],
   doneMap: Readonly<Record<string, true>> = {},
+  sessionMetaMap: Readonly<Record<string, ScheduleSessionMeta>> = {},
 ): PlanSession[] {
   const todayDn = dayNum(todayIso);
   return items.map((item) => {
@@ -319,19 +324,23 @@ export function syncMissedSchedules(
       return { ...item, status: 'upcoming' };
     }
     const itemDn = dayNum(item.date);
-    const directWorkout = workouts.find((w) => w.linkedScheduleId === item.id);
+    const isDoneManual = Boolean(doneMap[item.id]);
+    const isManualUnchecked = Boolean(sessionMetaMap?.[item.id]?.manualUnchecked) && !isDoneManual;
+    const directWorkout = isManualUnchecked
+      ? undefined
+      : workouts.find((w) => w.linkedScheduleId === item.id);
     const dayWorkout =
-      itemDn <= todayDn
+      !isManualUnchecked && itemDn <= todayDn
         ? workouts.find((w) => w.workoutType !== 'walk' && isoFromLocal(w.date) === item.date)
         : undefined;
-    const isDoneManual = Boolean(doneMap[item.id]);
 
     if (
-      item.status === 'completed' ||
-      Boolean(item.completedWorkoutId) ||
-      Boolean(directWorkout) ||
-      isDoneManual ||
-      (dayWorkout && item.status !== 'skipped_safe')
+      !isManualUnchecked &&
+      (item.status === 'completed' ||
+        Boolean(item.completedWorkoutId) ||
+        Boolean(directWorkout) ||
+        isDoneManual ||
+        (dayWorkout && item.status !== 'skipped_safe'))
     ) {
       const wid =
         item.completedWorkoutId ??
@@ -371,14 +380,16 @@ export function syncScheduleStateMissed(
   workouts: readonly Workout[],
   todayIso: IsoDate,
 ): { state: ScheduleState; items: PlanSession[]; changed: boolean } {
-  const synced = syncMissedSchedules(items, todayIso, workouts, state.done);
+  const synced = syncMissedSchedules(items, todayIso, workouts, state.done, state.sessionMeta);
   const nextMeta: Record<string, ScheduleSessionMeta> = { ...(state.sessionMeta ?? {}) };
   let changed = false;
 
   for (const s of synced) {
     const prev = state.sessionMeta?.[s.id];
+    const isManualUnchecked = Boolean(prev?.manualUnchecked) && !state.done[s.id];
     const shouldPersistMissed = s.status === 'missed' && prev?.status !== 'missed';
     const shouldPersistLinkedCompleted =
+      !isManualUnchecked &&
       s.status === 'completed' &&
       Boolean(s.completedWorkoutId) &&
       (prev?.status !== 'completed' || prev?.completedWorkoutId !== s.completedWorkoutId);
@@ -909,7 +920,7 @@ export function completeScheduleSession(
   completedAt = Date.now(),
 ): ScheduleState {
   const done = { ...state.done, [session.id]: true as const };
-  const prevMeta = state.sessionMeta?.[session.id] ?? {};
+  const { manualUnchecked: _mu, ...prevMeta } = state.sessionMeta?.[session.id] ?? {};
   const nextEntry: ScheduleSessionMeta = {
     ...prevMeta,
     status: 'completed',

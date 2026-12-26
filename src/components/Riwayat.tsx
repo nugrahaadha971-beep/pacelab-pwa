@@ -55,7 +55,12 @@ import { useAppEngine } from '../hooks/useAppEngineContext';
 import { parseDuration } from '../parsers/manual';
 import { getActiveCustomProgramId, loadCustomProgramsLocal } from '../storage/customProgramStore';
 import { loadK5 } from '../storage/k5Store';
-import { loadMafAdj, loadPlanMode, loadScheduleState } from '../storage/scheduleStore';
+import {
+  loadMafAdj,
+  loadPlanMode,
+  loadScheduleState,
+  unlinkDeletedWorkoutState,
+} from '../storage/scheduleStore';
 import { loadShoes } from '../storage/shoeStore';
 import { fmtDate, fmtHms, todayStr } from './format';
 import { filterWorkouts, type DistFilter, type PatternFilter, type SourceFilter, type TypeFilter } from './historyFilter';
@@ -276,6 +281,8 @@ export default function Riwayat({
   const remove = async (w: Workout) => {
     if (w.id == null) return;
     await db.workouts.delete(w.id);
+    const remainingWorkouts = await db.workouts.toArray();
+    unlinkDeletedWorkoutState(String(w.id), remainingWorkouts);
     setAsk(null);
     setSel(null);
     reload();
@@ -725,8 +732,9 @@ function DetailModal({
         ...analysisCtx,
         previousWorkouts: allWorkouts,
         workoutEditOverride: { workoutType: type, linkedScheduleId, sessionPatternOverride: patternOverride },
+        shoeName: resolvedShoeName,
       }),
-    [liveWorkout, analysisCtx, allWorkouts, type, linkedScheduleId, patternOverride],
+    [liveWorkout, analysisCtx, allWorkouts, type, linkedScheduleId, patternOverride, resolvedShoeName],
   );
   const splitAnalysis = useMemo(() => buildWorkoutSplitAnalysis(liveWorkout), [liveWorkout]);
   const trimpVal = useMemo(() => {
@@ -1046,7 +1054,6 @@ function DetailModal({
               </span>
             </div>
             <p className="text-xs leading-relaxed text-zinc-200">{analysis.summary}</p>
-            <p className="text-xs text-zinc-300">{analysis.comparison.headline}</p>
           </div>
 
           {/* Analisis Lengkap (Grafik Pace vs HR, Zona HR, & Tabel Lap) */}
@@ -1056,7 +1063,7 @@ function DetailModal({
               <ChevronDown strokeWidth={1.75} className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
             </summary>
             <div className="border-t border-white/[0.08] p-3.5">
-              <SessionDetailView item={analysis} shoeName={resolvedShoeName} />
+              <SessionDetailView item={analysis} shoeName={resolvedShoeName} hideExecutiveSummary />
             </div>
           </details>
 

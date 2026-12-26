@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -197,10 +197,22 @@ export default function TargetLomba({
     2: false,
     3: false,
   });
+  const hasActiveProfileTarget = Boolean(profile.targetDistance) && profile.targetTimeSec > 0;
   const [savingTarget, setSavingTarget] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [showTargetEditor, setShowTargetEditor] = useState(false);
+  const [simulatorOpen, setSimulatorOpen] = useState<boolean>(() => !hasActiveProfileTarget);
+  const [expandedAssets, setExpandedAssets] = useState<Record<string, boolean>>({});
+  const [expandedBlockers, setExpandedBlockers] = useState<Record<string, boolean>>({});
+  const simulatorRef = useRef<HTMLElement | null>(null);
+
+  const handleOpenSimulator = () => {
+    setSimulatorOpen(true);
+    window.setTimeout(() => {
+      simulatorRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 40);
+  };
 
   const engineCtx = useAppEngine();
   const now = engineCtx?.now ?? Date.now();
@@ -593,192 +605,130 @@ export default function TargetLomba({
         subtitle="Target aktif dan progres kemampuan saat ini"
       />
 
-      {/* 1. KARTU HERO ATAS — TARGET AKTIF (Elevated surface, border lime + subtle radial glow) */}
+      {/* 1. HERO GABUNGAN — TARGET AKTIF & KEMAMPUAN SAAT INI */}
       <section
-        aria-label="Target aktif"
-        className="target-hero-card p-4 sm:p-5"
+        aria-label="Target aktif dan kemampuan saat ini"
+        className="target-hero-card space-y-3.5 p-4 sm:p-5"
       >
-        {/* Baris Atas: badge TARGET AKTIF di kiri + tombol Ubah Target di kanan */}
+        {/* Baris Atas: badge TARGET AKTIF + status suhu + tombol Ubah Target */}
         <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold tracking-wider text-[#C6F432] uppercase">
-            <Target size={13} strokeWidth={2} className="shrink-0 text-[#C6F432]" aria-hidden />
-            <span className="break-words">
-              {isModified ? 'SIMULASI TARGET' : 'TARGET AKTIF'}
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold tracking-wider text-[#C6F432] uppercase">
+              <Target size={13} strokeWidth={2} className="shrink-0 text-[#C6F432]" aria-hidden />
+              <span className="break-words">
+                {isModified ? 'SIMULASI TARGET' : 'TARGET AKTIF'}
+              </span>
             </span>
-          </span>
+            {weatherCondition === 'humid_hot' && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-bold text-amber-300">
+                <ThermometerSun size={11} aria-hidden />
+                <span>Panas +3%</span>
+              </span>
+            )}
+          </div>
 
           <button
             type="button"
-            onClick={() => setShowTargetEditor(true)}
+            onClick={handleOpenSimulator}
             className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-xl border border-white/[0.14] bg-white/[0.05] px-3 text-xs font-semibold text-zinc-100 transition hover:border-[#C6F432]/50 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
           >
             Ubah Target
           </button>
         </div>
 
-        {/* Konten Utama: Pill Jarak Lime + Angka Waktu Besar (MM:SS jika < 1 jam, H:MM:SS jika >= 1 jam) */}
-        <div className="mt-4">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <span className="inline-flex shrink-0 items-center rounded-lg bg-[#C6F432] px-2.5 py-1 font-mono text-sm font-extrabold tracking-tight text-[#09090B]">
-              {activeDistanceLabel}
-            </span>
-            <span className="font-mono text-4xl font-extrabold leading-none tracking-tight tabular-nums text-white sm:text-5xl">
+        {/* Grid 2 Kolom: Target vs Kemampuan Saat Ini dalam satu pandangan */}
+        <div className="grid grid-cols-2 divide-x divide-white/[0.08]">
+          {/* Kolom Kiri: Target */}
+          <div className="min-w-0 pr-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex shrink-0 items-center rounded-md bg-[#C6F432] px-2 py-0.5 font-mono text-xs font-extrabold tracking-tight text-[#09090B]">
+                {activeDistanceLabel}
+              </span>
+              <span className="text-[11px] font-semibold text-zinc-400">Target</span>
+            </div>
+            <div className="mt-1.5 font-mono text-2xl font-extrabold leading-none tracking-tight tabular-nums text-white sm:text-4xl">
               {formatSplitClock(strategy.targetSeconds)}
-            </span>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-zinc-100">
-              {fmtPace(roadmap.targetPaceSecPerKm)} /km
-            </span>
-            <span className="inline-flex items-center rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 py-1 font-mono text-xs font-semibold tabular-nums text-zinc-200">
-              {evaluation.targetVdot != null
-                ? `VDOT ${dec(evaluation.targetVdot, 1)}`
-                : `${dec(strategy.distanceKm, 1)} km`}
-            </span>
-          </div>
-        </div>
-
-        {/* Baris Bawah: Tanggal Lomba + Hitung Mundur (klik buka TargetRaceModal) */}
-        <div className="mt-4 border-t border-white/[0.08] pt-3">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <button
-              type="button"
-              onClick={() => setShowTargetEditor(true)}
-              className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-[#C6F432]/45 bg-[#C6F432]/[0.09] px-3 text-xs font-bold text-[#C6F432] transition hover:border-[#C6F432]/65 hover:bg-[#C6F432]/[0.15] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
-            >
-              <Calendar size={13} strokeWidth={2} className="shrink-0 text-[#C6F432]" aria-hidden />
-              <span className="tabular-nums">{targetDateLabel}</span>
-            </button>
-            {profile.targetRaceDate <= 0 && (
-              <span className="min-w-0 text-[11px] leading-snug text-zinc-400">
-                Tentukan hari lomba untuk hitung mundur &amp; fase taper.
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono font-semibold tabular-nums text-zinc-200">
+              <span>{fmtPace(roadmap.targetPaceSecPerKm)} /km</span>
+              <span className="text-zinc-400">·</span>
+              <span>
+                {evaluation.targetVdot != null
+                  ? `VDOT ${dec(evaluation.targetVdot, 1)}`
+                  : `${dec(strategy.distanceKm, 1)} km`}
               </span>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {/* 2. KARTU BAWAH — KEMAMPUAN SAAT INI + PROGRESS BAR */}
-      <section
-        aria-label="Kemampuan saat ini dan progres menuju target"
-        className="sport-card space-y-3.5 p-4 sm:p-5"
-      >
-        {/* Baris Atas: label KEMAMPUAN SAAT INI + segmen toggle cuaca kompak */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-extrabold tracking-wider text-zinc-300 uppercase">
-            KEMAMPUAN SAAT INI
-          </span>
-
-          <div
-            role="radiogroup"
-            aria-label="Kondisi cuaca lomba"
-            className="inline-grid shrink-0 grid-cols-2 gap-0.5 rounded-full border border-white/10 bg-[#121215] p-0.5"
-          >
-            <button
-              type="button"
-              role="radio"
-              aria-checked={weatherCondition === 'cool'}
-              onClick={() => {
-                setSavedNotice(null);
-                setWeatherCondition('cool');
-              }}
-              className={`inline-flex min-h-[28px] items-center justify-center gap-1 whitespace-nowrap rounded-full border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                weatherCondition === 'cool'
-                  ? 'border-[#C8F52E]/60 bg-[#C8F52E]/12 text-[#C8F52E]'
-                  : 'border-transparent text-zinc-400 hover:text-white'
-              }`}
-            >
-              <Sun size={11} aria-hidden />
-              <span>Sejuk</span>
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={weatherCondition === 'humid_hot'}
-              onClick={() => {
-                setSavedNotice(null);
-                setWeatherCondition('humid_hot');
-              }}
-              className={`inline-flex min-h-[28px] items-center justify-center gap-1 whitespace-nowrap rounded-full px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                weatherCondition === 'humid_hot'
-                  ? 'bg-amber-500/20 text-amber-300'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              <ThermometerSun size={11} aria-hidden />
-              <span>+3%</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Konten Utama: Prediksi jarak & waktu + pace + badge fallback */}
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
-            <span className="font-mono text-2xl font-extrabold leading-tight tracking-tight tabular-nums text-white sm:text-3xl">
-              {activeScaledPrediction.estimatedFormatted
-                ? `${activeDistanceLabel} · ${activeScaledPrediction.estimatedFormatted}`
-                : `${activeDistanceLabel} · –`}
-            </span>
-            <span className="font-mono text-sm font-bold tabular-nums text-sky-400 sm:text-base">
-              {activeScaledPrediction.estimatedPaceSecPerKm != null
-                ? `${fmtPace(activeScaledPrediction.estimatedPaceSecPerKm)} /km`
-                : 'Pace belum terukur'}
-            </span>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-xs font-semibold ${currentBadgeTone}`}
-            >
-              {currentStatusBadge}
-            </span>
-            {hasPredData &&
-              !predictionPack.base5K.usedRunWalkFallback &&
-              !predictionPack.base5K.usedFallbackHistory &&
-              basisShortDate && (
-                <span className="font-mono text-xs tabular-nums text-zinc-300">
-                  Basis {basisShortDate}
-                </span>
+          {/* Kolom Kanan: Kemampuan Saat Ini */}
+          <div className="min-w-0 pl-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-zinc-300">Saat Ini</span>
+              {hasPredData &&
+                !predictionPack.base5K.usedRunWalkFallback &&
+                !predictionPack.base5K.usedFallbackHistory &&
+                basisShortDate && (
+                  <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                    {basisShortDate}
+                  </span>
+                )}
+            </div>
+            <div className="mt-1.5 font-mono text-2xl font-extrabold leading-none tracking-tight tabular-nums text-zinc-100 sm:text-4xl">
+              {activeScaledPrediction.estimatedFormatted ?? '–'}
+            </div>
+            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-mono font-semibold tabular-nums text-sky-300">
+              <span>
+                {activeScaledPrediction.estimatedPaceSecPerKm != null
+                  ? `${fmtPace(activeScaledPrediction.estimatedPaceSecPerKm)} /km`
+                  : 'Belum terukur'}
+              </span>
+              {evaluation.predictedVdot != null && (
+                <>
+                  <span className="text-zinc-400">·</span>
+                  <span className="text-zinc-300">VDOT {dec(evaluation.predictedVdot, 1)}</span>
+                </>
               )}
-            {evaluation.predictedVdot != null && (
-              <span className="font-mono text-xs tabular-nums text-zinc-300">
-                VDOT {dec(evaluation.predictedVdot, 1)}
-              </span>
-            )}
+            </div>
           </div>
+        </div>
 
+        {/* Badge status sumber prediksi & catatan peringatan jika ada */}
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`inline-flex items-center whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold ${currentBadgeTone}`}
+          >
+            {currentStatusBadge}
+          </span>
           {!hasPredData && (
-            <p className="pt-0.5 text-xs leading-snug text-zinc-300">
+            <span className="text-[11px] leading-snug text-zinc-300">
               {workouts.length === 0
-                ? 'Riwayat belum ada — butuh lari ≥ 1,5 km untuk menghitung prediksi.'
+                ? 'Butuh lari ≥ 1,5 km untuk menghitung prediksi.'
                 : predictionPack.base5K.emptyReasonSummary ??
                   `Ada ${workouts.length} sesi, belum ada lari kontinu ≥ 1,5 km.`}
-            </p>
-          )}
-          {activeScaledPrediction.extrapolationWarning && (
-            <p className="pt-0.5 text-xs leading-snug text-amber-300">
-              {activeScaledPrediction.extrapolationWarning}
-            </p>
+            </span>
           )}
         </div>
+        {activeScaledPrediction.extrapolationWarning && (
+          <p className="text-xs leading-snug text-amber-300">
+            {activeScaledPrediction.extrapolationWarning}
+          </p>
+        )}
 
-        {/* Progress Bar Menuju Target + Label Selisih */}
-        <div className="space-y-2 border-t border-white/[0.08] pt-3">
+        {/* Progress Bar Menuju Target + Selisih Waktu/Pace/VDOT */}
+        <div className="space-y-1.5 border-t border-white/[0.08] pt-3">
           <div className="flex items-center justify-between text-xs">
             <span className="font-semibold text-zinc-300">Progres menuju target</span>
             <span className="font-mono font-bold tabular-nums text-zinc-100">
               {hasPredData ? `${Math.round(progressPct)}%` : '–'}
             </span>
           </div>
-
           <div
             role="progressbar"
             aria-label="Progres kemampuan saat ini menuju target lomba"
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={Math.round(progressPct)}
-            className="h-2.5 w-full overflow-hidden rounded-full bg-white/10"
+            className="h-2 w-full overflow-hidden rounded-full bg-white/10"
           >
             <div
               className={`h-full rounded-full transition-[width] duration-300 ${progressBarClass}`}
@@ -814,12 +764,29 @@ export default function TargetLomba({
             </p>
           )}
         </div>
+
+        {/* Baris Bawah: Tanggal Lomba + Hitung Mundur */}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-white/[0.08] pt-3">
+          <button
+            type="button"
+            onClick={() => setShowTargetEditor(true)}
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-[#C6F432]/45 bg-[#C6F432]/[0.09] px-3 text-xs font-bold text-[#C6F432] transition hover:border-[#C6F432]/65 hover:bg-[#C6F432]/[0.15] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+          >
+            <Calendar size={13} strokeWidth={2} className="shrink-0 text-[#C6F432]" aria-hidden />
+            <span className="tabular-nums">{targetDateLabel}</span>
+          </button>
+          {profile.targetRaceDate <= 0 && (
+            <span className="min-w-0 text-[11px] leading-snug text-zinc-400">
+              Tentukan hari lomba untuk hitung mundur &amp; fase taper.
+            </span>
+          )}
+        </div>
       </section>
 
-      {/* 2. KARTU EVALUASI KEMAMPUAN DARI RIWAYAT LATIHAN */}
+      {/* 2. KARTU EVALUASI KEMAMPUAN DARI RIWAYAT LATIHAN (Grid Kompak + Item 1 Baris Expandable) */}
       <section
         aria-label="Evaluasi kemampuan objektif dari riwayat latihan 42 hingga 90 hari"
-        className="sport-card space-y-3.5 p-4 sm:p-5"
+        className="sport-card space-y-3 p-4 sm:p-5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
@@ -828,93 +795,117 @@ export default function TargetLomba({
               Evaluasi Kemampuan Riwayat
             </h2>
           </div>
-
-          <span className="text-xs font-semibold tabular-nums text-zinc-300">
-            EWMA ACWR{' '}
-            <strong className="font-mono text-zinc-100">
-              {workloadV2.ewmaAcwr != null ? dec(workloadV2.ewmaAcwr, 2) : '–'}
-            </strong>
+          <span
+            className={`inline-flex items-center rounded-lg border px-2.5 py-0.5 text-xs font-extrabold ${decisionCls.pill}`}
+          >
+            {evaluation.decisionLabel}
           </span>
         </div>
 
-        {/* Ringkasan Keputusan Objektif (flat hairline, 1 badge utama) */}
-        <div className="space-y-2 border-y border-white/[0.08] py-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-extrabold ${decisionCls.pill}`}
-            >
-              {evaluation.decisionLabel}
-            </span>
-            <span className="text-xs tabular-nums text-zinc-300">
-              Estimasi ideal:{' '}
-              <strong className="font-bold text-white">{evaluation.realisticPrepLabel}</strong>
-            </span>
+        {/* Grid metrik kompak */}
+        <dl className="grid grid-cols-2 gap-2.5 border-y border-white/[0.08] py-3 sm:grid-cols-4">
+          <div className="min-w-0">
+            <dt className="text-[11px] text-zinc-400">Estimasi ideal</dt>
+            <dd className="mt-0.5 text-xs font-bold tabular-nums text-white">
+              {evaluation.realisticPrepLabel}
+            </dd>
           </div>
-
-          <p className="text-xs leading-relaxed text-zinc-200">
-            {evaluation.decisionSummary}
-          </p>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
-            <span className="text-zinc-300">
-              Peluang Berhasil:{' '}
+          <div className="min-w-0">
+            <dt className="text-[11px] text-zinc-400">Peluang</dt>
+            <dd className="mt-0.5 text-xs">
               <strong className={`font-mono font-extrabold tabular-nums ${decisionCls.text}`}>
                 {probPct != null ? `${Math.round(probPct)}%` : '–'}
               </strong>
               {evaluation.baseProbabilityPct != null &&
                 probPct != null &&
                 evaluation.baseProbabilityPct !== probPct && (
-                  <span className="ml-1.5 font-mono text-xs text-zinc-400">
-                    (hari ini {evaluation.baseProbabilityPct}%)
+                  <span className="ml-1 font-mono text-[11px] text-zinc-400">
+                    (hr ini {evaluation.baseProbabilityPct}%)
                   </span>
                 )}
-            </span>
-            <span className="text-xs tabular-nums text-zinc-300">
-              Basis 42–90 hari ({evaluation.longestRun90Km > 0 ? `maks ${dec(evaluation.longestRun90Km, 1)} km` : 'belum ada log'})
-            </span>
+            </dd>
           </div>
-        </div>
+          <div className="min-w-0">
+            <dt className="text-[11px] text-zinc-400">EWMA ACWR</dt>
+            <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-zinc-100">
+              {workloadV2.ewmaAcwr != null ? dec(workloadV2.ewmaAcwr, 2) : '–'}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[11px] text-zinc-400">Basis 42–90 hari</dt>
+            <dd className="mt-0.5 text-xs font-semibold tabular-nums text-zinc-200">
+              {evaluation.longestRun90Km > 0 ? `maks ${dec(evaluation.longestRun90Km, 1)} km` : 'belum ada log'}
+            </dd>
+          </div>
+        </dl>
 
-        {/* 2 Blok Ringkas Datar: Modal dari Riwayat & Hambatan Utama (divider, tanpa card-in-card) */}
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-0 md:divide-x md:divide-white/[0.08]">
+        <p className="text-xs leading-relaxed text-zinc-200">{evaluation.decisionSummary}</p>
+
+        {/* 2 Blok Ringkas Datar: item 1 baris default, tap untuk detail */}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 md:gap-0 md:divide-x md:divide-white/[0.08]">
           {/* Blok A: Modal dari Riwayat */}
-          <div className="space-y-2 md:pr-4">
+          <div className="space-y-1.5 md:pr-4">
             <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-300">
               <CheckCircle2 size={14} aria-hidden />
               <span>Modal dari Riwayat</span>
             </div>
 
-            <ul className="space-y-2">
-              {evaluation.assets.map((asset) => (
-                <li key={asset.label} className="text-xs">
-                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                    <span className="min-w-0 font-semibold text-zinc-200">{asset.label}</span>
-                    <span
-                      className={`shrink-0 font-mono text-xs font-bold tabular-nums ${
-                        asset.positive ? 'text-emerald-300' : 'text-zinc-300'
-                      }`}
+            <ul className="divide-y divide-white/[0.06]">
+              {evaluation.assets.map((asset) => {
+                const isOpen = Boolean(expandedAssets[asset.label]);
+                return (
+                  <li key={asset.label} className="py-0.5">
+                    <button
+                      type="button"
+                      aria-expanded={isOpen}
+                      onClick={() =>
+                        setExpandedAssets((prev) => ({
+                          ...prev,
+                          [asset.label]: !prev[asset.label],
+                        }))
+                      }
+                      className="flex min-h-[38px] w-full items-center justify-between gap-2 text-left text-xs transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
                     >
-                      {asset.value}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 text-xs leading-snug text-zinc-300">
-                    {asset.detail}
-                  </p>
-                </li>
-              ))}
+                      <span className="min-w-0 flex-1 truncate font-semibold text-zinc-200">
+                        {asset.label}
+                      </span>
+                      <span
+                        className={`shrink-0 font-mono text-xs font-bold tabular-nums ${
+                          asset.positive ? 'text-emerald-300' : 'text-zinc-300'
+                        }`}
+                      >
+                        {asset.value}
+                      </span>
+                      <ChevronDown
+                        size={14}
+                        aria-hidden
+                        className={`shrink-0 text-zinc-400 transition-transform duration-150 ${
+                          isOpen ? 'rotate-180 text-white' : ''
+                        }`}
+                      />
+                    </button>
+                    {isOpen && (
+                      <p className="pb-2 pr-4 text-xs leading-snug text-zinc-300">
+                        {asset.detail}
+                      </p>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           </div>
 
           {/* Blok B: Hambatan Utama */}
-          <div className="space-y-2 border-t border-white/[0.08] pt-3 md:border-t-0 md:pl-4 md:pt-0">
+          <div className="space-y-1.5 border-t border-white/[0.08] pt-3 md:border-t-0 md:pl-4 md:pt-0">
             <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-300">
               <AlertTriangle size={14} aria-hidden />
               <span>Hambatan Utama</span>
             </div>
 
             {evaluation.blockers.length > 0 ? (
-              <ul className="space-y-2">
+              <ul className="divide-y divide-white/[0.06]">
                 {evaluation.blockers.map((blocker) => {
+                  const isOpen = Boolean(expandedBlockers[blocker.id]);
                   const titleColor =
                     blocker.severity === 'good'
                       ? 'text-emerald-300'
@@ -922,11 +913,34 @@ export default function TargetLomba({
                         ? 'text-rose-300'
                         : 'text-amber-300';
                   return (
-                    <li key={blocker.id} className="text-xs">
-                      <div className={`font-semibold ${titleColor}`}>{blocker.title}</div>
-                      <p className="mt-0.5 text-xs leading-snug text-zinc-300">
-                        {blocker.detail}
-                      </p>
+                    <li key={blocker.id} className="py-0.5">
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() =>
+                          setExpandedBlockers((prev) => ({
+                            ...prev,
+                            [blocker.id]: !prev[blocker.id],
+                          }))
+                        }
+                        className="flex min-h-[38px] w-full items-center justify-between gap-2 text-left text-xs transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                      >
+                        <span className={`min-w-0 flex-1 truncate font-semibold ${titleColor}`}>
+                          {blocker.title}
+                        </span>
+                        <ChevronDown
+                          size={14}
+                          aria-hidden
+                          className={`shrink-0 text-zinc-400 transition-transform duration-150 ${
+                            isOpen ? 'rotate-180 text-white' : ''
+                          }`}
+                        />
+                      </button>
+                      {isOpen && (
+                        <p className="pb-2 pr-4 text-xs leading-snug text-zinc-300">
+                          {blocker.detail}
+                        </p>
+                      )}
                     </li>
                   );
                 })}
@@ -944,25 +958,54 @@ export default function TargetLomba({
         </div>
       </section>
 
-      {/* 3. SIMULATOR UBAH & UJI TARGET (Sticky Footer untuk Tombol Simpan) */}
+      {/* 3. SIMULATOR UBAH & UJI TARGET (Collapsible, tertutup default bila ada target aktif) */}
       <section
+        ref={simulatorRef}
+        id="target-simulator-section"
         aria-label="Simulator ubah dan uji target lomba"
-        className="sport-card flex max-h-[90dvh] flex-col overflow-hidden"
+        className="sport-card flex max-h-[90dvh] scroll-mt-4 flex-col overflow-hidden"
       >
-        {/* Header */}
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3 sm:px-5">
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal size={15} className="text-[#BEF264]" aria-hidden />
-            <h2 className="font-display text-sm font-extrabold text-white sm:text-base">
-              Simulator Ubah &amp; Uji Target
-            </h2>
-          </div>
+        {/* Header Accordion */}
+        <div
+          className={`flex shrink-0 items-center justify-between gap-2 px-4 py-3 sm:px-5 ${
+            simulatorOpen ? 'border-b border-white/[0.08]' : ''
+          }`}
+        >
+          <button
+            type="button"
+            aria-expanded={simulatorOpen}
+            aria-controls="target-simulator-panel"
+            onClick={() => setSimulatorOpen((v) => !v)}
+            className="flex min-h-[36px] min-w-0 flex-1 items-center justify-between gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          >
+            <span className="flex min-w-0 items-center gap-2">
+              <SlidersHorizontal size={15} className="shrink-0 text-[#BEF264]" aria-hidden />
+              <span className="truncate font-display text-sm font-extrabold text-white sm:text-base">
+                Simulator Ubah &amp; Uji Target
+              </span>
+            </span>
+            <span className="flex shrink-0 items-center gap-2">
+              {!simulatorOpen && (
+                <span className="hidden font-mono text-xs tabular-nums text-zinc-400 sm:inline">
+                  {activeDistanceLabel} · {formatSplitClock(strategy.targetSeconds)} ·{' '}
+                  {weatherCondition === 'humid_hot' ? '+3%' : 'Sejuk'}
+                </span>
+              )}
+              <ChevronDown
+                size={16}
+                aria-hidden
+                className={`shrink-0 text-zinc-400 transition-transform duration-150 ${
+                  simulatorOpen ? 'rotate-180 text-white' : ''
+                }`}
+              />
+            </span>
+          </button>
 
-          {isModified && (
+          {simulatorOpen && isModified && (
             <button
               type="button"
               onClick={handleResetToProfile}
-              className="inline-flex min-h-[32px] items-center gap-1 rounded-xl border border-white/10 bg-[#18181D] px-2.5 text-[11px] font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-xl border border-white/10 bg-[#18181D] px-2.5 text-[11px] font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
             >
               <RotateCcw size={11} aria-hidden />
               <span>Reset</span>
@@ -970,8 +1013,10 @@ export default function TargetLomba({
           )}
         </div>
 
+        {simulatorOpen && (
+          <>
         {/* Body (Scrollable) */}
-        <div className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5 sm:px-5">
+        <div id="target-simulator-panel" className="flex-1 space-y-3.5 overflow-y-auto px-4 py-3.5 sm:px-5">
           {/* Pemilih Jarak */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
@@ -1200,6 +1245,8 @@ export default function TargetLomba({
             <span>{savingTarget ? 'Menyimpan…' : 'Simpan sebagai Target Aktif'}</span>
           </button>
         </div>
+          </>
+        )}
       </section>
 
       {/* 4. ALAT STRATEGI LOMBA (2 SUB-TAB) */}

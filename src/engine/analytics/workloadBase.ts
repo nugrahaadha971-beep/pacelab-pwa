@@ -103,6 +103,20 @@ export function efficiencyFactor(w: Pick<Workout, 'distanceKm' | 'durationSec' |
   return ef > 0 && Number.isFinite(ef) ? ef : null;
 }
 
+/** Ambil nilai EF valid (> 0, finite) dari field tersimpan atau hitung ulang dari jarak/durasi/HR. */
+export function resolvePositiveEf(
+  w: Pick<Workout, 'efficiencyFactor' | 'distanceKm' | 'durationSec' | 'avgHr'>,
+): number | null {
+  if (
+    w.efficiencyFactor != null &&
+    Number.isFinite(w.efficiencyFactor) &&
+    w.efficiencyFactor > 0
+  ) {
+    return w.efficiencyFactor;
+  }
+  return efficiencyFactor(w);
+}
+
 export function finalizeWorkout(draft: WorkoutDraft, p: HrProfile | null): Workout {
   return {
     ...draft,
@@ -134,11 +148,8 @@ export function efTrend(workouts: Workout[], now: number): EfTrend {
           w.date > now - fromDays * DAY_MS &&
           w.date <= now - toDays * DAY_MS,
       )
-      .map((w) => {
-        const ef = w.efficiencyFactor ?? efficiencyFactor(w);
-        return ef != null && Number.isFinite(ef) && ef > 0 ? ef : null;
-      })
-      .filter((v): v is number => v != null);
+      .map((w) => resolvePositiveEf(w))
+      .filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
     return vals.length > 0 ? safeDivide(vals.reduce((a, b) => a + b, 0), vals.length, 0) : null;
   };
   const recent = avgWindow(14, 0);

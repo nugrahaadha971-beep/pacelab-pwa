@@ -217,4 +217,80 @@ describe('detectActivityCategory', () => {
     assert.equal(resInterval.recommendedWorkoutType, 'interval');
     assert.notEqual(resInterval.recommendedWorkoutType, 'easy');
   });
+
+  it('Batch 1: membedakan Easy + Strides (tetap easy) dari Billat 30-30 (tetap interval)', () => {
+    // Easy 25 menit + 4x20 dtk strides / 45 dtk jog recovery -> harus tetap 'easy'
+    const easyStrides20 = makeActivity({
+      sport: 'running',
+      explicitSportMeta: true,
+      intervalLaps: [
+        { lap: 1, stepType: 'run', durationSec: 1500, distanceKm: 3.1, paceSec: 484, avgHr: 145 },
+        { lap: 2, stepType: 'run', durationSec: 20, distanceKm: 0.08, paceSec: 250, avgHr: 162 },
+        { lap: 3, stepType: 'recover', durationSec: 45, distanceKm: 0.08, paceSec: 562, avgHr: 148 },
+        { lap: 4, stepType: 'run', durationSec: 20, distanceKm: 0.08, paceSec: 250, avgHr: 166 },
+        { lap: 5, stepType: 'recover', durationSec: 45, distanceKm: 0.08, paceSec: 562, avgHr: 150 },
+        { lap: 6, stepType: 'run', durationSec: 20, distanceKm: 0.08, paceSec: 250, avgHr: 168 },
+        { lap: 7, stepType: 'recover', durationSec: 45, distanceKm: 0.08, paceSec: 562, avgHr: 152 },
+        { lap: 8, stepType: 'run', durationSec: 20, distanceKm: 0.08, paceSec: 250, avgHr: 170 },
+      ],
+    });
+    const resStrides20 = detectActivityCategory(
+      easyStrides20,
+      makeDraft({ distanceKm: 3.66, durationSec: 1715, avgPaceSecPerKm: 469 }),
+    );
+    assert.equal(resStrides20.recommendedWorkoutType, 'easy');
+
+    // Easy 20 menit + 4x15 dtk strides (< MIN_WORK_BOUT_SEC = 20 dtk) -> harus tetap 'easy'
+    const easyStrides15 = makeActivity({
+      sport: 'running',
+      explicitSportMeta: true,
+      intervalLaps: [
+        { lap: 1, stepType: 'run', durationSec: 1200, distanceKm: 2.5, paceSec: 480, avgHr: 144 },
+        { lap: 2, stepType: 'run', durationSec: 15, distanceKm: 0.06, paceSec: 250, avgHr: 160 },
+        { lap: 3, stepType: 'recover', durationSec: 45, distanceKm: 0.08, paceSec: 562, avgHr: 147 },
+        { lap: 4, stepType: 'run', durationSec: 15, distanceKm: 0.06, paceSec: 250, avgHr: 163 },
+      ],
+    });
+    const resStrides15 = detectActivityCategory(
+      easyStrides15,
+      makeDraft({ distanceKm: 2.7, durationSec: 1275, avgPaceSecPerKm: 472 }),
+    );
+    assert.equal(resStrides15.recommendedWorkoutType, 'easy');
+
+    // Billat 30-30: WU 8 menit + 10x(30 dtk kerja / 30 dtk pulih) + CD 5 menit -> harus 'interval'
+    const billatLaps: NonNullable<Activity['intervalLaps']> = [
+      { lap: 1, stepType: 'warmup', durationSec: 480, distanceKm: 0.9, paceSec: 533, avgHr: 138 },
+    ];
+    for (let i = 0; i < 10; i++) {
+      billatLaps.push({
+        lap: billatLaps.length + 1,
+        stepType: 'run',
+        durationSec: 30,
+        distanceKm: 0.11,
+        paceSec: 273,
+        avgHr: 174,
+      });
+      billatLaps.push({
+        lap: billatLaps.length + 1,
+        stepType: 'recover',
+        durationSec: 30,
+        distanceKm: 0.06,
+        paceSec: 500,
+        avgHr: 156,
+      });
+    }
+    billatLaps.push({
+      lap: billatLaps.length + 1,
+      stepType: 'cooldown',
+      durationSec: 300,
+      distanceKm: 0.55,
+      paceSec: 545,
+      avgHr: 142,
+    });
+    const resBillat = detectActivityCategory(
+      makeActivity({ sport: 'running', explicitSportMeta: true, intervalLaps: billatLaps }),
+      makeDraft({ distanceKm: 3.15, durationSec: 1380, avgPaceSecPerKm: 438 }),
+    );
+    assert.equal(resBillat.recommendedWorkoutType, 'interval');
+  });
 });

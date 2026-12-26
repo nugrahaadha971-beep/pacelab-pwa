@@ -79,6 +79,7 @@ export {
   resetSchedule,
   setSessionDate,
   toggleDone,
+  unlinkDeletedWorkout,
   clampSleepScore,
   setSleepScore,
   normalizeSleepStatus,
@@ -509,6 +510,7 @@ export function completedIds(sessions: PlanSession[], workoutDays: ReadonlySet<I
   for (const s of sessions) {
     if (s.kind === 'rest') continue;
     const meta = state.sessionMeta?.[s.id];
+    if (meta?.manualUnchecked && !state.done[s.id]) continue;
     const isCompletedMeta =
       s.status === 'completed' ||
       Boolean(s.completedWorkoutId) ||

@@ -12,10 +12,10 @@ import { defaultWeeklyKmFor, distanceToKm } from '../analytics/predictor';
 import { weekPace } from '../plans/adaptiveEngine';
 import { formatHrWithZone, resolveMaxHr, ZONE_LABEL, zoneRestingHr } from '../plans/hrZones';
 import { fmtKm, fmtPace, fmtRangeKm, nearestRow, paceSecPerKm } from '../plans/pace';
+import { db } from '../db/database';
 import {
   addDays,
   applyScheduleState,
-  autoCompleted,
   buildPlan,
   completedIds,
   dayNum,
@@ -303,7 +303,6 @@ export default function TrainingPlan({
           <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151518] divide-y divide-white/[0.08]">
             {visibleRawSessions.map((s) => {
               const isDone = s.kind === 'rest' ? Boolean(st.done[s.id]) : done.has(s.id);
-              const auto = autoCompleted(s, workoutDays, todayIso);
               const gp = goalPaceFor(s);
               const delta = s.paceDeltaSec ?? 0;
               const easy = s.kind === 'recovery' || s.kind === 'long';
@@ -522,13 +521,26 @@ export default function TrainingPlan({
                       type="button"
                       role="checkbox"
                       aria-checked={isDone}
-                      disabled={auto}
                       onClick={(e) => {
                         e.stopPropagation();
-                        update(toggleDone(st, s.id, { preserveStatus: s.kind === 'rest' }));
+                        const nextState = toggleDone(st, s.id, {
+                          preserveStatus: s.kind === 'rest',
+                          currentlyCompleted: isDone,
+                        });
+                        if (isDone && s.kind !== 'rest') {
+                          const linkedWorkouts = workouts.filter(
+                            (w) => w.id != null && w.linkedScheduleId === s.id,
+                          );
+                          for (const w of linkedWorkouts) {
+                            if (w.id != null) {
+                              void db.workouts.update(w.id, { linkedScheduleId: null });
+                            }
+                          }
+                        }
+                        update(nextState);
                       }}
                       aria-label={`Tandai selesai: ${sessionTitle}`}
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] disabled:opacity-60 ${
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
                         isDone
                           ? 'text-[#C6F432]'
                           : 'text-zinc-600 hover:bg-white/[0.06] hover:text-zinc-300'

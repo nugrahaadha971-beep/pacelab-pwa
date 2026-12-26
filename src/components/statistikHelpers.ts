@@ -5,7 +5,12 @@ import {
   classifyHrZoneIndex,
   resolveHrBoundsV2,
 } from '../analytics/engineV2.ts';
-import { MAX_VALID_HR_BPM, MIN_VALID_HR_BPM } from '../analytics/thresholds.ts';
+import { computeWeightedHalfSplit } from '../analytics/sessionAnalysis.ts';
+import {
+  EASY_RATIO_RANGE,
+  MAX_VALID_HR_BPM,
+  MIN_VALID_HR_BPM,
+} from '../analytics/thresholds.ts';
 import type { UserProfile, Workout, WorkoutType } from '../analytics/types.ts';
 import { DAY_MS, efficiencyFactor, safeDivide } from '../analytics/workload.ts';
 import { fmtPace } from '../plans/pace.ts';
@@ -21,11 +26,14 @@ export interface Consistency14DaysSummary {
   activeDots: boolean[]; // 14 hari dari terlama (H-13) hingga hari ini (H-0)
 }
 
+export type Intensity8020Status = 'insufficient' | 'balanced' | 'too_hard' | 'base_building';
+
 export interface Intensity8020Summary {
   easyPct: number;
   hardPct: number;
   hasData: boolean;
   totalMinutes: number;
+  intensityStatus: Intensity8020Status;
   statusLabel: string;
   isIdeal: boolean;
 }
@@ -183,6 +191,7 @@ export function calc8020IntensitySplit(
       hardPct: 0,
       hasData: false,
       totalMinutes: 0,
+      intensityStatus: 'insufficient',
       statusLabel: 'Belum ada data lari',
       isIdeal: false,
     };
@@ -210,7 +219,9 @@ export function calc8020IntensitySplit(
       let lapEasySec = 0;
       let lapTotalSec = 0;
       for (const lap of hrLaps) {
-        const lapDur = lap.paceSec;
+        const distKm =
+          lap.distM != null && Number.isFinite(lap.distM) && lap.distM > 0 ? lap.distM / 1000 : 1;
+        const lapDur = lap.paceSec * distKm;
         const zoneIdx = classifyHrZoneIndex(lap.avgHr as number, restHr, maxHr, hrMethod);
         lapTotalSec += lapDur;
         if (zoneIdx <= 1) lapEasySec += lapDur;
@@ -248,25 +259,39 @@ export function calc8020IntensitySplit(
       hardPct: 0,
       hasData: false,
       totalMinutes: 0,
+      intensityStatus: 'insufficient',
       statusLabel: 'Belum ada data lari',
       isIdeal: false,
     };
   }
 
+  const [easyMinPct, easyMaxPct] = EASY_RATIO_RANGE;
   const easyPct = Math.round((easySec / totalSec) * 100);
   const hardPct = Math.max(0, 100 - easyPct);
-  const isIdeal = easyPct >= 75;
-  const statusLabel = isIdeal
-    ? 'Ideal ≥75% Mudah'
-    : easyPct >= 60
-      ? 'Perlu lebih santai'
-      : 'Terlalu keras';
+  let intensityStatus: Intensity8020Status;
+  let isIdeal = false;
+  let statusLabel: string;
+
+  if (easyPct >= easyMinPct && easyPct <= easyMaxPct) {
+    intensityStatus = 'balanced';
+    isIdeal = true;
+    statusLabel = `Ideal ${easyMinPct}–${easyMaxPct}% Mudah`;
+  } else if (easyPct > easyMaxPct) {
+    intensityStatus = 'base_building';
+    isIdeal = false;
+    statusLabel = `Fondasi Aerobik (>${easyMaxPct}%)`;
+  } else {
+    intensityStatus = 'too_hard';
+    isIdeal = false;
+    statusLabel = easyPct >= 60 ? 'Perlu lebih santai' : 'Terlalu keras';
+  }
 
   return {
     easyPct,
     hardPct,
     hasData: true,
     totalMinutes: Math.round(totalSec / 60),
+    intensityStatus,
     statusLabel,
     isIdeal,
   };
@@ -572,18 +597,24 @@ export function buildWorkoutSplitAnalysis(
     strategyLabel = 'Interval / Kecepatan';
     strategyTone = 'warn';
   } else if (blocks.length >= 2) {
-    const mid = Math.floor(blocks.length / 2);
-    const firstAvg = safeDivide(
-      blocks.slice(0, mid).reduce((s, b) => s + b.paceSec, 0),
-      mid,
-      avgPaceSec,
-    );
-    const secondAvg = safeDivide(
-      blocks.slice(mid).reduce((s, b) => s + b.paceSec, 0),
-      blocks.length - mid,
-      avgPaceSec,
-    );
-    const delta = secondAvg - firstAvg;
+    let delta: number | null = null;
+    if (!isEstimated && validLaps.length >= 2) {
+      delta = computeWeightedHalfSplit(validLaps).splitDeltaSec;
+    }
+    if (delta == null) {
+      const mid = Math.floor(blocks.length / 2);
+      const firstAvg = safeDivide(
+        blocks.slice(0, mid).reduce((s, b) => s + b.paceSec, 0),
+        mid,
+        avgPaceSec,
+      );
+      const secondAvg = safeDivide(
+        blocks.slice(mid).reduce((s, b) => s + b.paceSec, 0),
+        blocks.length - mid,
+        avgPaceSec,
+      );
+      delta = secondAvg - firstAvg;
+    }
     if (delta <= -4) {
       strategyLabel = 'Negative Split ✓';
       strategyTone = 'good';

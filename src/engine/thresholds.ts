@@ -12,6 +12,9 @@ export const ACWR_SWEET_SPOT_MIN = 0.8;
 /** ACWR batas atas zona aman (sweet spot). Di atas 1.30 memicu deload / penurunan beban. */
 export const ACWR_SWEET_SPOT_MAX = 1.3;
 
+/** ACWR batas atas kategori waspada; di atas 1.50 masuk kategori risiko tinggi. */
+export const ACWR_HIGH_RISK = 1.5;
+
 /** Ambang fondasi beban kronis minimum sebelum klasifikasi overload EWMA ACWR diaktifkan. */
 export const CHRONIC_BASELINE_MIN_TRIMP = 30;
 

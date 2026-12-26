@@ -458,3 +458,28 @@ test('semua 6 jenis sesi menghasilkan blok Garmin fallback dan daftar mini siap-
     assert.equal(workSeg?.paceText, null, `${cat} segmen kerja harus null bila tanpa riwayat`);
   }
 });
+
+test('ScheduleSessionModal memisahkan tombol transisi Panduan dan tombol submit manual agar tidak auto-save', () => {
+  const src = readFileSync(new URL('./ScheduleSessionModal.tsx', import.meta.url), 'utf8');
+
+  assert.match(src, /key="panduan-to-input"/, 'Tombol pindah tab harus memiliki key unik');
+  assert.match(src, /key="manual-submit"/, 'Tombol submit manual harus memiliki key unik');
+  assert.match(src, /key="import-label"/, 'Label impor file harus memiliki key unik');
+  assert.match(src, /data-action="manual-submit"/, 'Tombol submit harus menandai aksi eksplisit');
+  assert.match(
+    src,
+    /if \(tab !== 'input' \|\| inputMode !== 'manual'\) return;/,
+    'handleManualSubmit harus menolak submit saat tab bukan input manual',
+  );
+  assert.match(
+    src,
+    /submitter\.getAttribute\('data-action'\) !== 'manual-submit'/,
+    'handleManualSubmit harus memvalidasi submitter berasal dari tombol simpan eksplisit',
+  );
+  assert.match(
+    src,
+    /onClick=\{\(e\) => \{\s*e\.preventDefault\(\);\s*setTab\('input'\);\s*\}\}/,
+    'Transisi Panduan ke Input harus memanggil e.preventDefault()',
+  );
+});
+

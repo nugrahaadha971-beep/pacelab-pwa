@@ -267,3 +267,27 @@ test('evaluateCycleProgression: Deload (-15%), Konsolidasi, dan Naik Level (tepa
   });
   assert.equal(matureDeload.status, 'deload');
 });
+
+test('Batch 1: mengabaikan avgPaceSecPerKm: 0 dan sesi easy < 20 menit dari avgDriftPct', () => {
+  const driftLaps = [140, 140, 155, 155].map((hr, i) => ({ km: i + 1, paceSec: 360, avgHr: hr, distM: 1000 }));
+  const ws: Workout[] = [
+    makeWorkout({ date: NOW - 10 * DAY_MS, distanceKm: 5, durationSec: 3000, avgPaceSecPerKm: 600 }),
+    // Sesi valid 600 dtk/km + sesi rusak avgPaceSecPerKm = 0 (harus diabaikan dari easyAvgPaceSec)
+    makeWorkout({ date: NOW - 4 * DAY_MS, distanceKm: 5, durationSec: 3000, avgPaceSecPerKm: 600 }),
+    makeWorkout({ date: NOW - 3 * DAY_MS, distanceKm: 5, durationSec: 3000, avgPaceSecPerKm: 0 }),
+    // Sesi pendek < 20 menit (900 dtk) dengan lap drift besar -> harus dikecualikan dari avgDriftPct
+    makeWorkout({
+      date: NOW - 2 * DAY_MS,
+      distanceKm: 4,
+      durationSec: 900,
+      avgPaceSecPerKm: 600,
+      laps: driftLaps,
+    }),
+  ];
+  const res = compareProgress(ws, NOW, 7);
+  assert.equal(res.current.easyAvgPaceSec, 600);
+  assert.equal(res.easyPaceDeltaSec, 0);
+  assert.equal(res.current.avgDriftPct, null);
+  assert.equal(res.series.find((p) => p.date === NOW - 3 * DAY_MS)?.easyPaceSec, null);
+  assert.equal(res.series.find((p) => p.date === NOW - 2 * DAY_MS)?.driftPct, null);
+});

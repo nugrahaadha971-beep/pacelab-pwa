@@ -214,7 +214,15 @@ function HrZoneBar({ range, avgHr, peakHr }: { range: [number, number]; avgHr: n
 }
 
 /** Tampilan analisis mendalam untuk 1 sesi lari (dipakai di sheet detail Riwayat). */
-export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; shoeName?: string | null }) {
+export function SessionDetailView({
+  item,
+  shoeName,
+  hideExecutiveSummary = false,
+}: {
+  item: SessionAnalysis;
+  shoeName?: string | null;
+  hideExecutiveSummary?: boolean;
+}) {
   const { workout: w, metrics: m } = item;
   const [showCadence, setShowCadence] = useState(true);
   const [cadenceSheetOpen, setCadenceSheetOpen] = useState(false);
@@ -265,7 +273,10 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
   const runPct = hasRunWalk ? Math.round(((w.runSec ?? 0) / totalMoveSec) * 100) : 0;
   const walkPct = hasRunWalk ? 100 - runPct : 0;
 
-  const splitRatio = w.splitRatio ?? (m.firstHalfPaceSec && m.secondHalfPaceSec ? m.secondHalfPaceSec / m.firstHalfPaceSec : null);
+  const splitRatio =
+    m.firstHalfPaceSec != null && m.secondHalfPaceSec != null && m.firstHalfPaceSec > 0
+      ? m.secondHalfPaceSec / m.firstHalfPaceSec
+      : (m.splitRatio ?? w.splitRatio ?? null);
   const splitMeta = splitRatio != null ? splitStrategyMeta(splitRatio) : null;
 
   const hrSubText = [
@@ -285,7 +296,7 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
   const efSubText = [
     !isWalkWorkout && m.runEf != null ? `EF Lari ${dec2(m.runEf)}` : null,
     m.efDiffPct != null
-      ? `${m.efDiffPct > 0 ? '+' : ''}${dec1(m.efDiffPct)}% vs ${item.comparison.hasPrevious ? item.patternChipLabel : '28 hr'}`
+      ? `${m.efDiffPct > 0 ? '+' : ''}${dec1(m.efDiffPct)}% ${m.efRefLabel ?? (item.comparison.hasPrevious ? `vs ${item.patternChipLabel} terakhir` : 'vs rata-rata 28 hr')}`
       : null,
   ]
     .filter(Boolean)
@@ -323,16 +334,22 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
       : null;
   const runWalkSplitNote = isRunWalk ? 'Mencakup seluruh segmen aktif (lari & jalan).' : null;
 
-  const cmpToneCls =
-    item.comparison.tone === 'good'
-      ? 'text-[#BEF264]'
-      : item.comparison.tone === 'warn'
-        ? 'text-amber-300'
-        : 'text-zinc-400';
+  const filteredChecks = hideExecutiveSummary
+    ? item.checks.filter((c) => {
+        if (c.key === 'hr') return false;
+        if (c.key === 'pacing' && /^Pace fase lari|^Pacing|^Negative split|^Positive split|^Even split|^Pace melambat|^Pace terlalu cepat/i.test(c.title)) {
+          return false;
+        }
+        if (c.key === 'schedule_ef' && /^Efisiensi aerobik \(EF\)/i.test(c.title)) {
+          return false;
+        }
+        return true;
+      })
+    : item.checks;
 
   return (
     <div className="space-y-4">
-      {/* Banner Evaluasi Target, Pola Sesi, & Komparasi */}
+      {/* Banner Evaluasi Target, Pola Sesi, & Info Zona */}
       <div className="sport-subcard p-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -343,12 +360,8 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
           </div>
           <span className="text-[11px] font-medium text-zinc-400">{item.targetZoneLabel}</span>
         </div>
-        <p className="mt-2 text-xs leading-snug text-zinc-200">{item.summary}</p>
-        <p className={`mt-1.5 text-[11px] font-semibold ${cmpToneCls}`}>{item.comparison.headline}</p>
-        {m.biomechanicalNote && (
-          <p className="mt-2 border-t border-white/[0.06] pt-2 text-[11px] leading-snug text-amber-300/90">
-            {m.biomechanicalNote}
-          </p>
+        {!hideExecutiveSummary && (
+          <p className="mt-2 text-xs leading-relaxed text-zinc-200">{item.summary}</p>
         )}
       </div>
 
@@ -675,9 +688,16 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
       {(showSplitCard || w.hrZonePct) && (
         <div className="sport-subcard space-y-3 p-3.5">
           {showSplitCard && splitMeta && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-zinc-300">Strategi Pace</span>
-              <StatusPill tone={splitMeta.tone}>{splitMeta.label}</StatusPill>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-zinc-300">Strategi Pace</span>
+                <StatusPill tone={splitMeta.tone}>{splitMeta.label}</StatusPill>
+              </div>
+              {(m.excludedPartialCount ?? 0) > 0 && m.partialLapDistM != null && (
+                <p className="text-[11px] text-zinc-400">
+                  Dihitung berbobot jarak tanpa lap akhir parsial ({dec2(m.partialLapDistM / 1000)} km).
+                </p>
+              )}
             </div>
           )}
 
@@ -839,21 +859,23 @@ export function SessionDetailView({ item, shoeName }: { item: SessionAnalysis; s
         </div>
       )}
 
-      {/* Checklist Pemeriksaan Ringkas */}
-      <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {item.checks.map((c, idx) => (
-          <li
-            key={`${c.key}-${idx}`}
-            className="flex items-start gap-2 rounded-2xl border border-white/[0.06] bg-[#18181D]/80 p-3 text-xs"
-          >
-            <CheckIcon tone={c.tone} />
-            <div className="min-w-0">
-              <div className="font-bold text-zinc-100">{c.title}</div>
-              {c.detail && <div className="mt-0.5 text-[11px] leading-snug text-zinc-400">{c.detail}</div>}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {/* Checklist Pemeriksaan Ringkas (saring duplikasi metrik saat di bawah EVALUASI MESIN LAJU) */}
+      {filteredChecks.length > 0 && (
+        <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {filteredChecks.map((c, idx) => (
+            <li
+              key={`${c.key}-${idx}`}
+              className="flex items-start gap-2 rounded-2xl border border-white/[0.06] bg-[#18181D]/80 p-3 text-xs"
+            >
+              <CheckIcon tone={c.tone} />
+              <div className="min-w-0">
+                <div className="font-bold text-zinc-100">{c.title}</div>
+                {c.detail && <div className="mt-0.5 text-[11px] leading-snug text-zinc-400">{c.detail}</div>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
 
       <p className="px-1 text-[11px] leading-snug text-zinc-500">
         Fokus pola <span className="font-semibold text-zinc-400">{item.patternLabel}</span>: {item.patternProfile.suppressedNote}

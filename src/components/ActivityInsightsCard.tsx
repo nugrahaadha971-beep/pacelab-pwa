@@ -20,6 +20,7 @@ interface Props {
   insights: ActivityInsights;
   fileName?: string;
   className?: string;
+  hideRedundantMetrics?: boolean;
 }
 
 const BADGE_STYLE: Record<ActivityInsightBadge['tone'], string> = {
@@ -82,7 +83,12 @@ function HrChartTooltip({ active, payload }: PaceTooltipProps) {
   );
 }
 
-export default function ActivityInsightsCard({ insights, fileName, className = '' }: Props) {
+export default function ActivityInsightsCard({
+  insights,
+  fileName,
+  className = '',
+  hideRedundantMetrics = false,
+}: Props) {
   const chartSeries = Array.isArray(insights.chartSeries) ? insights.chartSeries : [];
   const splits = Array.isArray(insights.splits) ? insights.splits : [];
   const badges = Array.isArray(insights.badges) ? insights.badges : [];
@@ -174,75 +180,90 @@ export default function ActivityInsightsCard({ insights, fileName, className = '
       )}
 
       {/* Ringkasan Metrik Utama */}
-      <div className="grid grid-cols-2 gap-2 tabular-nums sm:grid-cols-3">
-        <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-          <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
-            <Route size={11} aria-hidden />
-            Jarak
-          </div>
-          <div className="mt-1 font-mono text-sm font-extrabold text-white">
-            {Number.isFinite(insights.distanceKm) ? insights.distanceKm.toFixed(2) : '–'}{' '}
-            <span className="text-[10px] font-semibold text-zinc-400">km</span>
-          </div>
-        </div>
-        <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-          <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
-            <Timer size={11} aria-hidden />
-            Gerak
-          </div>
-          <div className="mt-1 font-mono text-sm font-extrabold text-white">
-            {Number.isFinite(insights.movingSec) && insights.movingSec > 0 ? fmtHms(insights.movingSec) : '–'}
-          </div>
-        </div>
-        <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-          <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
-            <ActivityIcon size={11} aria-hidden />
-            Pace keseluruhan
-          </div>
-          <div className="mt-1 font-mono text-xs font-extrabold text-[#BEF264]">
-            {overallPace != null ? fmtPace(overallPace) : '–'}
-            {avgGap != null && (
-              <span className="ml-1 text-[10px] font-semibold text-[#38BDF8]">
-                (GAP {fmtPace(avgGap)})
-              </span>
-            )}
-          </div>
-        </div>
-        {hasDistinctWorkPace && workPace != null && (
-          <div className="rounded-xl border border-sky-400/20 bg-sky-400/[0.06] p-2.5">
-            <div className="flex items-center gap-1 text-[10px] font-medium text-sky-300">
-              <ActivityIcon size={11} aria-hidden />
-              Pace kerja
+      {!hideRedundantMetrics ? (
+        <div className="grid grid-cols-2 gap-2 tabular-nums sm:grid-cols-3">
+          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
+            <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
+              <Route size={11} aria-hidden />
+              Jarak
             </div>
             <div className="mt-1 font-mono text-sm font-extrabold text-white">
-              {fmtPace(workPace)} <span className="text-[10px] font-semibold text-zinc-400">/km</span>
+              {Number.isFinite(insights.distanceKm) ? insights.distanceKm.toFixed(2) : '–'}{' '}
+              <span className="text-[10px] font-semibold text-zinc-400">km</span>
             </div>
           </div>
-        )}
-        <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-          <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
-            <HeartPulse size={11} aria-hidden />
-            HR Rata
+          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
+            <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
+              <Timer size={11} aria-hidden />
+              Gerak
+            </div>
+            <div className="mt-1 font-mono text-sm font-extrabold text-white">
+              {Number.isFinite(insights.movingSec) && insights.movingSec > 0 ? fmtHms(insights.movingSec) : '–'}
+            </div>
           </div>
-          <div className="mt-1 font-mono text-sm font-extrabold text-rose-400">
-            {insights.avgHr != null && Number.isFinite(insights.avgHr) ? `${Math.round(insights.avgHr)}` : '–'}
-            {insights.avgHr != null && Number.isFinite(insights.avgHr) && (
-              <span className="ml-0.5 text-[10px] font-semibold text-zinc-400">bpm</span>
-            )}
+          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
+            <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
+              <ActivityIcon size={11} aria-hidden />
+              Pace keseluruhan
+            </div>
+            <div className="mt-1 font-mono text-xs font-extrabold text-[#BEF264]">
+              {overallPace != null ? fmtPace(overallPace) : '–'}
+              {avgGap != null && (
+                <span className="ml-1 text-[10px] font-semibold text-[#38BDF8]">
+                  (GAP {fmtPace(avgGap)})
+                </span>
+              )}
+            </div>
+          </div>
+          {hasDistinctWorkPace && workPace != null && (
+            <div className="rounded-xl border border-sky-400/20 bg-sky-400/[0.06] p-2.5">
+              <div className="flex items-center gap-1 text-[10px] font-medium text-sky-300">
+                <ActivityIcon size={11} aria-hidden />
+                Pace kerja
+              </div>
+              <div className="mt-1 font-mono text-sm font-extrabold text-white">
+                {fmtPace(workPace)} <span className="text-[10px] font-semibold text-zinc-400">/km</span>
+              </div>
+            </div>
+          )}
+          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
+            <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
+              <HeartPulse size={11} aria-hidden />
+              HR Rata
+            </div>
+            <div className="mt-1 font-mono text-sm font-extrabold text-rose-400">
+              {insights.avgHr != null && Number.isFinite(insights.avgHr) ? `${Math.round(insights.avgHr)}` : '–'}
+              {insights.avgHr != null && Number.isFinite(insights.avgHr) && (
+                <span className="ml-0.5 text-[10px] font-semibold text-zinc-400">bpm</span>
+              )}
+            </div>
+          </div>
+          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
+            <div className="text-[10px] font-medium text-zinc-400">Drift HR</div>
+            <div className="mt-1 font-mono text-sm font-extrabold text-white">{driftText}</div>
+          </div>
+          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
+            <div className="text-[10px] font-medium text-zinc-400">Kadens</div>
+            <div className="mt-1 font-mono text-sm font-extrabold text-white">
+              {cadenceAvg != null ? `${cadenceAvg}` : '–'}
+              {cadenceAvg != null && <span className="ml-0.5 text-[10px] font-semibold text-zinc-400">spm</span>}
+            </div>
           </div>
         </div>
-        <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-          <div className="text-[10px] font-medium text-zinc-400">Drift HR</div>
-          <div className="mt-1 font-mono text-sm font-extrabold text-white">{driftText}</div>
-        </div>
-        <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-          <div className="text-[10px] font-medium text-zinc-400">Kadens</div>
-          <div className="mt-1 font-mono text-sm font-extrabold text-white">
-            {cadenceAvg != null ? `${cadenceAvg}` : '–'}
-            {cadenceAvg != null && <span className="ml-0.5 text-[10px] font-semibold text-zinc-400">spm</span>}
+      ) : (
+        <div className="grid grid-cols-1 gap-2 tabular-nums sm:grid-cols-2">
+          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
+            <div className="text-[10px] font-medium text-zinc-400">Drift HR</div>
+            <div className="mt-1 font-mono text-sm font-extrabold text-white">{driftText}</div>
           </div>
+          {avgGap != null && (
+            <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
+              <div className="text-[10px] font-medium text-zinc-400">GAP Rata-rata</div>
+              <div className="mt-1 font-mono text-sm font-extrabold text-[#38BDF8]">{fmtPace(avgGap)} /km</div>
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
       {/* Grafik Pace & GAP */}
       {pacePoints.length >= 2 && (

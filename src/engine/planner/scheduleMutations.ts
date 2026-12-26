@@ -177,6 +177,7 @@ function normalizeSessionMetaEntry(raw: unknown): ScheduleSessionMeta | null {
       : undefined;
   const rescheduledFromDate = isValidIso(r.rescheduledFromDate) ? r.rescheduledFromDate : undefined;
   const manualLocked = r.manualLocked === true ? true : undefined;
+  const manualUnchecked = r.manualUnchecked === true ? true : undefined;
   const sleepAdaptation = normalizeSleepAdaptationMeta(r.sleepAdaptation) ?? undefined;
 
   if (
@@ -185,6 +186,7 @@ function normalizeSessionMetaEntry(raw: unknown): ScheduleSessionMeta | null {
     !completedAt &&
     !rescheduledFromDate &&
     !manualLocked &&
+    !manualUnchecked &&
     !sleepAdaptation
   ) {
     return null;
@@ -195,6 +197,7 @@ function normalizeSessionMetaEntry(raw: unknown): ScheduleSessionMeta | null {
     ...(completedAt ? { completedAt } : {}),
     ...(rescheduledFromDate ? { rescheduledFromDate } : {}),
     ...(manualLocked ? { manualLocked } : {}),
+    ...(manualUnchecked ? { manualUnchecked } : {}),
     ...(sleepAdaptation ? { sleepAdaptation } : {}),
   };
 }
@@ -520,37 +523,175 @@ export const setSessionDate = (state: ScheduleState, id: string, iso: IsoDate): 
 export function toggleDone(
   state: ScheduleState,
   id: string,
-  opts?: { preserveStatus?: boolean },
+  opts?: { preserveStatus?: boolean; currentlyCompleted?: boolean },
 ): ScheduleState {
   const done = { ...state.done };
   const preserveStatus = opts?.preserveStatus === true;
   const sessionMeta = { ...(state.sessionMeta ?? {}) };
-  if (done[id]) {
+  let customSessions = state.customSessions;
+  const isCurrentlyDone = Boolean(done[id]) || opts?.currentlyCompleted === true;
+
+  if (isCurrentlyDone) {
     delete done[id];
-    if (
-      !preserveStatus &&
-      sessionMeta[id]?.status === 'completed' &&
-      !sessionMeta[id]?.completedWorkoutId
-    ) {
-      const { status: _s, completedAt: _ca, ...restMeta } = sessionMeta[id];
-      if (Object.keys(restMeta).length > 0) sessionMeta[id] = restMeta;
-      else delete sessionMeta[id];
+    if (!preserveStatus) {
+      const prevMeta = sessionMeta[id] ?? {};
+      const { status: _s, completedWorkoutId: _cw, completedAt: _ca, ...restMeta } = prevMeta;
+      sessionMeta[id] = {
+        ...restMeta,
+        manualUnchecked: true,
+      };
+      if (customSessions) {
+        customSessions = customSessions.map((cs) => {
+          if (cs.id !== id) return cs;
+          const { status: _cs, completedWorkoutId: _ccw, completedAt: _cca, ...restCs } = cs;
+          return restCs;
+        });
+      }
     }
   } else {
     done[id] = true;
     if (!preserveStatus) {
+      const { manualUnchecked: _mu, ...restMeta } = sessionMeta[id] ?? {};
       sessionMeta[id] = {
-        ...(sessionMeta[id] ?? {}),
+        ...restMeta,
         status: 'completed',
-        completedAt: sessionMeta[id]?.completedAt ?? Date.now(),
+        completedAt: restMeta.completedAt ?? Date.now(),
       };
+      if (customSessions) {
+        customSessions = customSessions.map((cs) =>
+          cs.id === id
+            ? {
+                ...cs,
+                status: 'completed',
+                completedAt: cs.completedAt ?? Date.now(),
+              }
+            : cs,
+        );
+      }
     }
   }
-  const { sessionMeta: _oldMeta, ...rest } = state;
+  const { sessionMeta: _oldMeta, customSessions: _oldCustom, ...rest } = state;
   return {
     ...rest,
     done,
+    ...(customSessions ? { customSessions } : {}),
     ...(Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
+  };
+}
+
+/**
+ * Membersihkan status selesai & tautan jadwal ketika sebuah aktivitas dihapus dari Riwayat.
+ * Bila masih ada aktivitas lari lain yang tertaut eksplisit ke sesi yang sama, tautan dipindahkan ke aktivitas tersebut.
+ */
+export function unlinkDeletedWorkout(
+  state: ScheduleState,
+  deletedWorkoutId: string,
+  remainingWorkouts: readonly { id?: number | string; date: number; workoutType?: string; linkedScheduleId?: string | null }[],
+): { state: ScheduleState; changed: boolean } {
+  const targetId = String(deletedWorkoutId).trim();
+  if (!targetId) return { state, changed: false };
+
+  const affectedIds = new Set<string>();
+  if (state.sessionMeta) {
+    for (const [sid, meta] of Object.entries(state.sessionMeta)) {
+      if (meta.completedWorkoutId === targetId) affectedIds.add(sid);
+    }
+  }
+  if (state.customSessions) {
+    for (const cs of state.customSessions) {
+      if (cs.completedWorkoutId === targetId) affectedIds.add(cs.id);
+    }
+  }
+
+  let changed = false;
+  const done = { ...state.done };
+  const sessionMeta = { ...(state.sessionMeta ?? {}) };
+  let customSessions = state.customSessions;
+
+  for (const sid of affectedIds) {
+    const replacement = remainingWorkouts.find(
+      (w) =>
+        w.id != null &&
+        String(w.id) !== targetId &&
+        w.workoutType !== 'walk' &&
+        w.linkedScheduleId === sid,
+    );
+    changed = true;
+    if (replacement && replacement.id != null) {
+      const repId = String(replacement.id);
+      const { manualUnchecked: _mu, ...restMeta } = sessionMeta[sid] ?? {};
+      const nextMeta: ScheduleSessionMeta = {
+        ...restMeta,
+        status: 'completed',
+        completedWorkoutId: repId,
+        completedAt: replacement.date,
+      };
+      done[sid] = true;
+      sessionMeta[sid] = nextMeta;
+      if (customSessions) {
+        customSessions = customSessions.map((cs) =>
+          cs.id === sid ? { ...cs, ...nextMeta } : cs,
+        );
+      }
+    } else {
+      delete done[sid];
+      if (sessionMeta[sid]) {
+        const {
+          status: _s,
+          completedWorkoutId: _cw,
+          completedAt: _ca,
+          manualUnchecked: _mu,
+          ...restMeta
+        } = sessionMeta[sid];
+        if (Object.keys(restMeta).length > 0) sessionMeta[sid] = restMeta;
+        else delete sessionMeta[sid];
+      }
+      if (customSessions) {
+        customSessions = customSessions.map((cs) => {
+          if (cs.id !== sid) return cs;
+          const { status: _cs, completedWorkoutId: _ccw, completedAt: _cca, ...restCs } = cs;
+          return restCs;
+        });
+      }
+    }
+  }
+
+  let raceCheckpoints = state.raceCheckpoints;
+  if (raceCheckpoints?.some((cp) => cp.workoutId === targetId)) {
+    changed = true;
+    raceCheckpoints = raceCheckpoints.map((cp) =>
+      cp.workoutId === targetId
+        ? { ...cp, workoutId: null, actualTimeSec: null, predictedTargetSec: null }
+        : cp,
+    );
+  }
+
+  let raceResult = state.raceResult;
+  if (raceResult?.workoutId === targetId) {
+    changed = true;
+    raceResult = undefined;
+  }
+
+  if (!changed) return { state, changed: false };
+
+  const {
+    sessionMeta: _oldMeta,
+    customSessions: _oldCustom,
+    raceCheckpoints: _oldCp,
+    raceResult: _oldRr,
+    ...rest
+  } = state;
+
+  return {
+    state: {
+      ...rest,
+      done,
+      ...(customSessions ? { customSessions } : {}),
+      ...(Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
+      ...(raceCheckpoints ? { raceCheckpoints } : {}),
+      ...(raceResult ? { raceResult } : {}),
+    },
+    changed: true,
   };
 }
 

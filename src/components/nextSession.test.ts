@@ -3,7 +3,11 @@ import assert from 'node:assert/strict';
 import type { UserProfile, Workout } from '../analytics/types.ts';
 import { DAY_MS } from '../analytics/workload.ts';
 import { addCustomSession, applyPresetTemplate, DEFAULT_SCHEDULE_STATE, isoFromLocal } from '../plans/schedule.ts';
-import { saveScheduleState } from '../plans/scheduleStore.ts';
+import {
+  completeScheduleSessionState,
+  saveScheduleState,
+  unlinkDeletedWorkoutState,
+} from '../plans/scheduleStore.ts';
 import { nextSession } from './nextSession.ts';
 
 // localStorage tiruan: lingkungan tes Node tidak punya penyimpanan browser.
@@ -164,3 +168,44 @@ test('nextSession melewati sesi berjenis rest di hari ini dan menampilkan sesi l
   assert.notEqual(nRace.session.kind, 'rest');
   assert.equal(nRace.session.date, tomorrow);
 });
+
+test('setelah workout hari ini dihapus dan di-unlink, nextSession kembali menampilkan sesi hari ini', () => {
+  const tomorrow = isoFromLocal(NOW + DAY_MS);
+  let st = addCustomSession(DEFAULT_SCHEDULE_STATE, {
+    date: TODAY,
+    kind: 'recovery',
+    name: 'Easy Hari Ini',
+    durationMin: 30,
+    distanceKm: 4,
+  });
+  st = addCustomSession(st, {
+    date: tomorrow,
+    kind: 'long',
+    name: 'Long Run Besok',
+    durationMin: 55,
+    distanceKm: 8,
+  });
+  const todaySess = st.customSessions?.[0];
+  assert.ok(todaySess);
+
+  st = { ...st, customOnly: true };
+  saveScheduleState(st);
+  const completed = completeScheduleSessionState(st, todaySess, '501', NOW);
+  const linkedRun = run(0, { id: 501, linkedScheduleId: todaySess.id });
+
+  const afterDone = nextSession(profile(32, 0), [linkedRun], NOW);
+  assert.ok(afterDone);
+  assert.equal(afterDone.session.date, tomorrow);
+  assert.equal(afterDone.session.name, 'Long Run Besok');
+
+  // Simulasi hapus dari Riwayat: workout hilang & unlinkDeletedWorkoutState dijalankan
+  const unlinkRes = unlinkDeletedWorkoutState('501', [], completed);
+  assert.equal(unlinkRes.changed, true);
+
+  const afterDelete = nextSession(profile(32, 0), [], NOW);
+  assert.ok(afterDelete);
+  assert.equal(afterDelete.isToday, true);
+  assert.equal(afterDelete.session.date, TODAY);
+  assert.equal(afterDelete.session.name, 'Easy Hari Ini');
+});
+

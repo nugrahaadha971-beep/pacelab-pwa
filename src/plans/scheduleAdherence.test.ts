@@ -7,6 +7,7 @@ import {
   completedIds,
   DEFAULT_SCHEDULE_STATE,
   normalizeScheduleState,
+  toggleDone,
   type PlanSession,
   type ScheduleState,
 } from './schedule.ts';
@@ -17,6 +18,7 @@ import {
   completeScheduleSession,
   getSessionTipsAndRules,
   isTodaySessionDone,
+  resolveScheduleItems,
   syncMissedSchedules,
   syncScheduleStateMissed,
 } from './scheduleAdherence.ts';
@@ -431,4 +433,48 @@ test('isTodaySessionDone: lari easy tanpa tautan tidak menutup sesi speed bila a
   assert.equal(isTodaySessionDone(speedSession, DEFAULT_SCHEDULE_STATE, [linkedToSpeed], twoRunSessions), true);
   assert.equal(isTodaySessionDone(easySession, DEFAULT_SCHEDULE_STATE, [linkedToSpeed], twoRunSessions), false);
 });
+
+test('manualUnchecked mencegah auto-override status completed dan dibersihkan saat selesai ulang', () => {
+  const todaySession = makeSession('s-uncheck', TODAY, { kind: 'recovery', name: 'Easy Pagi' });
+  const workoutToday = makeWorkout(TODAY, { id: 88, linkedScheduleId: 's-uncheck' });
+  const baseState: ScheduleState = {
+    ...DEFAULT_SCHEDULE_STATE,
+    customOnly: true,
+    customSessions: [todaySession],
+  };
+
+  const completed = completeScheduleSession(baseState, todaySession, '88', NOW);
+  const unchecked = toggleDone(completed, 's-uncheck', { currentlyCompleted: true });
+
+  assert.equal(unchecked.done['s-uncheck'], undefined);
+  assert.equal(unchecked.sessionMeta?.['s-uncheck']?.manualUnchecked, true);
+  assert.equal(
+    completedIds([todaySession], new Set([TODAY]), unchecked, TODAY).has('s-uncheck'),
+    false,
+  );
+  assert.equal(
+    isTodaySessionDone(todaySession, unchecked, [workoutToday], [todaySession]),
+    false,
+  );
+
+  const resolved = resolveScheduleItems(sampleProfile, [workoutToday], unchecked, TODAY, NOW);
+  assert.equal(resolved[0].status, 'upcoming');
+
+  const synced = syncMissedSchedules(resolved, TODAY, [workoutToday], unchecked.done, unchecked.sessionMeta);
+  assert.equal(synced[0].status, 'upcoming');
+
+  const persisted = syncScheduleStateMissed(unchecked, resolved, [workoutToday], TODAY);
+  assert.equal(persisted.changed, false);
+  assert.equal(persisted.items[0].status, 'upcoming');
+
+  // Saat diselesaikan ulang secara eksplisit, manualUnchecked dibersihkan
+  const recompleted = completeScheduleSession(unchecked, todaySession, '88', NOW + 1000);
+  assert.equal(recompleted.sessionMeta?.['s-uncheck']?.manualUnchecked, undefined);
+  assert.equal(recompleted.sessionMeta?.['s-uncheck']?.status, 'completed');
+  assert.equal(
+    isTodaySessionDone(todaySession, recompleted, [workoutToday], [todaySession]),
+    true,
+  );
+});
+
 

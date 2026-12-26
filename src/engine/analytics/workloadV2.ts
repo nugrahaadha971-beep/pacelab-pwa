@@ -1,10 +1,12 @@
 // Perhitungan Zone-Weighted TRIMP, EWMA ACWR, Efficiency Factor (EF), dan Aerobic Decoupling V2.
 import type { HrMethod, IsoDate, PlanSession, Sex, UserProfile, Workout } from '../types.ts';
 import {
+  ACWR_HIGH_RISK,
   ACWR_SWEET_SPOT_MAX,
   ACWR_SWEET_SPOT_MIN,
   CHRONIC_BASELINE_MIN_TRIMP,
   DRIFT_MIN_WORK_SEC,
+  EF_IMPROVEMENT_PCT,
   MAX_VALID_HR_BPM,
   MIN_VALID_HR_BPM,
 } from '../thresholds.ts';
@@ -14,7 +16,7 @@ import { DAY_MS, safeDivide } from '../core/math.ts';
 import { ACWR_MIN_HISTORY_DAYS } from '../core/physiology.ts';
 import { getWorkoutWalkShare } from '../core/walkShare.ts';
 import { cardiacDrift } from './drift.ts';
-import { efficiencyFactor } from './workloadBase.ts';
+import { resolvePositiveEf } from './workloadBase.ts';
 import { addDays, dayNum, isoFromLocal } from '../dates.ts';
 import {
   clampV2,
@@ -51,17 +53,17 @@ export function classifyEwmaAcwrZone(acwr: number | null): EwmaAcwrZoneClassific
       zoneLabel: 'Optimal (0,8–1,3)',
     };
   }
-  if (acwr <= 1.5) {
+  if (acwr <= ACWR_HIGH_RISK) {
     return {
       zone: 'caution',
       status: 'high_fatigue',
-      zoneLabel: 'Waspada (1,3–1,5)',
+      zoneLabel: `Waspada (${ACWR_SWEET_SPOT_MAX.toFixed(1).replace('.', ',')}–${ACWR_HIGH_RISK.toFixed(1).replace('.', ',')})`,
     };
   }
   return {
     zone: 'high_fatigue',
     status: 'high_fatigue',
-    zoneLabel: 'Risiko Tinggi (> 1,5)',
+    zoneLabel: `Risiko Tinggi (> ${ACWR_HIGH_RISK.toFixed(1).replace('.', ',')})`,
   };
 }
 
@@ -470,14 +472,20 @@ export function calcWorkloadMetricsV2(
   const efPriorVals: number[] = [];
 
   for (const w of recent56Runs) {
-    const ef = w.efficiencyFactor ?? efficiencyFactor(w);
+    const ef = resolvePositiveEf(w);
     const walkShare = getWorkoutWalkShare(w);
     const drift =
       w.durationSec >= DRIFT_MIN_WORK_SEC && Array.isArray(w.laps) && w.laps.length >= 4
         ? cardiacDrift(w.laps, { durationSec: w.durationSec, walkShare })
         : null;
 
-    if (ef != null && Number.isFinite(ef) && ef > 0 && w.avgHr && isZone2Or3Run(w, hrBounds)) {
+    if (
+      ef != null &&
+      w.avgHr != null &&
+      Number.isFinite(w.avgHr) &&
+      w.avgHr > 0 &&
+      isZone2Or3Run(w, hrBounds)
+    ) {
       const iso = isoFromLocal(w.date);
       efSeries.push({
         date: w.date,
@@ -509,7 +517,7 @@ export function calcWorkloadMetricsV2(
     efRecent != null && efPrior != null && efPrior > 0
       ? Math.round(((efRecent - efPrior) / efPrior) * 1000) / 10
       : null;
-  const efImproving = efChangePct != null && efChangePct >= 2;
+  const efImproving = efChangePct != null && efChangePct >= EF_IMPROVEMENT_PCT;
 
   const decouplingList: Array<{ date: number; distanceKm: number; decoupling: number }> = [];
   for (const w of recent56Runs) {
@@ -790,7 +798,7 @@ export function evaluateDualGuardAcwr(input: {
       ? input.weeklyRampPct
       : null;
 
-  const isHighPeak = peakAcwr != null && peakAcwr > 1.5;
+  const isHighPeak = peakAcwr != null && peakAcwr > ACWR_HIGH_RISK;
   const hasMatureBaseline = ewmaChronic >= CHRONIC_BASELINE_MIN_TRIMP;
   const hasSteepRamp = weeklyRampPct != null && weeklyRampPct > WEEKLY_RAMP_GUARD_PCT;
   const isRealOverload = isHighPeak && hasMatureBaseline;

@@ -16,6 +16,7 @@ import {
   resetSchedule,
   setProgramTitle,
   setSleepScore,
+  unlinkDeletedWorkout,
   updateCustomSession,
   upsertEditedSession,
 } from '../plans/schedule.ts';
@@ -268,6 +269,19 @@ export function completeScheduleSessionState(
   return next;
 }
 
+export function unlinkDeletedWorkoutState(
+  deletedWorkoutId: string,
+  remainingWorkouts: readonly Workout[],
+  current?: ScheduleState,
+): { state: ScheduleState; changed: boolean } {
+  const base = current ?? loadScheduleState();
+  const res = unlinkDeletedWorkout(base, deletedWorkoutId, remainingWorkouts);
+  if (res.changed) {
+    saveScheduleState(res.state);
+  }
+  return res;
+}
+
 export function applyMissedRecoveryActionState(
   current: ScheduleState,
   advice: MissedScheduleAdvice,
@@ -365,6 +379,7 @@ function resolveItemsForAdaptation(
     todayIso,
     workouts,
     current.done,
+    current.sessionMeta,
   );
 }
 

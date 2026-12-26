@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DEFAULT_SCHEDULE_STATE, DEFAULT_SLEEP_SCORE } from './schedule.ts';
+import { DEFAULT_SCHEDULE_STATE, DEFAULT_SLEEP_SCORE, toggleDone } from './schedule.ts';
 import {
   MAF_ADJ_KEY,
   PLAN_MODE_KEY,
@@ -9,6 +9,7 @@ import {
   addCustomSessionState,
   applyPresetTemplateState,
   clearAllSessionsState,
+  completeScheduleSessionState,
   getSleepScoreForDate,
   loadMafAdj,
   loadPlanMode,
@@ -19,6 +20,7 @@ import {
   savePlanMode,
   saveScheduleState,
   setSleepScoreState,
+  unlinkDeletedWorkoutState,
 } from './scheduleStore.ts';
 import { K5_KEY, loadK5, saveK5 } from './k5Store.ts';
 
@@ -158,3 +160,105 @@ test('loadK5 dan saveK5 menyimpan serta membaca waktu 5K dengan fallback null sa
   assert.equal(loadK5(), null);
   assert.doesNotThrow(() => saveK5('25:00'));
 });
+
+test('toggleDone benar-benar melepas status selesai hasil unggahan dan bertahan melewati reload localStorage', () => {
+  let state = addCustomSessionState(loadScheduleState(), {
+    date: '2026-12-10',
+    kind: 'recovery',
+    name: 'Easy Test',
+    distanceKm: 4,
+    durationMin: 30,
+  });
+  const session = state.customSessions?.[0];
+  assert.ok(session);
+
+  state = completeScheduleSessionState(state, session, '42', 1765350000000);
+  assert.equal(state.done[session.id], true);
+  assert.equal(state.sessionMeta?.[session.id]?.completedWorkoutId, '42');
+  assert.equal(state.customSessions?.[0].status, 'completed');
+
+  const unchecked = toggleDone(state, session.id, { currentlyCompleted: true });
+  saveScheduleState(unchecked);
+  const reloaded = loadScheduleState();
+  assert.equal(reloaded.done[session.id], undefined);
+  assert.equal(reloaded.sessionMeta?.[session.id]?.status, undefined);
+  assert.equal(reloaded.sessionMeta?.[session.id]?.completedWorkoutId, undefined);
+  assert.equal(reloaded.sessionMeta?.[session.id]?.manualUnchecked, true);
+  assert.equal(reloaded.customSessions?.[0].status, undefined);
+  assert.equal(reloaded.customSessions?.[0].completedWorkoutId, undefined);
+
+  const rechecked = toggleDone(reloaded, session.id, { currentlyCompleted: false });
+  assert.equal(rechecked.done[session.id], true);
+  assert.equal(rechecked.sessionMeta?.[session.id]?.status, 'completed');
+  assert.equal(rechecked.sessionMeta?.[session.id]?.manualUnchecked, undefined);
+});
+
+test('unlinkDeletedWorkoutState mereset sesi terkait saat workout dihapus atau memindahkan ke tautan pengganti', () => {
+  let state = addCustomSessionState(loadScheduleState(), {
+    date: '2026-12-10',
+    kind: 'recovery',
+    name: 'Easy Hapus',
+    distanceKm: 5,
+    durationMin: 35,
+  });
+  const session = state.customSessions?.[0];
+  assert.ok(session);
+
+  state = completeScheduleSessionState(state, session, '101', 1765350000000);
+  state = {
+    ...state,
+    raceCheckpoints: [
+      {
+        id: 'cp-1',
+        sessionId: session.id,
+        role: 'checkpoint_tt',
+        continuous: true,
+        distanceKm: 5,
+        targetPaceSecPerKm: 360,
+        workoutId: '101',
+        actualTimeSec: 1800,
+        predictedTargetSec: 1800,
+      },
+    ],
+  };
+  saveScheduleState(state);
+
+  const unlinked = unlinkDeletedWorkoutState('101', []);
+  assert.equal(unlinked.changed, true);
+  const reloaded = loadScheduleState();
+  assert.equal(reloaded.done[session.id], undefined);
+  assert.equal(reloaded.sessionMeta?.[session.id], undefined);
+  assert.equal(reloaded.customSessions?.[0].status, undefined);
+  assert.equal(reloaded.customSessions?.[0].completedWorkoutId, undefined);
+  assert.equal(reloaded.raceCheckpoints?.[0].workoutId, null);
+
+  // Jika masih ada workout lari pengganti yang tertaut ke sesi sama, tautan dipindahkan
+  const completedAgain = completeScheduleSessionState(reloaded, session, '202', 1765350000000);
+  const replaced = unlinkDeletedWorkoutState(
+    '202',
+    [
+      {
+        id: 303,
+        date: 1765353600000,
+        source: 'manual',
+        workoutType: 'easy',
+        distanceKm: 5,
+        durationSec: 2100,
+        avgPaceSecPerKm: 420,
+        avgHr: 140,
+        maxHr: 155,
+        avgCadence: null,
+        elevationGain: null,
+        rpe: 4,
+        laps: [],
+        linkedScheduleId: session.id,
+      },
+    ],
+    completedAgain,
+  );
+  assert.equal(replaced.changed, true);
+  assert.equal(replaced.state.done[session.id], true);
+  assert.equal(replaced.state.sessionMeta?.[session.id]?.completedWorkoutId, '303');
+  assert.equal(replaced.state.customSessions?.[0].completedWorkoutId, '303');
+});
+

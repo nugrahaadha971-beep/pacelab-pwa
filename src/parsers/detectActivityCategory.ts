@@ -1,4 +1,5 @@
 import type { WorkoutType } from '../analytics/types.ts';
+import { MIN_WORK_BOUT_SEC } from '../engine/analytics/activityInsightsTypes.ts';
 import type { Activity } from './core/activityModel.ts';
 import type { Draft } from './core/toDraft.ts';
 
@@ -42,9 +43,53 @@ function formatPaceCompact(sec: number): string {
 
 function hasStructuredIntervalLaps(intervalLaps: Activity['intervalLaps']): boolean {
   if (!intervalLaps || intervalLaps.length < 3) return false;
-  const workLaps = intervalLaps.filter((l) => l.stepType === 'run' && l.durationSec >= 15);
+  const workLaps = intervalLaps.filter(
+    (l) => l.stepType === 'run' && l.durationSec >= MIN_WORK_BOUT_SEC,
+  );
   const recoverLaps = intervalLaps.filter((l) => l.stepType === 'recover' && l.durationSec >= 10);
   if (workLaps.length < 2 || recoverLaps.length < 1) return false;
+
+  // Profil Easy + Strides: didominasi blok easy/run panjang (>= 600 dtk atau >= 65% total durasi)
+  // dengan rep akselerasi singkat di akhir sesi (avg/median <= 45 dtk, jarak <= 0.25 km).
+  const totalDur = intervalLaps.reduce(
+    (s, l) => s + (Number.isFinite(l.durationSec) && l.durationSec > 0 ? l.durationSec : 0),
+    0,
+  );
+  let lastLongIdx = -1;
+  let longEasyDur = 0;
+  for (let i = 0; i < intervalLaps.length; i++) {
+    const l = intervalLaps[i];
+    const isLongNonRecover =
+      l.stepType !== 'recover' &&
+      l.stepType !== 'cooldown' &&
+      Number.isFinite(l.durationSec) &&
+      l.durationSec >= 300;
+    if (isLongNonRecover) {
+      longEasyDur += l.durationSec;
+      lastLongIdx = i;
+    }
+  }
+  const hasDominantEasyBlock = totalDur > 0 && longEasyDur >= 600 && longEasyDur / totalDur >= 0.65;
+  if (hasDominantEasyBlock && lastLongIdx >= 0) {
+    const trailingRunReps = intervalLaps
+      .slice(lastLongIdx + 1)
+      .filter((l) => l.stepType === 'run' && Number.isFinite(l.durationSec) && l.durationSec > 0);
+    if (trailingRunReps.length > 0) {
+      const sortedDurs = trailingRunReps.map((l) => l.durationSec).sort((a, b) => a - b);
+      const mid = Math.floor(sortedDurs.length / 2);
+      const medianDur =
+        sortedDurs.length % 2 === 1
+          ? sortedDurs[mid]
+          : (sortedDurs[mid - 1] + sortedDurs[mid]) / 2;
+      const avgDur = sortedDurs.reduce((s, d) => s + d, 0) / sortedDurs.length;
+      const allShortDist = trailingRunReps.every(
+        (l) => !Number.isFinite(l.distanceKm) || l.distanceKm <= 0.25,
+      );
+      if (allShortDist && medianDur <= 45 && avgDur <= 45) {
+        return false;
+      }
+    }
+  }
 
   const workPaces = workLaps
     .map((l) => l.paceSec)

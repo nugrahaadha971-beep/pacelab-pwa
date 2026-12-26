@@ -28,6 +28,7 @@ import { cardiacDrift } from './drift.ts';
 import { efficiencyFactor, sessionTrimp } from './workloadBase.ts';
 import { calcHrZonePresetRange, detectHrZoneLabel, hrRange, resolveMaxHr, zoneRestingHr } from '../core/hrZones.ts';
 import { mafHr, type MafAdjustment } from '../core/maf.ts';
+import { fmtShortDateId } from '../core/racePrediction.ts';
 import { DRIFT_MAX_WALK_SHARE, DRIFT_MIN_WORK_SEC, MAX_VALID_CADENCE_SPM } from '../thresholds.ts';
 
 export { matchPlanForWorkout };
@@ -44,6 +45,24 @@ export interface SessionCheck {
   detail: string;
 }
 
+export interface SessionMetricNarrative {
+  key: 'hr' | 'pace' | 'cadence' | 'ef' | 'load' | 'calories_shoe';
+  label: string;
+  tone: SessionCheckTone;
+  text: string;
+}
+
+export interface WeightedHalfSplitResult {
+  firstHalfPaceSec: number | null;
+  secondHalfPaceSec: number | null;
+  splitDeltaSec: number | null;
+  splitRatio: number | null;
+  excludedPartialCount: number;
+  partialLapDistM: number | null;
+}
+
+export type TrimpLevel = 'ringan' | 'sedang' | 'berat';
+
 export interface SessionAnalysisContext {
   profile: UserProfile;
   curriculum: CurriculumId;
@@ -55,6 +74,7 @@ export interface SessionAnalysisContext {
   plannedSessions?: readonly PlanSession[];
   previousWorkouts?: readonly Workout[];
   workoutEditOverride?: PatternEditInput;
+  shoeName?: string | null;
 }
 
 export interface SessionMetricsSnapshot {
@@ -69,7 +89,10 @@ export interface SessionMetricsSnapshot {
   ef: number | null;
   runEf: number | null;
   efDiffPct: number | null;
+  efRefLabel?: string | null;
+  efRefValue?: number | null;
   trimp: number;
+  trimpLevel?: TrimpLevel | null;
   calories: number | null;
   runPaceSecPerKm: number | null;
   runAvgCadence: number | null;
@@ -82,6 +105,9 @@ export interface SessionMetricsSnapshot {
   firstHalfPaceSec: number | null;
   secondHalfPaceSec: number | null;
   splitDeltaSec: number | null; // positif = paruh kedua melambat, negatif = negative split
+  splitRatio?: number | null;
+  excludedPartialCount?: number;
+  partialLapDistM?: number | null;
   plannedMin: number | null;
   actualMin: number;
 }
@@ -108,6 +134,7 @@ export interface SessionAnalysis {
   verdictLabel: string;
   summary: string;
   nextAction: string;
+  narrativeItems?: SessionMetricNarrative[];
   checks: SessionCheck[];
   metrics: SessionMetricsSnapshot;
 }
@@ -130,6 +157,114 @@ const fmtMmSs = (sec: number) => {
   const s = Math.max(0, Math.round(sec));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
+const isPosFinite = (v: number | null | undefined): v is number =>
+  v != null && Number.isFinite(v) && v > 0;
+
+/** Hitung perbandingan pace paruh pertama vs kedua berbobot jarak (eksklusi lap ekor < 500 m bila ada >= 2 lap substansial). */
+export function computeWeightedHalfSplit(laps: Workout['laps']): WeightedHalfSplitResult {
+  const validLaps = laps.filter((l) => isPosFinite(l.paceSec));
+  if (validLaps.length < 2) {
+    return {
+      firstHalfPaceSec: null,
+      secondHalfPaceSec: null,
+      splitDeltaSec: null,
+      splitRatio: null,
+      excludedPartialCount: 0,
+      partialLapDistM: null,
+    };
+  }
+  const lapDistM = (l: (typeof validLaps)[number]) => (isPosFinite(l.distM) ? l.distM : 1000);
+  const substantialLaps = validLaps.filter((l) => lapDistM(l) >= 500);
+  const useSubstantial = substantialLaps.length >= 2;
+  const splitLaps = useSubstantial ? substantialLaps : validLaps;
+  const excludedLaps = useSubstantial ? validLaps.filter((l) => lapDistM(l) < 500) : [];
+  const partialLap =
+    excludedLaps[excludedLaps.length - 1] ??
+    validLaps.find((l) => l.isPartial === true && isPosFinite(l.distM) && l.distM < 995) ??
+    null;
+
+  const totalDistM = splitLaps.reduce((s, l) => s + lapDistM(l), 0);
+  const halfDistM = totalDistM / 2;
+  let cumDist = 0;
+  let firstDist = 0;
+  let firstTime = 0;
+  let secondDist = 0;
+  let secondTime = 0;
+  for (const l of splitLaps) {
+    const d = lapDistM(l);
+    const t = (l.paceSec * d) / 1000;
+    const prevCum = cumDist;
+    const nextCum = cumDist + d;
+    if (nextCum <= halfDistM) {
+      firstDist += d;
+      firstTime += t;
+    } else if (prevCum >= halfDistM) {
+      secondDist += d;
+      secondTime += t;
+    } else {
+      const ratioFirst = safeDivide(halfDistM - prevCum, d, 0);
+      const ratioSecond = 1 - ratioFirst;
+      firstDist += d * ratioFirst;
+      firstTime += t * ratioFirst;
+      secondDist += d * ratioSecond;
+      secondTime += t * ratioSecond;
+    }
+    cumDist = nextCum;
+  }
+  if (firstDist <= 0 || secondDist <= 0) {
+    return {
+      firstHalfPaceSec: null,
+      secondHalfPaceSec: null,
+      splitDeltaSec: null,
+      splitRatio: null,
+      excludedPartialCount: excludedLaps.length,
+      partialLapDistM: partialLap && isPosFinite(partialLap.distM) ? Math.round(partialLap.distM) : null,
+    };
+  }
+  const firstHalfPaceSec = safeDivide(firstTime * 1000, firstDist, 0);
+  const secondHalfPaceSec = safeDivide(secondTime * 1000, secondDist, 0);
+  const splitDeltaSec = secondHalfPaceSec - firstHalfPaceSec;
+  const splitRatio = firstHalfPaceSec > 0 ? secondHalfPaceSec / firstHalfPaceSec : null;
+  return {
+    firstHalfPaceSec: Number.isFinite(firstHalfPaceSec) && firstHalfPaceSec > 0 ? firstHalfPaceSec : null,
+    secondHalfPaceSec: Number.isFinite(secondHalfPaceSec) && secondHalfPaceSec > 0 ? secondHalfPaceSec : null,
+    splitDeltaSec: Number.isFinite(splitDeltaSec) ? splitDeltaSec : null,
+    splitRatio: splitRatio != null && Number.isFinite(splitRatio) ? splitRatio : null,
+    excludedPartialCount: excludedLaps.length,
+    partialLapDistM: partialLap && isPosFinite(partialLap.distM) ? Math.round(partialLap.distM) : null,
+  };
+}
+
+function classifyTrimpLevel(
+  trimp: number,
+  pattern: SessionPattern,
+  workoutType: Workout['workoutType'],
+): TrimpLevel | null {
+  if (!Number.isFinite(trimp) || trimp <= 0) return null;
+  if (workoutType === 'walk') {
+    return trimp < 35 ? 'ringan' : trimp <= 70 ? 'sedang' : 'berat';
+  }
+  if (pattern === 'long_run') {
+    return trimp < 70 ? 'ringan' : trimp <= 125 ? 'sedang' : 'berat';
+  }
+  if (pattern === 'tempo' || pattern === 'interval' || pattern === 'race_test') {
+    return trimp < 55 ? 'ringan' : trimp <= 105 ? 'sedang' : 'berat';
+  }
+  // recovery, easy, easy_strides
+  return trimp < 45 ? 'ringan' : trimp <= 85 ? 'sedang' : 'berat';
+}
+
+function splitKindLabel(splitRatio: number | null, splitDeltaSec: number | null): string | null {
+  if (splitDeltaSec == null || !Number.isFinite(splitDeltaSec)) return null;
+  if (splitRatio != null && Number.isFinite(splitRatio)) {
+    if (splitRatio < 0.99) return 'Negative Split';
+    if (splitRatio <= 1.02) return 'Ritme Stabil';
+    return 'Positive Split';
+  }
+  if (splitDeltaSec < -4) return 'Negative Split';
+  if (splitDeltaSec <= 6) return 'Ritme Stabil';
+  return 'Positive Split';
+}
 
 type HrCompliance = 'in_zone' | 'spike' | 'over' | 'under' | 'missing' | 'no_target';
 
@@ -627,51 +762,17 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
   }
 
   // 3. Evaluasi Konsistensi Pace / Blok Pola Khusus (berbobot jarak `distM`)
-  const validLaps = workout.laps.filter((l) => l.paceSec > 0 && Number.isFinite(l.paceSec));
-  const substantialLaps = validLaps.filter((l) => (l.distM ?? 1000) >= 500);
-  const splitLaps = substantialLaps.length >= 2 ? substantialLaps : validLaps;
-  let firstHalfPaceSec: number | null = null;
-  let secondHalfPaceSec: number | null = null;
-  let splitDeltaSec: number | null = null;
+  const validLaps = workout.laps.filter((l) => isPosFinite(l.paceSec));
+  const splitRes = computeWeightedHalfSplit(workout.laps);
+  const {
+    firstHalfPaceSec,
+    secondHalfPaceSec,
+    splitDeltaSec,
+    splitRatio,
+    excludedPartialCount,
+    partialLapDistM,
+  } = splitRes;
   let paceTooFastWithoutHr = false;
-
-  if (splitLaps.length >= 2) {
-    const lapDistM = (l: (typeof splitLaps)[number]) =>
-      l.distM != null && Number.isFinite(l.distM) && l.distM > 0 ? l.distM : 1000;
-    const totalDistM = splitLaps.reduce((s, l) => s + lapDistM(l), 0);
-    const halfDistM = totalDistM / 2;
-    let cumDist = 0;
-    let firstDist = 0;
-    let firstTime = 0;
-    let secondDist = 0;
-    let secondTime = 0;
-    for (const l of splitLaps) {
-      const d = lapDistM(l);
-      const t = (l.paceSec * d) / 1000;
-      const prevCum = cumDist;
-      const nextCum = cumDist + d;
-      if (nextCum <= halfDistM) {
-        firstDist += d;
-        firstTime += t;
-      } else if (prevCum >= halfDistM) {
-        secondDist += d;
-        secondTime += t;
-      } else {
-        const ratioFirst = safeDivide(halfDistM - prevCum, d, 0);
-        const ratioSecond = 1 - ratioFirst;
-        firstDist += d * ratioFirst;
-        firstTime += t * ratioFirst;
-        secondDist += d * ratioSecond;
-        secondTime += t * ratioSecond;
-      }
-      cumDist = nextCum;
-    }
-    if (firstDist > 0 && secondDist > 0) {
-      firstHalfPaceSec = safeDivide(firstTime * 1000, firstDist, 0);
-      secondHalfPaceSec = safeDivide(secondTime * 1000, secondDist, 0);
-      splitDeltaSec = secondHalfPaceSec - firstHalfPaceSec;
-    }
-  }
 
   if (pattern === 'recovery') {
     // Recovery Z1 menekan split pace; evaluasi rasio lari-jalan / beban rendah
@@ -923,27 +1024,34 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
   });
 
   const rawEf = workout.efficiencyFactor ?? efficiencyFactor(workout);
-  const ef = rawEf != null && Number.isFinite(rawEf) && rawEf > 0 ? rawEf : null;
+  const ef = isPosFinite(rawEf) ? rawEf : null;
   const prevEfRaw = prevSamePattern
     ? (prevSamePattern.efficiencyFactor ?? efficiencyFactor(prevSamePattern))
     : null;
-  const efRef =
-    pattern === 'race_test' || pattern === 'interval' || pattern === 'recovery'
-      ? null
-      : (prevEfRaw ?? ctx.baselineEf ?? null);
+  const suppressEfRef = pattern === 'race_test' || pattern === 'interval' || pattern === 'recovery';
+  const usedPrevEf = !suppressEfRef && prevSamePattern != null && isPosFinite(prevEfRaw);
+  const usedBaselineEf = !suppressEfRef && !usedPrevEf && isPosFinite(ctx.baselineEf);
+  const efRef = usedPrevEf ? (prevEfRaw as number) : usedBaselineEf ? (ctx.baselineEf as number) : null;
+  const efRefLabel = usedPrevEf && prevSamePattern
+    ? `vs sesi terakhir (${fmtShortDateId(prevSamePattern.date)})`
+    : usedBaselineEf
+      ? (pattern === 'easy' || pattern === 'easy_strides' || pattern === 'long_run'
+        ? 'vs rata-rata Easy Z2 (28 hari)'
+        : 'vs rata-rata 28 hari')
+      : null;
   const efDiffPct =
     ef != null && efRef != null && Number.isFinite(efRef) && efRef > 0
       ? safeDivide((ef - efRef) * 100, efRef, 0)
       : null;
 
-  if (ef != null && efDiffPct != null) {
+  if (ef != null && efDiffPct != null && efRef != null) {
     checks.push({
       key: 'schedule_ef',
       tone: efDiffPct >= 2 ? 'good' : efDiffPct <= -4 ? 'warn' : 'neutral',
       title: `Efisiensi aerobik (EF) ${dec2(ef)}`,
-      detail: prevSamePattern
-        ? `${efDiffPct >= 0 ? '+' : ''}${dec1(efDiffPct)}% dibanding sesi ${patternProfile.chipLabel} sebelumnya (${dec2(efRef as number)}).`
-        : `${efDiffPct >= 0 ? '+' : ''}${dec1(efDiffPct)}% dibanding rata-rata 28 hari Anda (${dec2(efRef as number)}).`,
+      detail: usedPrevEf && prevSamePattern
+        ? `${efDiffPct >= 0 ? '+' : ''}${dec1(efDiffPct)}% dibanding sesi ${patternProfile.chipLabel} terakhir (${fmtShortDateId(prevSamePattern.date)}, EF ${dec2(efRef)}).`
+        : `${efDiffPct >= 0 ? '+' : ''}${dec1(efDiffPct)}% dibanding ${pattern === 'easy' || pattern === 'easy_strides' || pattern === 'long_run' ? 'rata-rata Easy Z2 (28 hari)' : 'rata-rata 28 hari Anda'} (EF ${dec2(efRef)}).`,
     });
   }
 
@@ -984,8 +1092,12 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
       summary = `Belum sesuai target ${patternProfile.label}: detak jantung ${pattern === 'easy_strides' ? 'fase Easy ' : 'rata-rata '}${avgHrRounded} bpm melewati batas zona mudah (${hiBpm} bpm), sehingga membebani pemulihan.`;
       nextAction = `Turunkan pace 15–30 dtk/km pada sesi santai berikutnya hingga napas terasa ringan dan HR tetap ≤ ${hiBpm} bpm.`;
     } else {
-      summary = `Intensitas detak jantung (${avgHrRounded ?? '–'} bpm) belum berada pada zona target ${loBpm}–${hiBpm} bpm untuk sesi ${targetZoneLabel}.`;
-      nextAction = `Sesuaikan usaha pada bagian inti agar HR berada di rentang ${loBpm}–${hiBpm} bpm tanpa memaksakan di luar porsi.`;
+      summary = avgHrRounded != null && loBpm != null && hiBpm != null
+        ? `Intensitas detak jantung (${avgHrRounded} bpm) belum berada pada zona target ${loBpm}–${hiBpm} bpm untuk sesi ${targetZoneLabel}.`
+        : `Intensitas detak jantung belum berada pada zona target untuk sesi ${targetZoneLabel}.`;
+      nextAction = loBpm != null && hiBpm != null
+        ? `Sesuaikan usaha pada bagian inti agar HR berada di rentang ${loBpm}–${hiBpm} bpm tanpa memaksakan di luar porsi.`
+        : `Sesuaikan usaha pada bagian inti agar detak jantung sesuai target sesi.`;
     }
   } else if (
     hrCompliance === 'spike' ||
@@ -1002,7 +1114,9 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
         : `Sebagian besar sudah benar (HR rata-rata ${avgHrRounded} bpm masuk zona ${loBpm}–${hiBpm} bpm), tetapi HR sempat melonjak ke ${peakHr ?? hiBpm} bpm di atas batas.`;
       nextAction = `Mulai pemanasan 10–15 menit lebih pelan dan kurangi kecepatan lebih awal saat menemui tanjakan atau cuaca panas.`;
     } else if (isAerobic && driftPct != null && driftPct > 5) {
-      summary = `Zona detak jantung sudah terjaga (${avgHrRounded ?? '–'} bpm), namun cardiac drift ${dec1(driftPct)}% (> 5%) menandakan kelelahan atau dehidrasi di paruh akhir.`;
+      summary = avgHrRounded != null
+        ? `Zona detak jantung sudah terjaga (${avgHrRounded} bpm), namun cardiac drift ${dec1(driftPct)}% (> 5%) menandakan kelelahan atau dehidrasi di paruh akhir.`
+        : `Cardiac drift ${dec1(driftPct)}% (> 5%) menandakan kelelahan atau dehidrasi di paruh akhir.`;
       nextAction = `Cukupi hidrasi sebelum lari dan jaga durasi/pace tetap stabil agar cardiac drift kembali ≤ 5%.`;
     } else if (zone === 'maf' && hrCompliance === 'under' && avgHrRounded != null && loBpm != null) {
       summary = `Detak jantung aman di bawah batas MAF (${avgHrRounded} bpm), tetapi sedikit di bawah rentang optimal ${loBpm}–${hiBpm} bpm.`;
@@ -1021,11 +1135,18 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
       summary = `Sesi latihan MAF Anda sudah benar: detak jantung rata-rata ${avgHrRounded} bpm terjaga disiplin di zona ${loBpm}–${hiBpm} bpm${driftPct != null ? ` dengan cardiac drift stabil (${dec1(driftPct)}%)` : ''}.`;
       nextAction = `Pertahankan disiplin detak jantung ini — peningkatan pace pada HR ${loBpm}–${hiBpm} bpm akan terlihat bertahap dalam 3–6 minggu.`;
     } else if (pattern === 'recovery') {
-      summary = `Sesi pemulihan Z1 terjaga ringan (${avgHrRounded} bpm ≤ ${hiBpm} bpm) sehingga membantu regenerasi otot.`;
+      summary = avgHrRounded != null && hiBpm != null
+        ? `Sesi pemulihan Z1 terjaga ringan (${avgHrRounded} bpm ≤ ${hiBpm} bpm) sehingga membantu regenerasi otot.`
+        : `Sesi pemulihan Z1 terjaga ringan sehingga membantu regenerasi otot.`;
       nextAction = `Siap melanjutkan sesi utama berikutnya dalam kondisi tubuh yang lebih segar.`;
     } else if (pattern === 'easy_strides') {
       const sp = easyStridesBreakdown?.stridesPhase;
-      summary = `Sesi Easy + Strides optimal: HR fase Easy terjaga (${avgHrRounded} bpm) dan ${sp ? `${sp.repsHit} rep strides selesai dengan peak kadens ${sp.peakCadence ?? '–'} spm` : 'akselerasi strides di akhir sesi tidak membebani zona aerobik'}.`;
+      const stridesText = sp
+        ? `${sp.repsHit} rep strides selesai${isPosFinite(sp.peakCadence) ? ` (peak ${sp.peakCadence} spm)` : ''}`
+        : 'akselerasi strides di akhir sesi tidak membebani zona aerobik';
+      summary = avgHrRounded != null
+        ? `Sesi Easy + Strides optimal: HR fase Easy terjaga (${avgHrRounded} bpm) dan ${stridesText}.`
+        : `Sesi Easy + Strides optimal: ${stridesText}.`;
       nextAction = `Pertahankan kontrol Z2 di fase utama dan jaga stride tetap rileks (bukan sprint maksimal).`;
     } else if (pattern === 'interval') {
       const fadeText =
@@ -1037,10 +1158,14 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
       summary = `Sesi ${patternProfile.label} optimal: stimulus HR tercapai${intervalBreakdown?.hasStructuredLaps ? ` (${intervalBreakdown.repsHit} rep kerja, ${fadeText})` : ''}.`;
       nextAction = `Pastikan sesi berikutnya diisi pemulihan ringan Z1/Z2 agar adaptasi VO2max terserap optimal.`;
     } else if (zone === 'easy') {
-      summary = `Sesi ${patternProfile.label} Anda sudah benar: detak jantung rata-rata ${avgHrRounded} bpm menjaga beban tetap aerobik dan mendukung pemulihan.`;
+      summary = avgHrRounded != null
+        ? `Sesi ${patternProfile.label} Anda sudah benar: detak jantung rata-rata ${avgHrRounded} bpm menjaga beban tetap aerobik dan mendukung pemulihan.`
+        : `Sesi ${patternProfile.label} Anda sudah benar dan menjaga beban tetap aerobik.`;
       nextAction = `Pertahankan ritme nyaman ini pada sesi Easy/Long Run berikutnya sebelum menghadapi sesi kecepatan.`;
     } else {
-      summary = `Sesi ${patternProfile.label} Anda sudah sesuai target: stimulus detak jantung tercapai di rentang ${loBpm}–${hiBpm} bpm dengan kontrol usaha yang baik.`;
+      summary = loBpm != null && hiBpm != null
+        ? `Sesi ${patternProfile.label} Anda sudah sesuai target: stimulus detak jantung tercapai di rentang ${loBpm}–${hiBpm} bpm dengan kontrol usaha yang baik.`
+        : `Sesi ${patternProfile.label} Anda sudah sesuai target dengan kontrol usaha yang baik.`;
       nextAction = `Pastikan sesi berikutnya diisi lari santai atau istirahat agar adaptasi kebugaran terserap optimal.`;
     }
   } else {
@@ -1129,6 +1254,262 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
           workAvgCadence: intervalBreakdown?.workAvgCadence,
         });
 
+  const trimpLevel = classifyTrimpLevel(trimp, pattern, workout.workoutType);
+  const splitLabel =
+    pattern !== 'interval' && pattern !== 'recovery'
+      ? splitKindLabel(splitRatio, splitDeltaSec)
+      : null;
+
+  // Paragraf narasi mengalir (1 paragraf, maks. 3–4 kalimat) untuk EVALUASI MESIN LAJU
+  const hasValidAvgPace = isPosFinite(workout.avgPaceSecPerKm);
+  if (workout.workoutType !== 'walk') {
+    const paragraphs: string[] = [summary.trim().replace(/\.$/, '') + '.'];
+
+    // Kalimat lonjakan puncak HR (bila jauh di atas batas zona target & bukan easy_strides/intensitas tinggi)
+    if (
+      pattern !== 'easy_strides' &&
+      pattern !== 'interval' &&
+      pattern !== 'race_test' &&
+      zone !== 'tempo' &&
+      hiBpm != null &&
+      peakHr != null &&
+      peakHr > hiBpm + 4 &&
+      !summary.includes(`${Math.round(peakHr)} bpm`)
+    ) {
+      paragraphs.push(
+        `Meski begitu, detak jantung sempat melonjak hingga ${Math.round(peakHr)} bpm (+${Math.round(peakHr - hiBpm)} bpm di atas batas ${hiBpm} bpm), kemungkinan dipicu drift aerobik, akselerasi akhir, atau lonjakan singkat sensor.`,
+      );
+    }
+
+    // Kalimat Pace, Split, & Efisiensi (EF) dengan label pembanding tegas
+    const paceEfClauses: string[] = [];
+    if (hasValidAvgPace) {
+      let paceClause = `Pace rata-rata tercatat ${fmtMmSs(workout.avgPaceSecPerKm)} /km`;
+      if (runPaceSecPerKm != null && Math.abs(runPaceSecPerKm - workout.avgPaceSecPerKm) >= 3) {
+        paceClause += ` (${fmtMmSs(runPaceSecPerKm)} /km saat fase lari)`;
+      }
+      if (splitLabel && splitDeltaSec != null) {
+        const roundedDelta = Math.abs(Math.round(splitDeltaSec));
+        if (splitLabel === 'Positive Split') {
+          paceClause += ` dengan strategi Positive Split +${roundedDelta} dtk/km di paruh akhir`;
+        } else if (splitLabel === 'Negative Split') {
+          paceClause += ` dengan strategi Negative Split (−${roundedDelta} dtk/km di paruh akhir)`;
+        } else {
+          paceClause += ` dengan ritme split yang stabil`;
+        }
+        if (excludedPartialCount > 0 && partialLapDistM != null) {
+          paceClause += ` (tanpa lap akhir parsial ${dec2(partialLapDistM / 1000)} km)`;
+        } else if (partialLapDistM != null && partialLapDistM >= 500 && partialLapDistM < 995) {
+          paceClause += ` (berbobot jarak termasuk lap parsial ${dec2(partialLapDistM / 1000)} km)`;
+        }
+      }
+      paceEfClauses.push(paceClause);
+    }
+    if (ef != null) {
+      let efClause = `efisiensi aerobik (EF) ${dec2(ef)}`;
+      const efExtra: string[] = [];
+      if (runEf != null && Math.abs(runEf - ef) >= 0.02) {
+        efExtra.push(`EF lari ${dec2(runEf)}`);
+      }
+      if (efDiffPct != null && efRefLabel != null) {
+        efExtra.push(`${efDiffPct >= 0 ? '+' : ''}${dec1(efDiffPct)}% ${efRefLabel}`);
+      }
+      if (efExtra.length > 0) {
+        efClause += ` (${efExtra.join(', ')})`;
+      }
+      paceEfClauses.push(efClause);
+    }
+    if (paceEfClauses.length > 0) {
+      const joined = paceEfClauses.join(', serta ');
+      paragraphs.push(`${joined.charAt(0).toUpperCase()}${joined.slice(1)}.`);
+    }
+
+    // Kalimat Beban (TRIMP), Drift/Elevasi, & Kadens/Langkah ringkas
+    const loadRhythmBits: string[] = [];
+    if (Number.isFinite(trimp) && trimp > 0) {
+      loadRhythmBits.push(
+        `Beban latihan tergolong ${trimpLevel ?? 'tercatat'} (TRIMP ${Math.round(trimp)})`,
+      );
+    }
+    if (
+      driftPct != null &&
+      Number.isFinite(driftPct) &&
+      !summary.includes('cardiac drift')
+    ) {
+      loadRhythmBits.push(`cardiac drift ${dec1(driftPct)}%`);
+    }
+    if (isPosFinite(workout.elevationGain)) {
+      loadRhythmBits.push(`elevasi +${Math.round(workout.elevationGain)} m`);
+    }
+    if (runAvgCadence != null) {
+      const stepPart = runAvgStepLengthM != null ? ` (langkah ${dec2(runAvgStepLengthM)} m)` : '';
+      loadRhythmBits.push(`kadens ${runAvgCadence} spm${stepPart}`);
+    }
+    if (loadRhythmBits.length > 0) {
+      const sentence =
+        loadRhythmBits.length === 1
+          ? loadRhythmBits[0]
+          : `${loadRhythmBits.slice(0, -1).join(', ')}, dan ${loadRhythmBits[loadRhythmBits.length - 1]}`;
+      paragraphs.push(`${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}.`);
+    }
+
+    // Pastikan tetap maks. 4 kalimat & tidak ada spasi/tanda baca ganda
+    summary = paragraphs.slice(0, 4).join(' ').replace(/\s+/g, ' ').trim();
+  }
+
+  // Rincian terstruktur per kartu metrik (opsional/backwards-compatible)
+  const narrativeItems: SessionMetricNarrative[] = [];
+  const isWalkWorkout = workout.workoutType === 'walk';
+
+  // 1) Detak Jantung
+  if (isPosFinite(workout.avgHr) || avgHrRounded != null) {
+    const hrVal = isPosFinite(workout.avgHr) ? Math.round(workout.avgHr) : avgHrRounded!;
+    const hrParts: string[] = [];
+    hrParts.push(`Rata-rata ${hrVal} bpm${avgHrPctLabel ? ` (${avgHrPctLabel})` : ''}`);
+    if (loBpm != null && hiBpm != null) {
+      if (hrCompliance === 'over') {
+        hrParts.push(`melewati batas ${hiBpm} bpm sebesar +${Math.max(1, (avgHrRounded ?? hrVal) - hiBpm)} bpm`);
+      } else if (hrCompliance === 'under') {
+        hrParts.push(`di bawah rentang ${loBpm}–${hiBpm} bpm`);
+      } else if (hrCompliance === 'in_zone' || hrCompliance === 'spike') {
+        hrParts.push(`masuk rentang ${loBpm}–${hiBpm} bpm`);
+      }
+    }
+    let hrText = `${hrParts.join(', ')}.`;
+    if (
+      pattern !== 'easy_strides' &&
+      pattern !== 'interval' &&
+      pattern !== 'race_test' &&
+      zone !== 'tempo' &&
+      hiBpm != null &&
+      peakHr != null &&
+      peakHr > hiBpm + 4
+    ) {
+      hrText += ` Lonjakan puncak ${Math.round(peakHr)} bpm (+${Math.round(peakHr - hiBpm)} bpm di atas batas ${hiBpm} bpm) bisa dipicu drift aerobik, akselerasi akhir, atau spike sensor singkat.`;
+    } else if (pattern === 'easy_strides' && peakHr != null && hiBpm != null && peakHr > hiBpm) {
+      hrText += ` Puncak ${Math.round(peakHr)} bpm tidak ditandai sebagai pelanggaran zona karena blok strides.`;
+    }
+    narrativeItems.push({
+      key: 'hr',
+      label: 'Detak Jantung',
+      tone: hrCompliance === 'over' ? 'bad' : hrCompliance === 'spike' ? 'warn' : hrCompliance === 'in_zone' ? 'good' : 'info',
+      text: hrText,
+    });
+  }
+
+  // 2) Pace & Split
+  if (hasValidAvgPace || runPaceSecPerKm != null || splitLabel != null) {
+    const paceParts: string[] = [];
+    if (hasValidAvgPace) paceParts.push(`Pace total ${fmtMmSs(workout.avgPaceSecPerKm)} /km`);
+    if (!isWalkWorkout && runPaceSecPerKm != null) {
+      paceParts.push(`fase lari ${fmtMmSs(runPaceSecPerKm)} /km`);
+    }
+    let paceText = paceParts.length > 0 ? `${paceParts.join(' · ')}.` : '';
+    if (splitLabel != null && splitDeltaSec != null) {
+      const absDelta = Math.abs(Math.round(splitDeltaSec));
+      if (splitLabel === 'Negative Split') {
+        paceText = `${paceText} Strategi Negative Split (paruh kedua ${absDelta} dtk/km lebih cepat).`.trim();
+      } else if (splitLabel === 'Positive Split') {
+        paceText = `${paceText} Strategi Positive Split (paruh kedua +${absDelta} dtk/km lebih lambat).`.trim();
+      } else {
+        paceText = `${paceText} Strategi Ritme Stabil (selisih ${splitDeltaSec >= 0 ? '+' : '−'}${absDelta} dtk/km).`.trim();
+      }
+      if (excludedPartialCount > 0 && partialLapDistM != null) {
+        paceText += ` Split dihitung berbobot jarak tanpa lap akhir parsial (${dec2(partialLapDistM / 1000)} km).`;
+      } else if (partialLapDistM != null && partialLapDistM >= 500 && partialLapDistM < 995) {
+        paceText += ` Split dihitung berbobot jarak termasuk lap parsial (${dec2(partialLapDistM / 1000)} km).`;
+      }
+    }
+    if (paceText) {
+      narrativeItems.push({
+        key: 'pace',
+        label: 'Pace & Split',
+        tone: splitLabel === 'Positive Split' && !isAerobic ? 'warn' : splitLabel === 'Negative Split' ? 'good' : 'info',
+        text: paceText,
+      });
+    }
+  }
+
+  // 3) Kadens & Langkah
+  const totalCadenceVal = isPosFinite(workout.avgCadence) ? Math.round(workout.avgCadence) : null;
+  if (totalCadenceVal != null || runAvgCadence != null || runAvgStepLengthM != null) {
+    let cadText = '';
+    if (biomechanicalNote) {
+      cadText =
+        totalCadenceVal != null && runAvgCadence != null && totalCadenceVal !== runAvgCadence
+          ? `Kadens total ${totalCadenceVal} spm. ${biomechanicalNote}`
+          : biomechanicalNote;
+    } else {
+      const cBits: string[] = [];
+      if (totalCadenceVal != null) cBits.push(`Kadens ${totalCadenceVal} spm`);
+      else if (runAvgCadence != null) cBits.push(`Kadens ${runAvgCadence} spm`);
+      if (runAvgStepLengthM != null) cBits.push(`panjang langkah ${dec2(runAvgStepLengthM)} m`);
+      cadText = `${cBits.join(' · ')}.`;
+    }
+    narrativeItems.push({
+      key: 'cadence',
+      label: 'Kadens & Langkah',
+      tone: runAvgCadence != null && runAvgCadence < 160 && runAvgStepLengthM != null && runAvgStepLengthM >= 1.05 ? 'warn' : 'info',
+      text: cadText,
+    });
+  }
+
+  // 4) Efisiensi (EF)
+  if (ef != null || runEf != null) {
+    const efParts: string[] = [];
+    if (ef != null) efParts.push(`EF ${dec2(ef)}`);
+    if (!isWalkWorkout && runEf != null) efParts.push(`EF Lari ${dec2(runEf)}`);
+    let efText = efParts.join(' · ');
+    if (efDiffPct != null && efRefLabel != null) {
+      efText += ` (${efDiffPct >= 0 ? '+' : ''}${dec1(efDiffPct)}% ${efRefLabel}).`;
+    } else {
+      efText += ' — mengukur kecepatan per denyut jantung.';
+    }
+    narrativeItems.push({
+      key: 'ef',
+      label: 'Efisiensi (EF)',
+      tone: efDiffPct == null ? 'info' : efDiffPct >= 2 ? 'good' : efDiffPct <= -4 ? 'warn' : 'neutral',
+      text: efText,
+    });
+  }
+
+  // 5) Beban & Drift
+  const hasTrimp = Number.isFinite(trimp) && trimp > 0;
+  const hasElev = isPosFinite(workout.elevationGain);
+  if (hasTrimp || driftPct != null || hasElev) {
+    const loadParts: string[] = [];
+    if (hasTrimp) {
+      loadParts.push(`TRIMP ${Math.round(trimp)}${trimpLevel ? ` (beban ${trimpLevel} untuk ${patternProfile.chipLabel})` : ''}`);
+    }
+    if (driftPct != null && Number.isFinite(driftPct)) {
+      const driftStatus = driftPct <= 3 ? 'sangat stabil' : driftPct <= 5 ? 'dalam batas aman' : 'tinggi (> 5%)';
+      loadParts.push(`cardiac drift ${dec1(driftPct)}% (${driftStatus})`);
+    }
+    if (hasElev) {
+      loadParts.push(`elevasi +${Math.round(workout.elevationGain!)} m`);
+    }
+    narrativeItems.push({
+      key: 'load',
+      label: 'Beban & Drift',
+      tone: driftPct != null && driftPct > 5 && isAerobic && pattern !== 'easy_strides' ? 'warn' : trimpLevel === 'berat' ? 'info' : 'good',
+      text: `${loadParts.join(' · ')}.`,
+    });
+  }
+
+  // 6) Kalori & Sepatu (opsional singkat 1 frasa)
+  const cleanShoe = ctx.shoeName?.trim() || null;
+  if (calories != null || cleanShoe) {
+    const csParts: string[] = [];
+    if (calories != null) csParts.push(`Estimasi ${calories} kkal`);
+    if (cleanShoe) csParts.push(`sepatu ${cleanShoe}`);
+    narrativeItems.push({
+      key: 'calories_shoe',
+      label: 'Kalori & Sepatu',
+      tone: 'neutral',
+      text: `${csParts.join(' · ')}.`,
+    });
+  }
+
   return {
     workout,
     matchedPlan,
@@ -1151,6 +1532,7 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
     verdictLabel,
     summary,
     nextAction,
+    narrativeItems,
     checks,
     metrics: {
       avgHr: workout.avgHr,
@@ -1164,7 +1546,10 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
       ef,
       runEf,
       efDiffPct,
+      efRefLabel,
+      efRefValue: efRef,
       trimp,
+      trimpLevel,
       calories,
       runPaceSecPerKm,
       runAvgCadence,
@@ -1177,6 +1562,9 @@ export function analyzeWorkoutSession(rawWorkout: Workout, ctx: SessionAnalysisC
       firstHalfPaceSec,
       secondHalfPaceSec,
       splitDeltaSec,
+      splitRatio,
+      excludedPartialCount,
+      partialLapDistM,
       plannedMin,
       actualMin,
     },

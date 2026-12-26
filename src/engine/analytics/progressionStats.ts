@@ -1,12 +1,22 @@
 // Mesin Analitik Perkembangan Lari (100% lokal-first dari db.workouts & UserProfile).
 // Memisahkan fase lari aktif (pace < 10:30/km atau lap kerja) dari fase jalan kaki agar
 // metrik perkembangan EF, Pace, Kadens, Head-to-Head, dan Proyeksi 5K tidak terdistorsi.
-import type { UserProfile, Workout, WorkoutType } from '../types.ts';
-import { ACWR_SWEET_SPOT_MAX, ACTIVE_RUN_PACE_MAX_SEC } from '../thresholds.ts';
+import type { PlanSession, UserProfile, Workout, WorkoutType } from '../types.ts';
+import {
+  ACWR_SWEET_SPOT_MAX,
+  ACTIVE_RUN_PACE_MAX_SEC,
+  CHRONIC_BASELINE_MIN_TRIMP,
+} from '../thresholds.ts';
 import { DAY_MS, safeDivide } from '../core/math.ts';
-import { efficiencyFactor } from './workloadBase.ts';
+import { resolvePositiveEf } from './workloadBase.ts';
 import { classifyHrZoneIndex, resolveHrBoundsV2 } from './workloadTypes.ts';
 import { calcWorkloadMetricsV2 } from './workloadV2.ts';
+import {
+  findPreviousSamePatternWorkout,
+  matchPlanForWorkout,
+  PATTERN_PROFILES,
+  resolveSessionPattern,
+} from './sessionPatterns.ts';
 import {
   calculate5KPrediction,
   evaluateTargetProbabilityWithHorizon,
@@ -163,6 +173,7 @@ export interface ActiveTargetProjection {
   successProbabilityPct: number | null;
   vdotScore: number | null;
   basisLabel: string | null;
+  basisDateMs: number | null;
   qualifyingSessions: number;
   windowDays: number;
   extrapolationWarning: string | null;
@@ -183,6 +194,14 @@ const TYPE_LABEL_ID: Record<WorkoutType, string> = {
 
 const avgNums = (nums: ReadonlyArray<number>): number | null =>
   nums.length > 0 ? nums.reduce((s, n) => s + n, 0) / nums.length : null;
+
+export function formatAcwrAboveLimit(acwr: number, limit = ACWR_SWEET_SPOT_MAX): string {
+  const limitLabel = limit.toFixed(2).replace('.', ',');
+  if (Number(acwr.toFixed(2)) <= limit) {
+    return `sedikit di atas batas aman ${limitLabel} (ACWR ${acwr.toFixed(3).replace('.', ',')})`;
+  }
+  return `ke ${acwr.toFixed(2).replace('.', ',')} (di atas batas aman ${limitLabel})`;
+}
 
 const isValidRunWorkout = (w: Workout, now: number): boolean =>
   w.workoutType !== 'walk' &&
@@ -269,10 +288,7 @@ export function extractActiveRunMetrics(w: Workout): ActiveRunMetrics {
     w.avgStepLengthM != null && Number.isFinite(w.avgStepLengthM) && w.avgStepLengthM > 0 && w.avgStepLengthM < 3
       ? w.avgStepLengthM
       : null;
-  let ef: number | null =
-    w.efficiencyFactor != null && Number.isFinite(w.efficiencyFactor) && w.efficiencyFactor > 0
-      ? w.efficiencyFactor
-      : efficiencyFactor(w);
+  let ef: number | null = resolvePositiveEf(w);
   let activeDistanceKm = w.distanceKm;
   let activeDurationSec = w.durationSec;
   let usedActivePhase = false;
@@ -478,13 +494,17 @@ export function computeDevelopmentStatus30d(
 
   const workload = calcWorkloadMetricsV2(workouts, profile, now);
   const ewmaAcwr = workload.ewmaAcwr;
+  const hasMatureChronic =
+    Number.isFinite(workload.ewmaChronic) && workload.ewmaChronic >= CHRONIC_BASELINE_MIN_TRIMP;
 
   const summarizeWindow = (list: ReadonlyArray<Workout>) => {
     const items = list.map((w) => ({ w, m: extractActiveRunMetrics(w) }));
     const z2Paces = items
       .filter(({ w, m }) => isEasyZ2Run(w, m, hrBounds) && m.paceSecPerKm > 0)
       .map(({ m }) => m.paceSecPerKm);
-    const efs = items.map(({ m }) => m.ef).filter((v): v is number => v != null && v > 0);
+    const efs = items
+      .map(({ m }) => m.ef)
+      .filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
     const hrs = items.map(({ m }) => m.avgHr).filter((v): v is number => v != null && v > 0);
     const cadences = items.map(({ m }) => m.cadenceSpm).filter((v): v is number => v != null && v > 0);
     return {
@@ -546,7 +566,7 @@ export function computeDevelopmentStatus30d(
   let badge: DevelopmentBadgeStatus = 'Adaptasi Stabil';
   let tone: DevelopmentTone = 'info';
 
-  if (ewmaAcwr != null && ewmaAcwr > ACWR_SWEET_SPOT_MAX) {
+  if (hasMatureChronic && ewmaAcwr != null && ewmaAcwr > ACWR_SWEET_SPOT_MAX) {
     badge = 'Beban Terlalu Cepat';
     tone = 'bad';
   } else if (
@@ -568,7 +588,7 @@ export function computeDevelopmentStatus30d(
   const sentences: string[] = [];
   if (badge === 'Beban Terlalu Cepat' && ewmaAcwr != null) {
     sentences.push(
-      `Rasio beban EWMA ACWR naik ke ${ewmaAcwr.toFixed(2).replace('.', ',')} (di atas batas aman 1,30), menandakan lonjakan beban terlalu cepat dalam 7 hari terakhir.`,
+      `Rasio beban EWMA ACWR naik ${formatAcwrAboveLimit(ewmaAcwr, ACWR_SWEET_SPOT_MAX)}, menandakan lonjakan beban terlalu cepat dalam 7 hari terakhir.`,
     );
     sentences.push(
       efDeltaPct != null && efDeltaPct < 0
@@ -589,6 +609,11 @@ export function computeDevelopmentStatus30d(
         : 'Respons detak jantung saat lari terlihat lebih tinggi dari patokan biasanya.',
     );
     sentences.push('Sisipkan sesi mudah atau tidur cukup 1–2 hari sebelum kembali ke sesi tempo/interval.');
+  } else if (currentRuns.length === 0 && prevRuns.length > 0) {
+    sentences.push(
+      'Belum ada sesi lari dalam 14 hari terakhir dibanding 2 minggu sebelumnya.',
+    );
+    sentences.push('Mulai kembali dengan lari santai ringan agar perbandingan periode kembali aktif.');
   } else if (prevRuns.length === 0) {
     const parts: string[] = [];
     if (cur.easyPace != null) parts.push(`pace santai ${fmtPace(cur.easyPace)} /km`);
@@ -808,6 +833,7 @@ export function buildProgressionChartData(
 export function computeHeadToHeadComparison(
   workouts: ReadonlyArray<Workout>,
   now = Date.now(),
+  plannedSessions?: ReadonlyArray<PlanSession>,
 ): HeadToHeadComparison {
   const runs = workouts
     .filter((w) => isValidRunWorkout(w, now))
@@ -829,29 +855,29 @@ export function computeHeadToHeadComparison(
   }
 
   const latest = runs[0];
-  const typeLabel = TYPE_LABEL_ID[latest.workoutType] ?? 'Lari';
-  const sameTypePrior = runs.filter((w) => w.workoutType === latest.workoutType && w.date < latest.date);
+  const latestPlan = matchPlanForWorkout(latest, plannedSessions);
+  const latestPattern = resolveSessionPattern(latest, latestPlan);
+  // Pertahankan label 'Easy Run' agar kompatibel dengan kontrak UI/tes lama; bedakan 'Easy + Strides' secara eksplisit.
+  const typeLabel =
+    latestPattern === 'easy_strides'
+      ? PATTERN_PROFILES.easy_strides.label
+      : (TYPE_LABEL_ID[latest.workoutType] ?? PATTERN_PROFILES[latestPattern].label);
 
-  // Prioritaskan sesi bertipe sama pada jendela 14–28 hari sebelum sesi terbaru (baseline paling awal di rentang itu)
-  const in2to4Weeks = sameTypePrior
-    .filter((w) => {
-      const diff = latest.date - w.date;
-      return diff >= 14 * DAY_MS && diff <= 28 * DAY_MS;
-    })
-    .sort((a, b) => a.date - b.date);
+  // Prioritaskan sesi dengan sessionPattern yang sama pada jendela 14–28 hari (fallback 14–35 hari).
+  // Memakai findPreviousSamePatternWorkout agar easy_strides tidak pernah disamakan dengan easy murni.
+  const in2to4Weeks = runs.filter((w) => {
+    const diff = latest.date - w.date;
+    return w.date < latest.date && diff >= 14 * DAY_MS && diff <= 28 * DAY_MS;
+  });
+  const in2to5Weeks = runs.filter((w) => {
+    const diff = latest.date - w.date;
+    return w.date < latest.date && diff >= 14 * DAY_MS && diff <= 35 * DAY_MS;
+  });
 
-  // Toleransi hingga 35 hari bila belum ada persis di 14–28 hari
-  const in2to5Weeks =
-    in2to4Weeks.length > 0
-      ? in2to4Weeks
-      : sameTypePrior
-          .filter((w) => {
-            const diff = latest.date - w.date;
-            return diff >= 14 * DAY_MS && diff <= 35 * DAY_MS;
-          })
-          .sort((a, b) => Math.abs(latest.date - b.date - 21 * DAY_MS) - Math.abs(latest.date - a.date - 21 * DAY_MS));
-
-  const baseline = in2to5Weeks[0] ?? null;
+  const baseline =
+    findPreviousSamePatternWorkout(latest, latestPattern, in2to4Weeks, plannedSessions) ??
+    findPreviousSamePatternWorkout(latest, latestPattern, in2to5Weeks, plannedSessions) ??
+    null;
 
   if (!baseline) {
     return {
@@ -1068,6 +1094,7 @@ export function computeActiveTargetProjection(
       successProbabilityPct: null,
       vdotScore: null,
       basisLabel: null,
+      basisDateMs: null,
       qualifyingSessions: 0,
       windowDays: 42,
       extrapolationWarning: null,
@@ -1120,6 +1147,7 @@ export function computeActiveTargetProjection(
       successProbabilityPct: null,
       vdotScore: null,
       basisLabel: null,
+      basisDateMs: null,
       qualifyingSessions: pred.base5K.validSessionCount,
       windowDays: pred.base5K.windowDays,
       extrapolationWarning: null,
@@ -1192,6 +1220,7 @@ export function computeActiveTargetProjection(
     successProbabilityPct: probHorizon.successProbabilityPct,
     vdotScore: pred.vdotScore ?? pred.base5K.vdotScore,
     basisLabel: pred.base5K.basisTitle,
+    basisDateMs: pred.base5K.basisDateMs ?? null,
     qualifyingSessions: pred.base5K.validSessionCount,
     windowDays: pred.base5K.windowDays,
     extrapolationWarning: pred.extrapolationWarning ?? null,

@@ -75,6 +75,8 @@ export interface ScheduleSessionMeta {
   completedAt?: number;
   rescheduledFromDate?: IsoDate;
   manualLocked?: boolean;
+  /** Menandai pengguna sengaja melepas centang "Selesai" agar tidak langsung di-override ulang oleh kalkulasi otomatis. */
+  manualUnchecked?: boolean;
   sleepAdaptation?: SleepAdaptationMeta;
 }
 

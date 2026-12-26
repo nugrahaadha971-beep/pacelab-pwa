@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import type { UserProfile, Workout } from './types.ts';
+import type { PlanSession, UserProfile, Workout } from './types.ts';
 import {
   ACTIVE_RUN_PACE_MAX_SEC,
   buildProgressionChartData,
@@ -9,6 +9,7 @@ import {
   computeHeadToHeadComparison,
   computeSub40Projection,
   extractActiveRunMetrics,
+  formatAcwrAboveLimit,
   TARGET_5K_SUB40_SEC,
 } from './progressionStats.ts';
 
@@ -260,6 +261,36 @@ describe('computeDevelopmentStatus30d', () => {
     assert.equal(res.badge, 'Beban Terlalu Cepat');
     assert.ok(res.ewmaAcwr != null && res.ewmaAcwr > 1.3);
   });
+
+  it('menahan badge Beban Terlalu Cepat saat ewmaChronic < 30 walau ACWR > 1.30', () => {
+    // Riwayat tipis 20 hari lalu (chronic sangat kecil) lalu 1 lari sedang 1 hari lalu -> ACWR > 1.3 tetapi chronic < 30
+    const workouts: Workout[] = [
+      makeWorkout({ date: NOW - 20 * DAY, distanceKm: 2, durationSec: 1200, avgHr: 135, rpe: 3 }),
+      makeWorkout({ date: NOW - 1 * DAY, workoutType: 'easy', distanceKm: 5, durationSec: 2700, avgHr: 148, rpe: 4 }),
+    ];
+    const res = computeDevelopmentStatus30d(workouts, profile, NOW);
+    assert.ok(res.ewmaAcwr != null && res.ewmaAcwr > 1.3);
+    assert.notEqual(res.badge, 'Beban Terlalu Cepat');
+  });
+
+  it('tidak menulis "fase adaptasi stabil" pada summaryText saat absen 14 hari terakhir', () => {
+    const workouts: Workout[] = [
+      makeWorkout({ date: NOW - 20 * DAY, distanceKm: 5, durationSec: 2700, avgHr: 148 }),
+      makeWorkout({ date: NOW - 17 * DAY, distanceKm: 5, durationSec: 2700, avgHr: 148 }),
+    ];
+    const res = computeDevelopmentStatus30d(workouts, profile, NOW);
+    assert.equal(res.runsCurrent14Count, 0);
+    assert.equal(res.runsPrev14Count, 2);
+    assert.match(res.summaryText, /belum ada sesi lari dalam 14 hari terakhir/i);
+    assert.doesNotMatch(res.summaryText, /fase adaptasi stabil/i);
+  });
+
+  it('memformat ACWR 1.304 dengan 3 desimal agar tidak kontradiktif dengan batas 1,30', () => {
+    const msg = formatAcwrAboveLimit(1.304, 1.3);
+    assert.match(msg, /sedikit di atas batas aman 1,30/i);
+    assert.match(msg, /1,304/);
+    assert.doesNotMatch(msg, /ke 1,30 \(di atas batas aman 1,30\)/);
+  });
 });
 
 describe('buildProgressionChartData', () => {
@@ -331,6 +362,132 @@ describe('computeHeadToHeadComparison', () => {
     assert.equal(h2h.rows[2].tone, 'good');
     assert.equal(h2h.rows[3].id, 'cadence_step');
     assert.equal(h2h.rows[3].tone, 'good');
+  });
+
+  it('Batch 2: tidak menyamakan easy_strides dengan easy murni saat baseline pola sama belum ada', () => {
+    const workouts: Workout[] = [
+      makeWorkout({
+        date: NOW - 21 * DAY,
+        workoutType: 'easy',
+        distanceKm: 5,
+        durationSec: 2800,
+        avgHr: 148,
+      }),
+      makeWorkout({
+        date: NOW - 1 * DAY,
+        workoutType: 'easy',
+        sessionPatternOverride: 'easy_strides',
+        distanceKm: 5,
+        durationSec: 2700,
+        avgHr: 150,
+      }),
+    ];
+
+    const h2h = computeHeadToHeadComparison(workouts, NOW);
+    assert.equal(h2h.available, false);
+    assert.equal(h2h.workoutTypeLabel, 'Easy + Strides');
+    assert.equal(h2h.rows.length, 0);
+  });
+
+  it('Batch 2: memasangkan easy_strides dengan easy_strides sebelumnya walau ada easy murni lebih dekat', () => {
+    const workouts: Workout[] = [
+      makeWorkout({
+        date: NOW - 21 * DAY,
+        workoutType: 'easy',
+        sessionPatternOverride: 'easy_strides',
+        distanceKm: 5,
+        durationSec: 2800, // 9:20/km
+        avgHr: 150,
+      }),
+      makeWorkout({
+        date: NOW - 16 * DAY,
+        workoutType: 'easy',
+        distanceKm: 5,
+        durationSec: 3000, // easy murni lebih dekat, tidak boleh dipilih
+        avgHr: 142,
+      }),
+      makeWorkout({
+        date: NOW - 1 * DAY,
+        workoutType: 'easy',
+        sessionPatternOverride: 'easy_strides',
+        distanceKm: 5,
+        durationSec: 2650, // 8:50/km
+        avgHr: 146,
+      }),
+    ];
+
+    const h2h = computeHeadToHeadComparison(workouts, NOW);
+    assert.equal(h2h.available, true);
+    assert.equal(h2h.workoutTypeLabel, 'Easy + Strides');
+    assert.equal(h2h.daysBetween, 20);
+    assert.equal(h2h.rows[1].deltaDisplay, '-4 bpm');
+  });
+
+  it('mengenali easy_strides dari nama jadwal plannedSessions tanpa sessionPatternOverride manual', () => {
+    const plannedSessions: PlanSession[] = [
+      {
+        id: 'sch-strides-old',
+        date: '2026-11-22',
+        week: 1,
+        kind: 'recovery',
+        name: 'Easy Run + 4x Strides',
+        distanceKm: 5,
+        durationMin: 45,
+        status: 'completed',
+      },
+      {
+        id: 'sch-easy-mid',
+        date: '2026-11-27',
+        week: 2,
+        kind: 'recovery',
+        name: 'Easy Run Santai Z2',
+        distanceKm: 5,
+        durationMin: 45,
+        status: 'completed',
+      },
+      {
+        id: 'sch-strides-new',
+        date: '2026-12-12',
+        week: 4,
+        kind: 'recovery',
+        name: 'Easy Run + 4x Strides',
+        distanceKm: 5,
+        durationMin: 43,
+        status: 'completed',
+      },
+    ];
+    const workouts: Workout[] = [
+      makeWorkout({
+        date: NOW - 21 * DAY,
+        workoutType: 'easy',
+        linkedScheduleId: 'sch-strides-old',
+        distanceKm: 5,
+        durationSec: 2760,
+        avgHr: 149,
+      }),
+      makeWorkout({
+        date: NOW - 16 * DAY,
+        workoutType: 'easy',
+        linkedScheduleId: 'sch-easy-mid',
+        distanceKm: 5,
+        durationSec: 3000,
+        avgHr: 142,
+      }),
+      makeWorkout({
+        date: NOW - 1 * DAY,
+        workoutType: 'easy',
+        linkedScheduleId: 'sch-strides-new',
+        distanceKm: 5,
+        durationSec: 2610,
+        avgHr: 145,
+      }),
+    ];
+
+    const h2h = computeHeadToHeadComparison(workouts, NOW, plannedSessions);
+    assert.equal(h2h.available, true);
+    assert.equal(h2h.workoutTypeLabel, 'Easy + Strides');
+    assert.equal(h2h.daysBetween, 20);
+    assert.equal(h2h.rows[1].deltaDisplay, '-4 bpm');
   });
 });
 

@@ -239,6 +239,7 @@ export {
   sleepConditionToStatus,
   syncMissedSchedules,
   syncScheduleStateMissed,
+  unlinkDeletedWorkout,
   unlinkProgramCheckpoints,
   updateCustomSession,
   upsertEditedSession,

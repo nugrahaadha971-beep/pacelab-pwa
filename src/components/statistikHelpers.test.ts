@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   build14DayConsistencyDots,
   buildHistoryMiniPaceStrip,
@@ -73,6 +74,7 @@ test('calc8020IntensitySplit menghitung proporsi Z1-Z2 vs Z3-Z5 dari hrZonePct d
   assert.equal(res.easyPct, 67);
   assert.equal(res.hardPct, 33);
   assert.equal(res.isIdeal, false);
+  assert.equal(res.intensityStatus, 'too_hard');
 });
 
 test('buildTrendChartSeries menormalkan pace lebih cepat lebih tinggi & menghasilkan bezier valid', () => {
@@ -241,3 +243,59 @@ test('formatWorkoutDisplayTitle menyamakan desimal judul otomatis walk dengan me
     'Jalan Sore Santai',
   );
 });
+
+test('calc8020IntensitySplit memboboti lap parsial sesuai distM/1000', () => {
+  const now = new Date('2026-12-13T10:00:00').getTime();
+  // 1 lap easy 1000m @ 500s/km = 500s easy; 1 lap parsial keras 200m @ 500s/km = 100s hard
+  // Rasio berbobot = 500 / 600 = 83% easy (tanpa bobot distM akan salah menjadi 50% easy)
+  const ws = [
+    mkWorkout({
+      date: now - 1 * DAY,
+      durationSec: 600,
+      distanceKm: 1.2,
+      hrZonePct: undefined,
+      laps: [
+        { km: 1, paceSec: 500, avgHr: 145, distM: 1000 }, // Z2 (easy)
+        { km: 2, paceSec: 500, avgHr: 175, distM: 200, isPartial: true }, // Z4 (hard)
+      ],
+    }),
+  ];
+  const res = calc8020IntensitySplit(ws, PROFILE, now);
+  assert.equal(res.hasData, true);
+  assert.equal(res.easyPct, 83);
+  assert.equal(res.hardPct, 17);
+  assert.equal(res.isIdeal, true);
+  assert.equal(res.intensityStatus, 'balanced');
+});
+
+test('Batch 2: calc8020IntensitySplit membedakan balanced (75–92%) vs base_building (>92%)', () => {
+  const now = new Date('2026-12-13T10:00:00').getTime();
+  const baseOnly = calc8020IntensitySplit(
+    [
+      mkWorkout({ date: now - 2 * DAY, durationSec: 2400, hrZonePct: [30, 70, 0, 0, 0] }),
+      mkWorkout({ date: now - 4 * DAY, durationSec: 1800, hrZonePct: [20, 76, 4, 0, 0] }),
+    ],
+    PROFILE,
+    now,
+  );
+  assert.equal(baseOnly.hasData, true);
+  assert.ok(baseOnly.easyPct > 92);
+  assert.equal(baseOnly.intensityStatus, 'base_building');
+  assert.equal(baseOnly.isIdeal, false);
+  assert.match(baseOnly.statusLabel, /Fondasi Aerobik/i);
+
+  const empty = calc8020IntensitySplit([], PROFILE, now);
+  assert.equal(empty.intensityStatus, 'insufficient');
+  assert.equal(empty.isIdeal, false);
+});
+
+test('Batch 2: ProgressionChartsCard memisahkan memo geometry dari selectedIdx dan memfilter pace finite > 0', () => {
+  const src = readFileSync(new URL('./ProgressionChartsCard.tsx', import.meta.url), 'utf8');
+  assert.match(src, /const geometry = useMemo\(\(\) => \{[\s\S]*?\}, \[chartData\]\);/);
+  assert.match(src, /const layout = useMemo\(\(\) => \{[\s\S]*?\}, \[geometry, selectedIdx\]\);/);
+  assert.match(
+    src,
+    /const paceEntries = pts[\s\S]*?Number\.isFinite\(e\.val\) && e\.val > 0/,
+  );
+});
+

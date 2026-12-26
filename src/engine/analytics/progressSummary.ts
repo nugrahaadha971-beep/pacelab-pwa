@@ -13,8 +13,9 @@ import {
   LEVEL_UP_VOLUME_PCT_RANGE,
 } from '../thresholds.ts';
 import { DAY_MS } from '../core/math.ts';
+import { getWorkoutWalkShare } from '../core/walkShare.ts';
 import { cardiacDrift } from './drift.ts';
-import { efficiencyFactor } from './workloadBase.ts';
+import { resolvePositiveEf } from './workloadBase.ts';
 
 export interface PeriodStats {
   sessions: number;
@@ -123,11 +124,11 @@ function selectComparableEfSessions(
 ): { vals: number[]; comparableCount: number; excludedCount: number } {
   const withEf = easyRuns
     .map((w) => ({
-      ef: w.efficiencyFactor ?? efficiencyFactor(w),
+      ef: resolvePositiveEf(w),
       elevPerKm: elevDensityMPerKm(w),
     }))
     .filter((item): item is { ef: number; elevPerKm: number | null } =>
-      item.ef != null && Number.isFinite(item.ef));
+      item.ef != null && Number.isFinite(item.ef) && item.ef > 0);
 
   if (withEf.length === 0) {
     return { vals: [], comparableCount: 0, excludedCount: 0 };
@@ -287,7 +288,17 @@ export function summarizeWindow(
   windowDays: number,
   refElevPerKm?: number | null,
 ): PeriodStats {
-  const list = workouts.filter((w) => w.workoutType !== 'walk' && w.date > startMs && w.date <= endMs);
+  const list = workouts.filter(
+    (w) =>
+      w.workoutType !== 'walk' &&
+      Number.isFinite(w.date) &&
+      w.date > startMs &&
+      w.date <= endMs &&
+      Number.isFinite(w.distanceKm) &&
+      w.distanceKm > 0 &&
+      Number.isFinite(w.durationSec) &&
+      w.durationSec > 0,
+  );
   const easyRuns = list.filter((w) => LOW_INTENSITY_TYPES.has(w.workoutType));
 
   const totalKm = list.reduce((s, w) => s + w.distanceKm, 0);
@@ -297,7 +308,7 @@ export function summarizeWindow(
   const efSelected = selectComparableEfSessions(easyRuns, refElevPerKm);
 
   const driftVals = easyRuns
-    .map((w) => cardiacDrift(w.laps))
+    .map((w) => cardiacDrift(w.laps, { durationSec: w.durationSec, walkShare: getWorkoutWalkShare(w) }))
     .filter((v): v is number => v != null && Number.isFinite(v));
 
   const cadVals = list
@@ -325,7 +336,9 @@ export function summarizeWindow(
     totalKm,
     totalMin,
     sessionsPerWeek: list.length / weeks,
-    easyAvgPaceSec: avg(easyRuns.map((w) => w.avgPaceSecPerKm)),
+    easyAvgPaceSec: avg(
+      easyRuns.map((w) => w.avgPaceSecPerKm).filter((p) => Number.isFinite(p) && p > 0),
+    ),
     easyAvgHr: avg(hrVals),
     avgEf: avg(efSelected.vals),
     efComparableSessions: efSelected.comparableCount,
@@ -350,7 +363,18 @@ export function compareProgress(
   const prevStart = curStart - days * DAY_MS;
 
   const bothEasyElev = workouts
-    .filter((w) => w.date > prevStart && w.date <= now && LOW_INTENSITY_TYPES.has(w.workoutType))
+    .filter(
+      (w) =>
+        w.workoutType !== 'walk' &&
+        Number.isFinite(w.date) &&
+        w.date > prevStart &&
+        w.date <= now &&
+        Number.isFinite(w.distanceKm) &&
+        w.distanceKm > 0 &&
+        Number.isFinite(w.durationSec) &&
+        w.durationSec > 0 &&
+        LOW_INTENSITY_TYPES.has(w.workoutType),
+    )
     .map(elevDensityMPerKm)
     .filter((v): v is number => v != null);
   const refElevPerKm = medianLower(bothEasyElev);
@@ -423,7 +447,17 @@ export function compareProgress(
 
   // Deret data titik per sesi pada periode aktif untuk grafik tren
   const series: ProgressSeriesPoint[] = workouts
-    .filter((w) => w.workoutType !== 'walk' && w.date > curStart && w.date <= now)
+    .filter(
+      (w) =>
+        w.workoutType !== 'walk' &&
+        Number.isFinite(w.date) &&
+        w.date > curStart &&
+        w.date <= now &&
+        Number.isFinite(w.distanceKm) &&
+        w.distanceKm > 0 &&
+        Number.isFinite(w.durationSec) &&
+        w.durationSec > 0,
+    )
     .sort((a, b) => a.date - b.date)
     .map((w) => {
       const isLow = LOW_INTENSITY_TYPES.has(w.workoutType);
@@ -434,10 +468,15 @@ export function compareProgress(
         date: w.date,
         workoutType: w.workoutType,
         distanceKm: w.distanceKm,
-        easyPaceSec: isLow ? w.avgPaceSecPerKm : null,
-        ef: isEfComparable ? (w.efficiencyFactor ?? efficiencyFactor(w)) : null,
+        easyPaceSec:
+          isLow && Number.isFinite(w.avgPaceSecPerKm) && w.avgPaceSecPerKm > 0
+            ? w.avgPaceSecPerKm
+            : null,
+        ef: isEfComparable ? resolvePositiveEf(w) : null,
         vdotScore: w.distanceKm >= 3 && w.durationSec > 0 ? vdot(w.distanceKm * 1000, w.durationSec) : null,
-        driftPct: isLow ? cardiacDrift(w.laps) : null,
+        driftPct: isLow
+          ? cardiacDrift(w.laps, { durationSec: w.durationSec, walkShare: getWorkoutWalkShare(w) })
+          : null,
       };
     });
 

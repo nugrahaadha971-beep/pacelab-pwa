@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { UserProfile, Workout } from './types.ts';
-import { analyzeWorkoutPeriod, analyzeWorkoutSession } from './sessionAnalysis.ts';
+import { analyzeWorkoutPeriod, analyzeWorkoutSession, computeWeightedHalfSplit } from './sessionAnalysis.ts';
 import { DAY_MS } from './workload.ts';
 
 const NOW = Date.UTC(2026, 10, 20, 12, 0, 0);
@@ -330,5 +330,161 @@ test('splitDeltaSec berbobot jarak: km terakhir parsial 0,97 km (11:05/km) mence
   });
   const resTiny = analyzeWorkoutSession(tinyTail, { profile, curriculum: 'progressive5k' });
   assert.equal(Math.round(resTiny.metrics.splitDeltaSec ?? 0), -20);
+});
+
+test('narrativeItems Easy Z2 lengkap: merangkum semua kartu metrik, spike HR, label EF bertanggal, dan tanpa duplikasi verbatim', () => {
+  const hrrProfile: UserProfile = { ...profile, restingHr: 59, maxHr: 195, hrMethod: 'hrr' }; // Z2 141-154
+  const prevEasy = makeWorkout({
+    date: NOW - 4 * DAY_MS,
+    workoutType: 'easy',
+    distanceKm: 5,
+    durationSec: 2250,
+    avgPaceSecPerKm: 450,
+    avgHr: 147,
+    efficiencyFactor: 0.91,
+  });
+  const curEasy = makeWorkout({
+    date: NOW - DAY_MS,
+    workoutType: 'easy',
+    distanceKm: 5,
+    durationSec: 2150,
+    avgPaceSecPerKm: 430,
+    runPaceSecPerKm: 422,
+    avgHr: 149,
+    maxHr: 179, // spike jauh di atas Z2 (154)
+    avgCadence: 166,
+    runAvgCadence: 170,
+    runAvgStepLengthM: 0.85,
+    elevationGain: 28,
+    calories: 320,
+    efficiencyFactor: 0.95,
+    runEfficiencyFactor: 0.97,
+    trimp: 58,
+    laps: [
+      { km: 1, paceSec: 418, avgHr: 142, distM: 1000 },
+      { km: 2, paceSec: 420, avgHr: 146, distM: 1000 },
+      { km: 3, paceSec: 438, avgHr: 151, distM: 1000 },
+      { km: 4, paceSec: 441, avgHr: 153, distM: 1000 },
+    ],
+  });
+
+  const res = analyzeWorkoutSession(curEasy, {
+    profile: hrrProfile,
+    curriculum: 'progressive5k',
+    previousWorkouts: [prevEasy, curEasy],
+    shoeName: 'Asics Cumulus 28',
+  });
+
+  const items = res.narrativeItems ?? [];
+  const keys = items.map((i) => i.key);
+  assert.deepEqual(keys, ['hr', 'pace', 'cadence', 'ef', 'load', 'calories_shoe']);
+
+  const hrItem = items.find((i) => i.key === 'hr')!;
+  assert.match(hrItem.text, /149 bpm/);
+  assert.match(hrItem.text, /% HRR/);
+  assert.match(hrItem.text, /179 bpm/);
+  assert.match(hrItem.text, /drift|akselerasi|spike/i);
+
+  const efItem = items.find((i) => i.key === 'ef')!;
+  assert.match(efItem.text, /EF 0,95/);
+  assert.match(efItem.text, /EF Lari 0,97/);
+  assert.match(efItem.text, /vs sesi terakhir \(\d+ [A-Za-z]+\)/);
+
+  const loadItem = items.find((i) => i.key === 'load')!;
+  assert.match(loadItem.text, /TRIMP 58/);
+  assert.match(loadItem.text, /sedang/i);
+  assert.match(loadItem.text, /cardiac drift/i);
+  assert.match(loadItem.text, /\+28 m/);
+
+  const csItem = items.find((i) => i.key === 'calories_shoe')!;
+  assert.match(csItem.text, /320 kkal/);
+  assert.match(csItem.text, /Asics Cumulus 28/);
+
+  // Tidak ada duplikasi verbatim antara summary di luar akordeon dan teks item di dalam akordeon
+  assert.doesNotMatch(res.summary, /\n|•/);
+  const sentences = res.summary.split(/(?<=\.)\s+/).filter(Boolean);
+  assert.ok(sentences.length >= 2 && sentences.length <= 4, `Expected 2-4 sentences, got ${sentences.length}`);
+  assert.match(res.summary, /149 bpm/);
+  assert.match(res.summary, /179 bpm/);
+  assert.match(res.summary, /drift|akselerasi|sensor/i);
+  assert.match(res.summary, /7:10 \/km/);
+  assert.match(res.summary, /EF\)\s*0,95/);
+  assert.match(res.summary, /vs sesi terakhir \(\d+ [A-Za-z]+\)/);
+  assert.match(res.summary, /TRIMP 58/);
+  assert.match(res.summary, /\+28 m/);
+  assert.match(res.summary, /170 spm/);
+  assert.doesNotMatch(res.summary, /\.\.|,\.|,\s*\./);
+  for (const it of items) {
+    assert.notEqual(it.text.trim(), res.summary.trim());
+    assert.doesNotMatch(it.text, /\b(null|undefined|NaN)\b|(?<!\d)–|–(?!\d)/);
+  }
+  assert.doesNotMatch(res.summary, /\b(null|undefined|NaN)\b|(?<!\d)–|–(?!\d)/);
+});
+
+test('split parsial 0,45 km: splitDeltaSec, splitRatio, dan narasi Pace konsisten (tidak kontradiktif Negative Split)', () => {
+  const w = makeWorkout({
+    workoutType: 'easy',
+    distanceKm: 4.45,
+    durationSec: 1920,
+    avgPaceSecPerKm: 431,
+    splitRatio: 0.94, // nilai lama basi yang tidak boleh menimpa hitungan berbobot
+    avgHr: 147,
+    maxHr: 152,
+    laps: [
+      { km: 1, paceSec: 420, avgHr: 144, distM: 1000 },
+      { km: 2, paceSec: 420, avgHr: 146, distM: 1000 },
+      { km: 3, paceSec: 441, avgHr: 149, distM: 1000 },
+      { km: 4, paceSec: 441, avgHr: 150, distM: 1000 },
+      { km: 5, paceSec: 320, avgHr: 152, distM: 450, isPartial: true },
+    ],
+  });
+
+  const split = computeWeightedHalfSplit(w.laps);
+  assert.equal(Math.round(split.splitDeltaSec ?? 0), 21);
+  assert.equal(split.excludedPartialCount, 1);
+  assert.equal(split.partialLapDistM, 450);
+  assert.ok((split.splitRatio ?? 0) > 1.02);
+
+  const res = analyzeWorkoutSession(w, {
+    profile: { ...profile, restingHr: 59, maxHr: 195, hrMethod: 'hrr' },
+    curriculum: 'progressive5k',
+  });
+  const paceItem = (res.narrativeItems ?? []).find((i) => i.key === 'pace')!;
+  assert.match(paceItem.text, /Positive Split/);
+  assert.doesNotMatch(paceItem.text, /Negative Split/i);
+  assert.match(paceItem.text, /0,45 km/);
+  assert.match(res.summary, /Positive Split \+21 dtk\/km/);
+  assert.match(res.summary, /tanpa lap akhir parsial 0,45 km/);
+  assert.doesNotMatch(res.summary, /Negative Split/i);
+});
+
+test('data parsial / null / NaN: metrik kosong dilewati bersih tanpa null, undefined, NaN, atau –', () => {
+  const sparse = makeWorkout({
+    source: 'manual',
+    workoutType: 'easy',
+    distanceKm: 3,
+    durationSec: 1350,
+    avgPaceSecPerKm: 450,
+    avgHr: null,
+    maxHr: null,
+    avgCadence: null,
+    runAvgCadence: null,
+    avgStepLengthM: null,
+    runAvgStepLengthM: null,
+    efficiencyFactor: Number.NaN,
+    calories: null,
+    elevationGain: null,
+    laps: [],
+  });
+  const res = analyzeWorkoutSession(sparse, { profile, curriculum: 'progressive5k' });
+  const items = res.narrativeItems ?? [];
+  assert.equal(items.some((i) => i.key === 'hr'), false);
+  assert.equal(items.some((i) => i.key === 'ef'), false);
+  assert.equal(items.some((i) => i.key === 'cadence'), false);
+  assert.equal(items.some((i) => i.key === 'calories_shoe'), false);
+
+  const combined = [res.summary, res.nextAction, ...items.map((i) => i.text)].join(' ');
+  assert.doesNotMatch(combined, /\b(null|undefined|NaN)\b|–/);
+  assert.doesNotMatch(res.summary, /\.\.|,\.|,\s*\.|\n|•/);
 });
 

@@ -271,6 +271,7 @@ export default function Program({
         todayIso,
         workouts,
         st.done,
+        st.sessionMeta,
       ),
     [profile, workouts, st, todayIso], // eslint-disable-line react-hooks/exhaustive-deps
   );

@@ -184,6 +184,7 @@ export default function Beranda({
       todayIso,
       workouts,
       scheduleState.done,
+      scheduleState.sessionMeta,
     );
   }, [profile, workouts, scheduleState, todayIso]); // eslint-disable-line react-hooks/exhaustive-deps
 

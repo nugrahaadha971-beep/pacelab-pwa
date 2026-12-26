@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   buildProgressionChartData,
-  CADENCE_TARGET_RANGE,
   type ProgressionPoint,
   type ProgressionRangeFilter,
   type ProgressionTypeFilter,
@@ -10,6 +9,14 @@ import type { UserProfile, Workout } from '../analytics/types';
 import { fmtPace } from '../plans/pace';
 import { buildSmoothBezierPath } from './statistikHelpers';
 
+type ChartMetricTab = 'ef' | 'pace_hr' | 'cadence';
+
+const METRIC_TABS: ReadonlyArray<{ id: ChartMetricTab; label: string }> = [
+  { id: 'ef', label: 'Efisiensi' },
+  { id: 'pace_hr', label: 'Pace & HR' },
+  { id: 'cadence', label: 'Kadens' },
+];
+
 const RANGE_TABS: ReadonlyArray<{ id: ProgressionRangeFilter; label: string }> = [
   { id: '4w', label: '4 Minggu' },
   { id: '8w', label: '8 Minggu' },
@@ -17,43 +24,15 @@ const RANGE_TABS: ReadonlyArray<{ id: ProgressionRangeFilter; label: string }> =
 ];
 
 const TYPE_TABS: ReadonlyArray<{ id: ProgressionTypeFilter; label: string }> = [
-  { id: 'all', label: 'Semua Lari' },
+  { id: 'all', label: 'Semua' },
   { id: 'easy_long', label: 'Easy & Long' },
-  { id: 'speed', label: 'Interval / Speed' },
+  { id: 'speed', label: 'Speed' },
 ];
 
 const dec = (n: number, digits = 2) => n.toFixed(digits).replace('.', ',');
 
-const SVG_W = 360;
-
-const clampX = (x: number, labelHalfWidth: number, width: number) =>
-  Math.min(Math.max(x, labelHalfWidth), width - labelHalfWidth);
-
-/** Batasi maksimal 4 label sumbu-X agar tidak berdesakan pada lebar 390px. */
-function getStaticLabelIndices(n: number): number[] {
-  if (n <= 4) return Array.from({ length: n }, (_, i) => i);
-  return Array.from(
-    new Set([
-      0,
-      Math.round((n - 1) / 3),
-      Math.round(((n - 1) * 2) / 3),
-      n - 1,
-    ]),
-  );
-}
-
-function closestIndexIn(indices: ReadonlyArray<number>, target: number): number {
-  let best = indices[0] ?? 0;
-  let bestDist = Infinity;
-  for (const idx of indices) {
-    const d = Math.abs(idx - target);
-    if (d < bestDist) {
-      bestDist = d;
-      best = idx;
-    }
-  }
-  return best;
-}
+const SVG_W = 340;
+const SVG_H = 128;
 
 function buildScaleY(
   values: ReadonlyArray<number>,
@@ -81,9 +60,16 @@ interface ChartProps {
   profile: UserProfile;
   workouts: ReadonlyArray<Workout>;
   now: number;
+  embedded?: boolean;
 }
 
-export default function ProgressionChartsCard({ profile, workouts, now }: ChartProps) {
+export default function ProgressionChartsCard({
+  profile,
+  workouts,
+  now,
+  embedded = false,
+}: ChartProps) {
+  const [activeMetric, setActiveMetric] = useState<ChartMetricTab>('ef');
   const [rangeFilter, setRangeFilter] = useState<ProgressionRangeFilter>('4w');
   const [typeFilter, setTypeFilter] = useState<ProgressionTypeFilter>('all');
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
@@ -94,40 +80,36 @@ export default function ProgressionChartsCard({ profile, workouts, now }: ChartP
     [workouts, profile, rangeFilter, typeFilter, now],
   );
 
-  const layout = useMemo(() => {
+  const geometry = useMemo(() => {
     if (!chartData.hasData || chartData.points.length === 0) return null;
     const pts = chartData.points;
     const n = pts.length;
-    const padLeft = 28;
-    const padRight = 28;
-    const usableW = SVG_W - padLeft - padRight;
+    const padX = 14;
+    const usableW = SVG_W - padX * 2;
     const stepX = n > 1 ? usableW / (n - 1) : 0;
-    const xAt = (idx: number) => (n === 1 ? SVG_W / 2 : padLeft + idx * stepX);
+    const xAt = (idx: number) => (n === 1 ? SVG_W / 2 : padX + idx * stepX);
 
-    const safeIdx =
-      selectedIdx != null && selectedIdx >= 0 && selectedIdx < n ? selectedIdx : n - 1;
-    const activePt = pts[safeIdx];
-    const staticLabelIndices = getStaticLabelIndices(n);
-    const highlightedLabelIdx = closestIndexIn(staticLabelIndices, safeIdx);
+    const firstPt = pts[0];
+    const lastPt = pts[n - 1];
 
-    // 1. Plot EF (height 136, plot 20..104)
+    // 1. Plot EF
     const efEntries = pts
       .map((p, idx) => ({ p, idx, val: p.ef }))
-      .filter((e): e is { p: ProgressionPoint; idx: number; val: number } => e.val != null && e.val > 0);
+      .filter(
+        (e): e is { p: ProgressionPoint; idx: number; val: number } =>
+          e.val != null && Number.isFinite(e.val) && e.val > 0,
+      );
     let efPlot: {
       coords: Array<{ id: string; idx: number; x: number; y: number; pt: ProgressionPoint }>;
       linePath: string;
-      areaPath: string;
       avgY: number;
-      avgLabel: string;
-      pillW: number;
-      pillY: number;
+      avgVal: number;
     } | null = null;
     if (efEntries.length > 0) {
       const toY = buildScaleY(
         efEntries.map((e) => e.val),
-        20,
-        104,
+        16,
+        SVG_H - 16,
         false,
       );
       const coords = efEntries.map((e) => ({
@@ -137,44 +119,54 @@ export default function ProgressionChartsCard({ profile, workouts, now }: ChartP
         y: toY(e.val),
         pt: e.p,
       }));
-      const linePath = buildSmoothBezierPath(coords);
-      const areaPath =
-        coords.length > 1
-          ? `${linePath} L ${coords[coords.length - 1].x.toFixed(1)} 104 L ${coords[0].x.toFixed(1)} 104 Z`
-          : '';
       const avgVal = efEntries.reduce((s, e) => s + e.val, 0) / efEntries.length;
-      const avgY = toY(avgVal);
-      const avgLabel = `Avg ${dec(avgVal, 2)}`;
-      const pillW = Math.max(62, Math.round(avgLabel.length * 5.6 + 16));
-      const pillY = Math.max(4, Math.min(82, avgY - 20));
-      efPlot = { coords, linePath, areaPath, avgY, avgLabel, pillW, pillY };
+      efPlot = {
+        coords,
+        linePath: buildSmoothBezierPath(coords),
+        avgY: toY(avgVal),
+        avgVal,
+      };
     }
 
-    // 2. Plot Pace vs HR (height 120, plot 18..90)
-    const paceToY = buildScaleY(
-      pts.map((p) => p.paceSecPerKm),
-      18,
-      90,
-      true, // pace lebih rendah = lebih cepat = lebih tinggi secara visual
-    );
-    const paceCoords = pts.map((p, idx) => ({
-      id: p.id,
-      idx,
-      x: xAt(idx),
-      y: paceToY(p.paceSecPerKm),
-    }));
-    const paceLinePath = buildSmoothBezierPath(paceCoords);
+    // 2. Plot Pace vs HR
+    const paceEntries = pts
+      .map((p, idx) => ({ p, idx, val: p.paceSecPerKm }))
+      .filter(
+        (e): e is { p: ProgressionPoint; idx: number; val: number } =>
+          Number.isFinite(e.val) && e.val > 0,
+      );
+    let paceCoords: Array<{ id: string; idx: number; x: number; y: number; pt: ProgressionPoint }> = [];
+    let paceLinePath = '';
+    if (paceEntries.length > 0) {
+      const paceToY = buildScaleY(
+        paceEntries.map((e) => e.val),
+        16,
+        SVG_H - 16,
+        true,
+      );
+      paceCoords = paceEntries.map((e) => ({
+        id: e.p.id,
+        idx: e.idx,
+        x: xAt(e.idx),
+        y: paceToY(e.val),
+        pt: e.p,
+      }));
+      paceLinePath = buildSmoothBezierPath(paceCoords);
+    }
 
     const hrEntries = pts
       .map((p, idx) => ({ p, idx, val: p.avgHr }))
-      .filter((e): e is { p: ProgressionPoint; idx: number; val: number } => e.val != null && e.val > 0);
+      .filter(
+        (e): e is { p: ProgressionPoint; idx: number; val: number } =>
+          e.val != null && Number.isFinite(e.val) && e.val > 0,
+      );
     let hrCoords: Array<{ id: string; idx: number; x: number; y: number }> = [];
     let hrLinePath = '';
     if (hrEntries.length > 0) {
       const hrToY = buildScaleY(
         hrEntries.map((e) => e.val),
-        18,
-        90,
+        16,
+        SVG_H - 16,
         false,
       );
       hrCoords = hrEntries.map((e) => ({
@@ -186,36 +178,39 @@ export default function ProgressionChartsCard({ profile, workouts, now }: ChartP
       hrLinePath = buildSmoothBezierPath(hrCoords);
     }
 
-    // 3. Plot Kadens (height 112, plot 18..82) dengan pita target 160–168 spm
+    // 3. Plot Kadens (tanpa pita target kadens)
     const cadEntries = pts
       .map((p, idx) => ({ p, idx, val: p.cadenceSpm }))
-      .filter((e): e is { p: ProgressionPoint; idx: number; val: number } => e.val != null && e.val > 0);
+      .filter(
+        (e): e is { p: ProgressionPoint; idx: number; val: number } =>
+          e.val != null && Number.isFinite(e.val) && e.val > 0,
+      );
     let cadPlot: {
-      coords: Array<{ id: string; idx: number; x: number; y: number }>;
+      coords: Array<{ id: string; idx: number; x: number; y: number; pt: ProgressionPoint }>;
       linePath: string;
-      bandTopY: number;
-      bandHeight: number;
+      avgVal: number;
+      avgY: number;
     } | null = null;
     if (cadEntries.length > 0) {
-      const valsWithTarget = [
-        ...cadEntries.map((e) => e.val),
-        CADENCE_TARGET_RANGE[0],
-        CADENCE_TARGET_RANGE[1],
-      ];
-      const cadToY = buildScaleY(valsWithTarget, 18, 82, false);
+      const cadToY = buildScaleY(
+        cadEntries.map((e) => e.val),
+        16,
+        SVG_H - 16,
+        false,
+      );
       const coords = cadEntries.map((e) => ({
         id: e.p.id,
         idx: e.idx,
         x: xAt(e.idx),
         y: cadToY(e.val),
+        pt: e.p,
       }));
-      const bandTopY = cadToY(CADENCE_TARGET_RANGE[1]);
-      const bandBotY = cadToY(CADENCE_TARGET_RANGE[0]);
+      const avgVal = cadEntries.reduce((s, e) => s + e.val, 0) / cadEntries.length;
       cadPlot = {
         coords,
         linePath: buildSmoothBezierPath(coords),
-        bandTopY,
-        bandHeight: Math.max(6, bandBotY - bandTopY),
+        avgVal,
+        avgY: cadToY(avgVal),
       };
     }
 
@@ -224,10 +219,8 @@ export default function ProgressionChartsCard({ profile, workouts, now }: ChartP
     return {
       pts,
       xCoords,
-      safeIdx,
-      activePt,
-      staticLabelIndices,
-      highlightedLabelIdx,
+      firstPt,
+      lastPt,
       efPlot,
       paceCoords,
       paceLinePath,
@@ -235,16 +228,28 @@ export default function ProgressionChartsCard({ profile, workouts, now }: ChartP
       hrLinePath,
       cadPlot,
     };
-  }, [chartData, selectedIdx]);
+  }, [chartData]);
+
+  const layout = useMemo(() => {
+    if (!geometry) return null;
+    const n = geometry.pts.length;
+    const safeIdx =
+      selectedIdx != null && selectedIdx >= 0 && selectedIdx < n ? selectedIdx : n - 1;
+    return {
+      ...geometry,
+      safeIdx,
+      activePt: geometry.pts[safeIdx],
+    };
+  }, [geometry, selectedIdx]);
 
   const selectNearestByClientX = (clientX: number, svgEl: SVGSVGElement) => {
-    if (!layout || layout.xCoords.length === 0) return;
+    if (!geometry || geometry.xCoords.length === 0) return;
     const rect = svgEl.getBoundingClientRect();
     if (rect.width <= 0) return;
     const svgX = ((clientX - rect.left) / rect.width) * SVG_W;
     let bestIdx = 0;
     let bestDist = Infinity;
-    for (const item of layout.xCoords) {
+    for (const item of geometry.xCoords) {
       const d = Math.abs(item.x - svgX);
       if (d < bestDist) {
         bestDist = d;
@@ -274,67 +279,60 @@ export default function ProgressionChartsCard({ profile, workouts, now }: ChartP
     },
   };
 
+  const activeTypeLabel =
+    typeFilter === 'easy_long' ? 'Easy & Long' : typeFilter === 'speed' ? 'Speed' : null;
+  const activeRangeLabel = [
+    rangeFilter === '4w' ? '4 minggu' : rangeFilter === '8w' ? '8 minggu' : 'semua periode',
+    activeTypeLabel,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const efSummary = useMemo(() => {
+    if (!layout?.efPlot) return null;
+    const pt = layout.activePt;
+    if (pt.ef == null) return 'Pilih titik pada grafik untuk melihat efisiensi sesi.';
+    const avg = layout.efPlot.avgVal;
+    const diff = pt.ef - avg;
+    const comparison =
+      Math.abs(diff) < 0.005
+        ? 'setara rata-rata'
+        : diff > 0
+          ? 'di atas rata-rata'
+          : 'di bawah rata-rata';
+    return {
+      date: pt.dateFull,
+      value: dec(pt.ef, 2),
+      avg: dec(avg, 2),
+      comparison,
+    };
+  }, [layout]);
+
   return (
-    <section aria-label="Grafik Tren Perkembangan" className="space-y-2.5">
-      {/* Header */}
-      <div className="px-0.5">
-        <h2 className="font-display text-sm font-bold text-white">Tren Perkembangan</h2>
-        <p className="text-[11px] text-zinc-400">
-          Fase lari aktif{layout && chartData.isWeeklyGrouped ? ' · Dikelompokkan mingguan' : ''} · Ketuk atau geser grafik
-        </p>
-      </div>
+    <section aria-label="Grafik Tren Perkembangan" className="space-y-3">
+      {!embedded && (
+        <h2 className="font-display text-lg font-extrabold text-white">Grafik tren</h2>
+      )}
 
-      {/* Filter Rentang Waktu: segmen kompak 1 baris */}
-      <div
-        role="group"
-        aria-label="Filter rentang waktu perkembangan"
-        className="grid grid-cols-3 gap-1 rounded-xl border border-white/[0.08] bg-[#151518] p-1"
-      >
-        {RANGE_TABS.map((r) => {
-          const active = rangeFilter === r.id;
-          return (
-            <button
-              key={r.id}
-              type="button"
-              aria-pressed={active}
-              onClick={() => {
-                setRangeFilter(r.id);
-                setSelectedIdx(null);
-              }}
-              className={`min-h-[44px] whitespace-nowrap rounded-lg px-2 font-display text-xs transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
-                active
-                  ? 'bg-[#C6F432] font-extrabold text-[#0C0C0E]'
-                  : 'font-semibold text-zinc-400 hover:text-zinc-100'
-              }`}
-            >
-              {r.label}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Filter Tipe Sesi: strip kompak 1 baris */}
+      {/* Selector 1 grafik aktif: Efisiensi | Pace & HR | Kadens */}
       <div
         role="tablist"
-        aria-label="Filter tipe sesi grafik"
-        className="grid grid-cols-3 gap-1 rounded-xl border border-white/[0.08] bg-[#0C0C0E] p-1"
+        aria-label="Pilih grafik tren"
+        className="flex gap-1 rounded-[16px] bg-[#161619] p-1"
       >
-        {TYPE_TABS.map((tab) => {
-          const active = typeFilter === tab.id;
+        {METRIC_TABS.map((tab) => {
+          const active = activeMetric === tab.id;
           return (
             <button
               key={tab.id}
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => {
-                setTypeFilter(tab.id);
-                setSelectedIdx(null);
-              }}
-              className={`min-h-[44px] whitespace-nowrap truncate rounded-lg px-2 text-[11px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+              onClick={() => setActiveMetric(tab.id)}
+              className={`min-h-[44px] flex-1 whitespace-nowrap rounded-xl px-2 text-[13px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
                 active
-                  ? 'bg-[#151518] font-bold text-[#C6F432]'
-                  : 'font-medium text-zinc-400 hover:text-zinc-100'
+                  ? 'bg-[#2A2A30] text-white'
+                  : 'bg-transparent text-[#A1A1AA] hover:text-zinc-200'
               }`}
             >
               {tab.label}
@@ -343,186 +341,283 @@ export default function ProgressionChartsCard({ profile, workouts, now }: ChartP
         })}
       </div>
 
-      {layout ? (
-        <div className="overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151518] divide-y divide-white/[0.08]">
-          {/* Inspector Titik Aktif (flat, tanpa card-in-card) */}
-          <div>
-            <div className="flex items-center justify-between gap-2 px-4 pt-3.5 pb-2">
-              <span className="font-mono text-[11px] font-bold tabular-nums text-sky-400">
-                {layout.activePt.dateFull}
-              </span>
-              <span className="truncate text-xs font-medium text-zinc-300">
-                {layout.activePt.title}
-              </span>
-            </div>
-            <div className="grid grid-cols-4 divide-x divide-white/[0.08] border-t border-white/[0.08] text-center">
-              <div className="px-1.5 py-2.5">
-                <p className="font-mono text-sm font-extrabold tabular-nums text-[#C6F432]">
-                  {layout.activePt.ef != null ? dec(layout.activePt.ef, 2) : '–'}
-                </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">EF</p>
-              </div>
-              <div className="px-1.5 py-2.5">
-                <p className="font-mono text-sm font-extrabold tabular-nums text-white">
-                  {fmtPace(layout.activePt.paceSecPerKm)}
-                </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">Pace</p>
-              </div>
-              <div className="px-1.5 py-2.5">
-                <p className="font-mono text-sm font-extrabold tabular-nums text-rose-300">
-                  {layout.activePt.avgHr != null ? layout.activePt.avgHr : '–'}
-                </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">HR</p>
-              </div>
-              <div className="px-1.5 py-2.5">
-                <p className="font-mono text-sm font-extrabold tabular-nums text-sky-300">
-                  {layout.activePt.cadenceSpm != null ? layout.activePt.cadenceSpm : '–'}
-                </p>
-                <p className="mt-0.5 text-[11px] text-zinc-400">Kadens</p>
-              </div>
-            </div>
-          </div>
+      {/* Filter rentang & tipe ringkas */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+        <div role="group" aria-label="Filter rentang waktu" className="flex items-center gap-1">
+          {RANGE_TABS.map((r) => {
+            const active = rangeFilter === r.id;
+            return (
+              <button
+                key={r.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setRangeFilter(r.id);
+                  setSelectedIdx(null);
+                }}
+                className={`min-h-[36px] rounded-lg px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                  active
+                    ? 'bg-[#2A2A30] text-white'
+                    : 'text-[#A1A1AA] hover:text-zinc-200'
+                }`}
+              >
+                {r.label}
+              </button>
+            );
+          })}
+        </div>
 
-          {/* 1. GRAFIK UTAMA: EFFICIENCY FACTOR (EF) */}
-          <div className="space-y-2 p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              <span className="text-xs font-semibold text-zinc-200">Efficiency Factor (EF)</span>
-              <span className="text-[11px] text-zinc-400">Naik = makin hemat</span>
-            </div>
-            {layout.efPlot ? (
+        <div role="group" aria-label="Filter tipe sesi" className="flex items-center gap-1">
+          {TYPE_TABS.map((t) => {
+            const active = typeFilter === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => {
+                  setTypeFilter(t.id);
+                  setSelectedIdx(null);
+                }}
+                className={`min-h-[36px] rounded-lg px-2.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 ${
+                  active
+                    ? 'bg-[#2A2A30] text-white'
+                    : 'text-[#A1A1AA] hover:text-zinc-200'
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 1 Kartu Grafik Tunggal */}
+      {layout ? (
+        <div className="flex flex-col gap-3 rounded-[20px] bg-[#161619] p-4">
+          {activeMetric === 'ef' && (
+            <>
+              {typeof efSummary === 'object' && efSummary !== null ? (
+                <p className="text-[15px] leading-relaxed text-[#F4F4F5]">
+                  Efisiensi sesi {efSummary.date}{' '}
+                  <strong className="font-mono font-bold tabular-nums text-white">
+                    {efSummary.value}
+                  </strong>
+                  , {efSummary.comparison} {activeRangeLabel} (
+                  <span className="font-mono font-bold tabular-nums text-white">
+                    {efSummary.avg}
+                  </span>
+                  ).
+                </p>
+              ) : (
+                <p className="text-[15px] leading-relaxed text-[#F4F4F5]">
+                  {efSummary ?? 'Belum ada data detak jantung untuk menghitung efisiensi.'}
+                </p>
+              )}
+
+              {layout.efPlot ? (
+                <>
+                  <div className="select-none" style={{ WebkitTapHighlightColor: 'transparent' }}>
+                    <svg
+                      viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+                      className="h-32 w-full select-none outline-none"
+                      style={{ touchAction: 'pan-y' }}
+                      role="img"
+                      aria-label={`Tren efisiensi dari ${layout.firstPt.shortLabel} sampai ${layout.lastPt.shortLabel}, rata-rata ${dec(layout.efPlot.avgVal, 2)}`}
+                      {...pointerHandlers}
+                    >
+                      <line
+                        x1="0"
+                        y1={layout.efPlot.avgY.toFixed(1)}
+                        x2={SVG_W}
+                        y2={layout.efPlot.avgY.toFixed(1)}
+                        stroke="#52525B"
+                        strokeDasharray="4 4"
+                        strokeWidth="1.2"
+                      />
+
+                      {layout.efPlot.coords.length > 1 && (
+                        <path
+                          d={layout.efPlot.linePath}
+                          fill="none"
+                          stroke="#C6F432"
+                          strokeWidth="2.5"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )}
+
+                      <g className="pointer-events-none">
+                        {layout.efPlot.coords.map((c) => {
+                          const isSel = c.idx === layout.safeIdx;
+                          return (
+                            <circle
+                              key={`ef-dot-${c.id}`}
+                              cx={c.x.toFixed(1)}
+                              cy={c.y.toFixed(1)}
+                              r={isSel ? 5 : 4}
+                              fill={isSel ? '#C6F432' : '#161619'}
+                              stroke="#C6F432"
+                              strokeWidth="2"
+                            />
+                          );
+                        })}
+                      </g>
+
+                      {layout.efPlot.coords.map((c) => (
+                        <circle
+                          key={`ef-hit-${c.id}`}
+                          cx={c.x.toFixed(1)}
+                          cy={c.y.toFixed(1)}
+                          r="18"
+                          fill="transparent"
+                          className="cursor-pointer outline-none"
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`${c.pt.dateFull}: efisiensi ${dec(c.pt.ef ?? 0, 2)}`}
+                          onClick={() => setSelectedIdx(c.idx)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedIdx(c.idx);
+                            }
+                          }}
+                        />
+                      ))}
+                    </svg>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A1A1AA]">
+                    <span>{layout.firstPt.shortLabel}</span>
+                    <span>
+                      Garis putus: rata-rata{' '}
+                      <span className="font-mono font-bold tabular-nums text-zinc-200">
+                        {dec(layout.efPlot.avgVal, 2)}
+                      </span>
+                    </span>
+                    <span>{layout.lastPt.shortLabel}</span>
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-[#A1A1AA]">
+                    Naik berarti jantung bekerja lebih hemat.
+                    {chartData.isWeeklyGrouped ? ' Data dikelompokkan mingguan.' : ''}
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs leading-relaxed text-[#A1A1AA]">
+                  Belum ada sesi dengan data detak jantung pada filter ini.
+                </p>
+              )}
+            </>
+          )}
+
+          {activeMetric === 'pace_hr' && (
+            <>
+              <p className="text-[15px] leading-relaxed text-[#F4F4F5]">
+                Sesi {layout.activePt.dateFull}: pace{' '}
+                <strong className="font-mono font-bold tabular-nums text-white">
+                  {fmtPace(layout.activePt.paceSecPerKm)}
+                </strong>
+                {' /km'}
+                {layout.activePt.avgHr != null ? (
+                  <>
+                    {' '}dengan HR{' '}
+                    <strong className="font-mono font-bold tabular-nums text-white">
+                      {layout.activePt.avgHr}
+                    </strong>
+                    {' bpm'}.
+                  </>
+                ) : (
+                  '.'
+                )}
+              </p>
+
               <div className="select-none" style={{ WebkitTapHighlightColor: 'transparent' }}>
                 <svg
-                  viewBox={`0 0 ${SVG_W} 136`}
-                  className="h-36 w-full select-none outline-none focus:outline-none focus-visible:outline-none"
-                  style={{ WebkitTapHighlightColor: 'transparent', outline: 'none', touchAction: 'pan-y' }}
+                  viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+                  className="h-32 w-full select-none outline-none"
+                  style={{ touchAction: 'pan-y' }}
                   role="img"
-                  aria-label="Grafik tren Efficiency Factor"
+                  aria-label={`Tren pace dan detak jantung dari ${layout.firstPt.shortLabel} sampai ${layout.lastPt.shortLabel}`}
                   {...pointerHandlers}
                 >
-                  <defs>
-                    <linearGradient id="progEfAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="rgba(198, 244, 50, 0.22)" />
-                      <stop offset="100%" stopColor="rgba(198, 244, 50, 0)" />
-                    </linearGradient>
-                  </defs>
-
                   {[24, 64, 104].map((y) => (
-                    <line key={y} x1="16" y1={y} x2={SVG_W - 16} y2={y} stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" strokeWidth="1" />
+                    <line
+                      key={y}
+                      x1="0"
+                      y1={y}
+                      x2={SVG_W}
+                      y2={y}
+                      stroke="#29292E"
+                      strokeDasharray="3 3"
+                      strokeWidth="1"
+                    />
                   ))}
 
-                  <line
-                    x1="16"
-                    y1={layout.efPlot.avgY.toFixed(1)}
-                    x2={SVG_W - 16}
-                    y2={layout.efPlot.avgY.toFixed(1)}
-                    stroke="#38BDF8"
-                    strokeOpacity="0.45"
-                    strokeDasharray="4 4"
-                    strokeWidth="1.1"
-                  />
-
-                  <line
-                    x1={layout.xCoords[layout.safeIdx].x.toFixed(1)}
-                    y1="14"
-                    x2={layout.xCoords[layout.safeIdx].x.toFixed(1)}
-                    y2="104"
-                    stroke="rgba(198,244,50,0.45)"
-                    strokeDasharray="2 2"
-                    strokeWidth="1.2"
-                  />
-
-                  {layout.efPlot.areaPath && <path d={layout.efPlot.areaPath} fill="url(#progEfAreaGrad)" />}
-                  {layout.efPlot.coords.length > 1 && (
+                  {layout.paceCoords.length > 1 && (
                     <path
-                      d={layout.efPlot.linePath}
+                      d={layout.paceLinePath}
                       fill="none"
-                      stroke="#C6F432"
+                      stroke="#F4F4F5"
                       strokeWidth="2.4"
                       strokeLinecap="round"
                       strokeLinejoin="round"
                     />
                   )}
+                  {layout.hrCoords.length > 1 && (
+                    <path
+                      d={layout.hrLinePath}
+                      fill="none"
+                      stroke="#FB7185"
+                      strokeWidth="2"
+                      strokeDasharray="4 3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  )}
 
-                  <g className="pointer-events-none select-none">
-                    {layout.efPlot.coords.map((c) => {
+                  <g className="pointer-events-none">
+                    {layout.paceCoords.map((c) => {
                       const isSel = c.idx === layout.safeIdx;
                       return (
-                        <g key={`ef-dot-${c.id}`}>
-                          {isSel && (
-                            <circle cx={c.x.toFixed(1)} cy={c.y.toFixed(1)} r="9" fill="rgba(198,244,50,0.2)" />
-                          )}
-                          <circle
-                            cx={c.x.toFixed(1)}
-                            cy={c.y.toFixed(1)}
-                            r={isSel ? 4.5 : 3}
-                            fill={isSel ? '#C6F432' : '#151518'}
-                            stroke={isSel ? '#0C0C0E' : '#C6F432'}
-                            strokeWidth="2"
-                          />
-                        </g>
+                        <circle
+                          key={`p-dot-${c.id}`}
+                          cx={c.x.toFixed(1)}
+                          cy={c.y.toFixed(1)}
+                          r={isSel ? 5 : 3.5}
+                          fill={isSel ? '#F4F4F5' : '#161619'}
+                          stroke="#F4F4F5"
+                          strokeWidth="2"
+                        />
                       );
                     })}
-                  </g>
-
-                  <g className="pointer-events-none select-none">
-                    <rect
-                      x="16"
-                      y={layout.efPlot.pillY.toFixed(1)}
-                      width={layout.efPlot.pillW}
-                      height="18"
-                      rx="9"
-                      fill="#0C0C0E"
-                      fillOpacity="0.92"
-                      stroke="rgba(255,255,255,0.1)"
-                      strokeWidth="1"
-                    />
-                    <text
-                      x="24"
-                      y={(layout.efPlot.pillY + 12.2).toFixed(1)}
-                      textAnchor="start"
-                      fill="#38BDF8"
-                      fontSize="9"
-                      fontFamily="JetBrains Mono, monospace"
-                      fontWeight="700"
-                    >
-                      {layout.efPlot.avgLabel}
-                    </text>
-                  </g>
-
-                  <g className="pointer-events-none select-none">
-                    {layout.staticLabelIndices.map((idx) => {
-                      const item = layout.xCoords[idx];
-                      if (!item) return null;
-                      const isHighlighted = idx === layout.highlightedLabelIdx;
+                    {layout.hrCoords.map((c) => {
+                      const isSel = c.idx === layout.safeIdx;
                       return (
-                        <text
-                          key={`ef-lbl-${item.id}`}
-                          x={clampX(item.x, 32, SVG_W).toFixed(1)}
-                          y="126"
-                          textAnchor="middle"
-                          fill={isHighlighted ? '#C6F432' : '#71717A'}
-                          fontSize="9.5"
-                          fontWeight={isHighlighted ? '700' : '500'}
-                          fontFamily="JetBrains Mono, monospace"
-                        >
-                          {item.pt.shortLabel}
-                        </text>
+                        <circle
+                          key={`h-dot-${c.id}`}
+                          cx={c.x.toFixed(1)}
+                          cy={c.y.toFixed(1)}
+                          r={isSel ? 4.5 : 3}
+                          fill={isSel ? '#FB7185' : '#161619'}
+                          stroke="#FB7185"
+                          strokeWidth="1.8"
+                        />
                       );
                     })}
                   </g>
 
-                  {layout.efPlot.coords.map((c) => (
+                  {layout.paceCoords.map((c) => (
                     <circle
-                      key={`ef-hit-${c.id}`}
+                      key={`p-hit-${c.id}`}
                       cx={c.x.toFixed(1)}
                       cy={c.y.toFixed(1)}
                       r="18"
                       fill="transparent"
-                      className="cursor-pointer outline-none focus:outline-none focus-visible:outline-none select-none"
-                      style={{ WebkitTapHighlightColor: 'transparent', outline: 'none' }}
+                      className="cursor-pointer outline-none"
                       role="button"
                       tabIndex={0}
-                      aria-label={`${c.pt.dateFull}: EF ${dec(c.pt.ef ?? 0, 2)}`}
+                      aria-label={`${c.pt.dateFull}: pace ${fmtPace(c.pt.paceSecPerKm)} per km${c.pt.avgHr != null ? `, HR ${c.pt.avgHr} bpm` : ''}`}
                       onClick={() => setSelectedIdx(c.idx)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -534,217 +629,145 @@ export default function ProgressionChartsCard({ profile, workouts, now }: ChartP
                   ))}
                 </svg>
               </div>
-            ) : (
-              <p className="py-4 text-xs text-zinc-400">
-                Belum ada sesi dengan data detak jantung untuk menghitung Efficiency Factor.
-              </p>
-            )}
-          </div>
 
-          {/* 2. GRAFIK PACE LARI VS RATA-RATA HR */}
-          <div className="space-y-2 p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <span className="text-xs font-semibold text-zinc-200">Pace Lari vs Rata-rata HR</span>
-              <div className="flex items-center gap-3 text-[11px] tabular-nums">
-                <span className="text-[#C6F432]">— Pace (naik = cepat)</span>
-                <span className="text-rose-300">- - HR</span>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A1A1AA]">
+                <span>{layout.firstPt.shortLabel}</span>
+                <div className="flex items-center gap-3">
+                  <span className="text-zinc-200">— Pace</span>
+                  <span className="text-rose-300">- - HR</span>
+                </div>
+                <span>{layout.lastPt.shortLabel}</span>
               </div>
-            </div>
-            <div className="select-none" style={{ WebkitTapHighlightColor: 'transparent' }}>
-              <svg
-                viewBox={`0 0 ${SVG_W} 120`}
-                className="h-32 w-full select-none outline-none focus:outline-none focus-visible:outline-none"
-                style={{ WebkitTapHighlightColor: 'transparent', outline: 'none', touchAction: 'pan-y' }}
-                role="img"
-                aria-label="Grafik perbandingan rata-rata pace lari dan rata-rata detak jantung"
-                {...pointerHandlers}
-              >
-                {[22, 56, 90].map((y) => (
-                  <line key={y} x1="16" y1={y} x2={SVG_W - 16} y2={y} stroke="rgba(255,255,255,0.06)" strokeDasharray="3 3" strokeWidth="1" />
-                ))}
-                <line
-                  x1={layout.xCoords[layout.safeIdx].x.toFixed(1)}
-                  y1="10"
-                  x2={layout.xCoords[layout.safeIdx].x.toFixed(1)}
-                  y2="90"
-                  stroke="rgba(198,244,50,0.4)"
-                  strokeDasharray="2 2"
-                  strokeWidth="1.1"
-                />
 
-                {layout.paceCoords.length > 1 && (
-                  <path
-                    d={layout.paceLinePath}
-                    fill="none"
-                    stroke="#C6F432"
-                    strokeWidth="2.2"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                )}
-                {layout.hrCoords.length > 1 && (
-                  <path
-                    d={layout.hrLinePath}
-                    fill="none"
-                    stroke="#FB7185"
-                    strokeWidth="2"
-                    strokeDasharray="4 3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                  />
-                )}
+              <p className="text-xs leading-relaxed text-[#A1A1AA]">
+                Garis pace naik berarti lari lebih cepat.
+                {chartData.isWeeklyGrouped ? ' Data dikelompokkan mingguan.' : ''}
+              </p>
+            </>
+          )}
 
-                <g className="pointer-events-none select-none">
-                  {layout.paceCoords.map((c) => {
-                    const isSel = c.idx === layout.safeIdx;
-                    return (
-                      <circle
-                        key={`p-dot-${c.id}`}
-                        cx={c.x.toFixed(1)}
-                        cy={c.y.toFixed(1)}
-                        r={isSel ? 4.2 : 2.8}
-                        fill={isSel ? '#C6F432' : '#151518'}
-                        stroke="#C6F432"
-                        strokeWidth="1.8"
+          {activeMetric === 'cadence' && (
+            <>
+              {layout.cadPlot ? (
+                <>
+                  <p className="text-[15px] leading-relaxed text-[#F4F4F5]">
+                    {layout.activePt.cadenceSpm != null ? (
+                      <>
+                        Kadens sesi {layout.activePt.dateFull}{' '}
+                        <strong className="font-mono font-bold tabular-nums text-white">
+                          {layout.activePt.cadenceSpm}
+                        </strong>
+                        {' spm'}, rata-rata {activeRangeLabel}{' '}
+                        <strong className="font-mono font-bold tabular-nums text-white">
+                          {Math.round(layout.cadPlot.avgVal)}
+                        </strong>
+                        {' spm'}.
+                      </>
+                    ) : (
+                      'Pilih titik pada grafik untuk melihat kadens sesi.'
+                    )}
+                  </p>
+
+                  <div className="select-none" style={{ WebkitTapHighlightColor: 'transparent' }}>
+                    <svg
+                      viewBox={`0 0 ${SVG_W} ${SVG_H}`}
+                      className="h-32 w-full select-none outline-none"
+                      style={{ touchAction: 'pan-y' }}
+                      role="img"
+                      aria-label={`Tren kadens dari ${layout.firstPt.shortLabel} sampai ${layout.lastPt.shortLabel}, rata-rata ${Math.round(layout.cadPlot.avgVal)} spm`}
+                      {...pointerHandlers}
+                    >
+                      <line
+                        x1="0"
+                        y1={layout.cadPlot.avgY.toFixed(1)}
+                        x2={SVG_W}
+                        y2={layout.cadPlot.avgY.toFixed(1)}
+                        stroke="#52525B"
+                        strokeDasharray="4 4"
+                        strokeWidth="1.2"
                       />
-                    );
-                  })}
-                  {layout.hrCoords.map((c) => {
-                    const isSel = c.idx === layout.safeIdx;
-                    return (
-                      <circle
-                        key={`h-dot-${c.id}`}
-                        cx={c.x.toFixed(1)}
-                        cy={c.y.toFixed(1)}
-                        r={isSel ? 4 : 2.6}
-                        fill={isSel ? '#FB7185' : '#151518'}
-                        stroke="#FB7185"
-                        strokeWidth="1.6"
-                      />
-                    );
-                  })}
-                </g>
 
-                <g className="pointer-events-none select-none">
-                  {layout.staticLabelIndices.map((idx) => {
-                    const item = layout.xCoords[idx];
-                    if (!item) return null;
-                    const isHighlighted = idx === layout.highlightedLabelIdx;
-                    return (
-                      <text
-                        key={`ph-lbl-${item.id}`}
-                        x={clampX(item.x, 32, SVG_W).toFixed(1)}
-                        y="110"
-                        textAnchor="middle"
-                        fill={isHighlighted ? '#C6F432' : '#71717A'}
-                        fontSize="9.5"
-                        fontWeight={isHighlighted ? '700' : '500'}
-                        fontFamily="JetBrains Mono, monospace"
-                      >
-                        {item.pt.shortLabel}
-                      </text>
-                    );
-                  })}
-                </g>
-              </svg>
-            </div>
-          </div>
+                      {layout.cadPlot.coords.length > 1 && (
+                        <path
+                          d={layout.cadPlot.linePath}
+                          fill="none"
+                          stroke="#7DD3FC"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                      )}
 
-          {/* 3. GRAFIK KADENS LARI (SPM) */}
-          <div className="space-y-2 p-4">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-              <span className="text-xs font-semibold text-zinc-200">Kadens Lari (spm)</span>
-              <span className="text-[11px] tabular-nums text-sky-300">Pita target 160–168 spm</span>
-            </div>
-            {layout.cadPlot ? (
-              <div className="select-none" style={{ WebkitTapHighlightColor: 'transparent' }}>
-                <svg
-                  viewBox={`0 0 ${SVG_W} 112`}
-                  className="h-28 w-full select-none outline-none focus:outline-none focus-visible:outline-none"
-                  style={{ WebkitTapHighlightColor: 'transparent', outline: 'none', touchAction: 'pan-y' }}
-                  role="img"
-                  aria-label="Grafik tren kadens lari dalam spm"
-                  {...pointerHandlers}
-                >
-                  <rect
-                    x="16"
-                    y={layout.cadPlot.bandTopY.toFixed(1)}
-                    width={SVG_W - 32}
-                    height={layout.cadPlot.bandHeight.toFixed(1)}
-                    fill="rgba(56, 189, 248, 0.12)"
-                    rx="3"
-                  />
-                  <line
-                    x1={layout.xCoords[layout.safeIdx].x.toFixed(1)}
-                    y1="10"
-                    x2={layout.xCoords[layout.safeIdx].x.toFixed(1)}
-                    y2="82"
-                    stroke="rgba(56,189,248,0.45)"
-                    strokeDasharray="2 2"
-                    strokeWidth="1.1"
-                  />
-                  {layout.cadPlot.coords.length > 1 && (
-                    <path
-                      d={layout.cadPlot.linePath}
-                      fill="none"
-                      stroke="#38BDF8"
-                      strokeWidth="2.2"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  )}
-                  <g className="pointer-events-none select-none">
-                    {layout.cadPlot.coords.map((c) => {
-                      const isSel = c.idx === layout.safeIdx;
-                      return (
+                      <g className="pointer-events-none">
+                        {layout.cadPlot.coords.map((c) => {
+                          const isSel = c.idx === layout.safeIdx;
+                          return (
+                            <circle
+                              key={`cad-dot-${c.id}`}
+                              cx={c.x.toFixed(1)}
+                              cy={c.y.toFixed(1)}
+                              r={isSel ? 5 : 4}
+                              fill={isSel ? '#7DD3FC' : '#161619'}
+                              stroke="#7DD3FC"
+                              strokeWidth="2"
+                            />
+                          );
+                        })}
+                      </g>
+
+                      {layout.cadPlot.coords.map((c) => (
                         <circle
-                          key={`cad-dot-${c.id}`}
+                          key={`cad-hit-${c.id}`}
                           cx={c.x.toFixed(1)}
                           cy={c.y.toFixed(1)}
-                          r={isSel ? 4.2 : 2.8}
-                          fill={isSel ? '#38BDF8' : '#151518'}
-                          stroke="#38BDF8"
-                          strokeWidth="1.8"
+                          r="18"
+                          fill="transparent"
+                          className="cursor-pointer outline-none"
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`${c.pt.dateFull}: kadens ${c.pt.cadenceSpm ?? 0} spm`}
+                          onClick={() => setSelectedIdx(c.idx)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setSelectedIdx(c.idx);
+                            }
+                          }}
                         />
-                      );
-                    })}
-                  </g>
-                  <g className="pointer-events-none select-none">
-                    {layout.staticLabelIndices.map((idx) => {
-                      const item = layout.xCoords[idx];
-                      if (!item) return null;
-                      const isHighlighted = idx === layout.highlightedLabelIdx;
-                      return (
-                        <text
-                          key={`cad-lbl-${item.id}`}
-                          x={clampX(item.x, 32, SVG_W).toFixed(1)}
-                          y="102"
-                          textAnchor="middle"
-                          fill={isHighlighted ? '#38BDF8' : '#71717A'}
-                          fontSize="9.5"
-                          fontWeight={isHighlighted ? '700' : '500'}
-                          fontFamily="JetBrains Mono, monospace"
-                        >
-                          {item.pt.shortLabel}
-                        </text>
-                      );
-                    })}
-                  </g>
-                </svg>
-              </div>
-            ) : (
-              <p className="py-3 text-xs text-zinc-400">
-                Belum ada data kadens pada rentang dan filter ini.
-              </p>
-            )}
-          </div>
+                      ))}
+                    </svg>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#A1A1AA]">
+                    <span>{layout.firstPt.shortLabel}</span>
+                    <span>
+                      Garis putus: rata-rata{' '}
+                      <span className="font-mono font-bold tabular-nums text-zinc-200">
+                        {Math.round(layout.cadPlot.avgVal)}
+                      </span>{' '}
+                      spm
+                    </span>
+                    <span>{layout.lastPt.shortLabel}</span>
+                  </div>
+
+                  <p className="text-xs leading-relaxed text-[#A1A1AA]">
+                    Ketuk atau geser titik pada grafik untuk memeriksa sesi.
+                    {chartData.isWeeklyGrouped ? ' Data dikelompokkan mingguan.' : ''}
+                  </p>
+                </>
+              ) : (
+                <p className="text-xs leading-relaxed text-[#A1A1AA]">
+                  Belum ada data kadens pada rentang dan filter ini.
+                </p>
+              )}
+            </>
+          )}
         </div>
       ) : (
-        <div className="rounded-2xl border border-white/[0.08] bg-[#151518] px-4 py-8 text-center text-xs text-zinc-400">
+        <p className="px-1 py-2 text-xs text-[#A1A1AA]">
           Belum ada sesi lari yang cocok dengan filter rentang waktu dan tipe sesi ini.
-        </div>
+        </p>
       )}
     </section>
   );
 }
-

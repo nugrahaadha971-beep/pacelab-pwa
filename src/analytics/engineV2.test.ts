@@ -9,10 +9,13 @@ import {
   classifyEwmaAcwrZone,
   classifyHrZoneIndex,
   estimatePlannedSessionTrimpV2,
+  evaluateDualGuardAcwr,
   projectEwmaAcwr7Days,
   resolveHrBoundsV2,
   simulateEwma,
 } from './engineV2.ts';
+import { ACWR_HIGH_RISK } from '../engine/thresholds.ts';
+import { resolvePositiveEf } from '../engine/analytics/workloadBase.ts';
 import { buildHrZoneTable, calcHrZonePresetRange, zoneRestingHr } from '../plans/hrZones.ts';
 
 const DAY = 86_400_000;
@@ -613,5 +616,35 @@ describe('simulateEwma, classifyEwmaAcwrZone & projectEwmaAcwr7Days', () => {
     const wlFemale = calcWorkloadMetricsV2(runs, femaleProfile, NOW);
     assert.ok(wlFemale.totalTrimp7d > wlMale.totalTrimp7d, `Expected female TRIMP ${wlFemale.totalTrimp7d} > male ${wlMale.totalTrimp7d}`);
   });
+
+  it('Batch 2: ACWR_HIGH_RISK konsisten di classifyEwmaAcwrZone & evaluateDualGuardAcwr serta resolvePositiveEf aman', () => {
+    assert.equal(classifyEwmaAcwrZone(ACWR_HIGH_RISK).zone, 'caution');
+    assert.equal(classifyEwmaAcwrZone(ACWR_HIGH_RISK + 0.01).zone, 'high_fatigue');
+    assert.equal(
+      evaluateDualGuardAcwr({ peakAcwr: ACWR_HIGH_RISK, ewmaChronic: 40, weeklyRampPct: 5 })
+        .isRealOverload,
+      false,
+    );
+    assert.equal(
+      evaluateDualGuardAcwr({ peakAcwr: ACWR_HIGH_RISK + 0.01, ewmaChronic: 40, weeklyRampPct: 5 })
+        .isRealOverload,
+      true,
+    );
+    const badEf = resolvePositiveEf({
+      efficiencyFactor: Number.NaN,
+      distanceKm: 5,
+      durationSec: 3000,
+      avgHr: 150,
+    });
+    assert.ok(badEf != null && badEf > 0 && Number.isFinite(badEf));
+    const zeroEf = resolvePositiveEf({
+      efficiencyFactor: 0,
+      distanceKm: 5,
+      durationSec: 3000,
+      avgHr: 150,
+    });
+    assert.ok(zeroEf != null && Math.abs(zeroEf - 100 / 150) < 0.001);
+  });
 });
+
 

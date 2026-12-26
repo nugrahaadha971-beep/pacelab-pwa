@@ -484,6 +484,7 @@ export default function App() {
             <Statistik
               profile={profile}
               workouts={workouts}
+              plannedSessions={engineCtx?.planner.scheduleItems}
               achievements={achievements}
               reload={reload}
               subTab={statistikTab}

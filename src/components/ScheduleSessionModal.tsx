@@ -425,6 +425,12 @@ export default function ScheduleSessionModal({
 
   const handleManualSubmit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    if (tab !== 'input' || inputMode !== 'manual') return;
+    const submitter =
+      typeof SubmitEvent !== 'undefined' && e.nativeEvent instanceof SubmitEvent
+        ? e.nativeEvent.submitter
+        : null;
+    if (submitter && submitter.getAttribute('data-action') !== 'manual-submit') return;
     setErrorMsg(null);
     const todayVal = todayStr();
     const durationSec = parseDuration(duration);
@@ -1357,19 +1363,29 @@ export default function ScheduleSessionModal({
           style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
         >
           {tab === 'panduan' ? (
-            <PrimaryButton type="button" onClick={() => setTab('input')}>
+            <PrimaryButton
+              key="panduan-to-input"
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                setTab('input');
+              }}
+            >
               Input Hasil &amp; Selesaikan Sesi
             </PrimaryButton>
           ) : inputMode === 'manual' ? (
             <PrimaryButton
+              key="manual-submit"
               type="submit"
               form="schedule-session-manual-form"
+              data-action="manual-submit"
               disabled={saving || Boolean(successMsg)}
             >
               {saving ? 'Menyimpan...' : 'Simpan & Tandai Selesai'}
             </PrimaryButton>
           ) : (
             <label
+              key="import-label"
               htmlFor="schedule-session-file-input"
               className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#C8F52E] px-4 py-2 font-display text-sm font-extrabold text-[#0D0E0C] transition hover:bg-[#d3f755] active:scale-[0.98] ${
                 parsingFiles || Boolean(successMsg) ? 'pointer-events-none opacity-50' : ''
