@@ -480,7 +480,7 @@ export default function CustomProgramModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+      className="sheet-backdrop-in fixed inset-0 z-[60] flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -490,7 +490,7 @@ export default function CustomProgramModal({
         aria-labelledby={titleId}
         tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl"
+        className="sheet-panel-in flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl"
       >
         {/* Header Modal */}
         <div className="flex items-center justify-between gap-3 border-b border-white/[0.08] px-5 py-4">

@@ -3,7 +3,14 @@ import { DAY_MS } from '../core/math.ts';
 import { fmtPace } from '../format.ts';
 import { ACWR_SWEET_SPOT_MAX } from '../thresholds.ts';
 import {
-  CADENCE_TARGET_RANGE,
+  H2H_CADENCE_BAD_THRESHOLD_SPM,
+  H2H_CADENCE_GOOD_THRESHOLD_SPM,
+  H2H_EF_BAD_THRESHOLD_PCT,
+  H2H_EF_GOOD_THRESHOLD_PCT,
+  H2H_HR_BAD_THRESHOLD_BPM,
+  H2H_HR_GOOD_THRESHOLD_BPM,
+  H2H_PACE_BAD_THRESHOLD_SEC,
+  H2H_PACE_GOOD_THRESHOLD_SEC,
   type ActiveTargetProjection,
   type DevelopmentStatus30d,
   type HeadToHeadComparison,
@@ -14,6 +21,7 @@ export type NarrativeHighlightKind = 'good' | 'watch' | 'next';
 
 export interface NarrativeHighlight {
   kind: NarrativeHighlightKind;
+  label?: string;
   text: string;
 }
 
@@ -32,7 +40,6 @@ export interface AnalyticsNarrative {
 
 type HeadlineMetricKey = 'acwr' | 'ef' | 'easyPace' | 'hr' | 'cadence';
 
-const [CADENCE_IDEAL_MIN, CADENCE_IDEAL_MAX] = CADENCE_TARGET_RANGE;
 const DEFAULT_PREDICTION_WINDOW_DAYS = 42;
 
 const isFiniteNum = (v: unknown): v is number =>
@@ -61,13 +68,9 @@ const isCleanDisplay = (val: string | null | undefined): val is string => {
   return !/\b(null|undefined|NaN)\b/i.test(trimmed);
 };
 
-function parseSignedNumber(display: string | null | undefined): number | null {
-  if (!isCleanDisplay(display)) return null;
-  const normalized = display.replace(/\u2212/g, '-').replace(',', '.');
-  const match = normalized.match(/[+-]?\d+(?:\.\d+)?/);
-  if (!match) return null;
-  const num = Number(match[0]);
-  return Number.isFinite(num) ? num : null;
+function getNumericDelta(row: HeadToHeadMetricRow | null): number | null {
+  if (!row || !isFiniteNum(row.deltaValue)) return null;
+  return row.deltaValue;
 }
 
 function getH2HRow(
@@ -85,7 +88,7 @@ export interface ParsedH2HDeltas {
   cadenceSpmDelta: number | null;
 }
 
-/** Helper tunggal parsing delta H2H (dipakai bersama oleh `analyticsNarrative.ts` dan `Analitik.tsx`). */
+/** Helper tunggal pembacaan delta numerik H2H (tanpa regex/string parsing dari teks tampilan). */
 export function parseHeadToHeadDeltas(headToHead: HeadToHeadComparison): ParsedH2HDeltas {
   if (!headToHead.available || !Array.isArray(headToHead.rows)) {
     return {
@@ -96,78 +99,110 @@ export function parseHeadToHeadDeltas(headToHead: HeadToHeadComparison): ParsedH
     };
   }
   return {
-    paceSecDelta: parseSignedNumber(getH2HRow(headToHead, 'pace')?.deltaDisplay),
-    hrBpmDelta: parseSignedNumber(getH2HRow(headToHead, 'hr')?.deltaDisplay),
-    efPctDelta: parseSignedNumber(getH2HRow(headToHead, 'ef')?.deltaDisplay),
-    cadenceSpmDelta: parseSignedNumber(getH2HRow(headToHead, 'cadence_step')?.deltaDisplay),
+    paceSecDelta: getNumericDelta(getH2HRow(headToHead, 'pace')),
+    hrBpmDelta: getNumericDelta(getH2HRow(headToHead, 'hr')),
+    efPctDelta: getNumericDelta(getH2HRow(headToHead, 'ef')),
+    cadenceSpmDelta: getNumericDelta(getH2HRow(headToHead, 'cadence_step')),
   };
+}
+
+interface H2HMetricPhrase {
+  metric: 'pace' | 'hr' | 'ef' | 'cadence';
+  shortName: string;
+  phrase: string;
 }
 
 function extractH2HDeltaPhrases(
   headToHead: HeadToHeadComparison,
   toneFilter: 'good' | 'bad',
-): string[] {
+): H2HMetricPhrase[] {
   if (!headToHead.available) return [];
-  const phrases: string[] = [];
+  const items: H2HMetricPhrase[] = [];
 
   const paceRow = getH2HRow(headToHead, 'pace');
   if (paceRow && paceRow.tone === toneFilter) {
-    const val = parseSignedNumber(paceRow.deltaDisplay);
+    const val = getNumericDelta(paceRow);
     if (val != null) {
-      const absRounded = Math.round(Math.abs(val));
-      if (absRounded > 0) {
-        phrases.push(
-          val < 0
-            ? `pace lebih cepat ${absRounded} dtk/km`
-            : `pace lebih lambat +${absRounded} dtk/km`,
-        );
+      const rounded = Math.round(val);
+      if (toneFilter === 'good' && rounded <= H2H_PACE_GOOD_THRESHOLD_SEC) {
+        items.push({
+          metric: 'pace',
+          shortName: 'pace',
+          phrase: `pace lebih cepat ${Math.abs(rounded)} dtk/km`,
+        });
+      } else if (toneFilter === 'bad' && rounded >= H2H_PACE_BAD_THRESHOLD_SEC) {
+        items.push({
+          metric: 'pace',
+          shortName: 'pace',
+          phrase: `pace lebih lambat +${rounded} dtk/km`,
+        });
       }
     }
   }
 
   const hrRow = getH2HRow(headToHead, 'hr');
   if (hrRow && hrRow.tone === toneFilter) {
-    const val = parseSignedNumber(hrRow.deltaDisplay);
+    const val = getNumericDelta(hrRow);
     if (val != null) {
-      const absRounded = Math.round(Math.abs(val));
-      if (absRounded > 0) {
-        phrases.push(
-          val < 0
-            ? `HR lebih rendah ${absRounded} bpm`
-            : `HR lebih tinggi +${absRounded} bpm`,
-        );
+      const rounded = Math.round(val);
+      if (toneFilter === 'good' && rounded <= H2H_HR_GOOD_THRESHOLD_BPM) {
+        items.push({
+          metric: 'hr',
+          shortName: 'HR',
+          phrase: `HR lebih rendah ${Math.abs(rounded)} bpm`,
+        });
+      } else if (toneFilter === 'bad' && rounded >= H2H_HR_BAD_THRESHOLD_BPM) {
+        items.push({
+          metric: 'hr',
+          shortName: 'HR',
+          phrase: `HR lebih tinggi +${rounded} bpm`,
+        });
       }
     }
   }
 
   const efRow = getH2HRow(headToHead, 'ef');
   if (efRow && efRow.tone === toneFilter) {
-    const val = parseSignedNumber(efRow.deltaDisplay);
-    if (val != null && Number(Math.abs(val).toFixed(1)) > 0) {
-      phrases.push(
-        val > 0
-          ? `EF naik +${fmtDec(val, 1)}%`
-          : `EF turun ${fmtDec(Math.abs(val), 1)}%`,
-      );
+    const val = getNumericDelta(efRow);
+    if (val != null) {
+      if (toneFilter === 'good' && val >= H2H_EF_GOOD_THRESHOLD_PCT) {
+        items.push({
+          metric: 'ef',
+          shortName: 'EF',
+          phrase: `EF naik +${fmtDec(val, 1)}%`,
+        });
+      } else if (toneFilter === 'bad' && val <= H2H_EF_BAD_THRESHOLD_PCT) {
+        items.push({
+          metric: 'ef',
+          shortName: 'EF',
+          phrase: `EF turun ${fmtDec(Math.abs(val), 1)}%`,
+        });
+      }
     }
   }
 
   const cadRow = getH2HRow(headToHead, 'cadence_step');
   if (cadRow && cadRow.tone === toneFilter) {
-    const val = parseSignedNumber(cadRow.deltaDisplay);
+    const val = getNumericDelta(cadRow);
     if (val != null) {
-      const absRounded = Math.round(Math.abs(val));
-      if (absRounded > 0) {
-        phrases.push(
-          val > 0
-            ? `kadens naik +${absRounded} spm`
-            : `kadens turun ${absRounded} spm`,
-        );
+      const rounded = Math.round(val);
+      if (toneFilter === 'good' && rounded >= H2H_CADENCE_GOOD_THRESHOLD_SPM) {
+        items.push({
+          metric: 'cadence',
+          shortName: 'kadens',
+          phrase: `kadens naik +${rounded} spm`,
+        });
+      } else if (toneFilter === 'bad' && rounded <= H2H_CADENCE_BAD_THRESHOLD_SPM) {
+        items.push({
+          metric: 'cadence',
+          shortName: 'kadens',
+          phrase: `kadens turun ${Math.abs(rounded)} spm`,
+        });
       }
     }
   }
 
-  return phrases;
+  return items;
 }
 
 function joinId(parts: readonly string[]): string {
@@ -242,6 +277,9 @@ export function buildAnalyticsNarrative({
   const easyPaceDelta = isFiniteNum(status30d.easyPace.deltaSec) ? status30d.easyPace.deltaSec : null;
   const hrDelta = isFiniteNum(status30d.aerobicEf.hrDeltaBpm) ? status30d.aerobicEf.hrDeltaBpm : null;
   const cadCurrent = isFiniteNum(status30d.cadence.currentSpm) ? Math.round(status30d.cadence.currentSpm) : null;
+  const cadPrev = isFiniteNum(status30d.cadence.previousSpm) && status30d.cadence.previousSpm > 0
+    ? Math.round(status30d.cadence.previousSpm)
+    : null;
   const cadDelta = isFiniteNum(status30d.cadence.deltaSpm) ? Math.round(status30d.cadence.deltaSpm) : null;
 
   let headline: string;
@@ -260,17 +298,17 @@ export function buildAnalyticsNarrative({
     }
   } else if (status30d.badge === 'Butuh Pemulihan') {
     const parts: string[] = [];
-    if (efDelta != null && efDelta < 0 && Number(Math.abs(efDelta).toFixed(1)) > 0) {
+    if (efDelta != null && efDelta <= H2H_EF_BAD_THRESHOLD_PCT) {
       usedInHeadline.add('ef');
       parts.push(`EF turun ${fmtDec(Math.abs(efDelta), 1)}%`);
     }
-    if (easyPaceDelta != null && Math.round(easyPaceDelta) > 0) {
+    if (easyPaceDelta != null && Math.round(easyPaceDelta) >= H2H_PACE_BAD_THRESHOLD_SEC) {
       usedInHeadline.add('easyPace');
       parts.push(`pace santai melambat ${fmtSignedSecPerKm(easyPaceDelta)}`);
     }
     if (
       hrDelta != null &&
-      Math.round(hrDelta) > 0 &&
+      Math.round(hrDelta) >= H2H_HR_BAD_THRESHOLD_BPM &&
       (Math.round(hrDelta) >= 5 || !usedInHeadline.has('easyPace'))
     ) {
       usedInHeadline.add('hr');
@@ -283,7 +321,7 @@ export function buildAnalyticsNarrative({
         : 'Tubuh menunjukkan tanda butuh pemulihan. Kurangi intensitas sementara agar kebugaran kembali segar.';
   } else if (status30d.badge === 'Berkembang Positif') {
     const parts: string[] = [];
-    if (efDelta != null && efDelta >= 1.5) {
+    if (efDelta != null && efDelta >= H2H_EF_GOOD_THRESHOLD_PCT) {
       usedInHeadline.add('ef');
       parts.push(`EF naik +${fmtDec(efDelta, 1)}%`);
     }
@@ -329,64 +367,82 @@ export function buildAnalyticsNarrative({
   }
 
   const highlights: NarrativeHighlight[] = [];
+  const h2hTypeLabel = isCleanDisplay(headToHead.workoutTypeLabel)
+    ? headToHead.workoutTypeLabel
+    : 'sesi sejenis';
+  const h2hGoodItems = headToHead.available ? extractH2HDeltaPhrases(headToHead, 'good') : [];
+  const h2hBadItems = headToHead.available ? extractH2HDeltaPhrases(headToHead, 'bad') : [];
 
   // Sorotan "good" — disembunyikan sepenuhnya saat Beban Terlalu Cepat
   if (status30d.badge !== 'Beban Terlalu Cepat') {
-    const h2hGoodPhrases = extractH2HDeltaPhrases(headToHead, 'good');
-    if (h2hGoodPhrases.length > 0) {
-      const typeLabel = isCleanDisplay(headToHead.workoutTypeLabel)
-        ? headToHead.workoutTypeLabel
-        : 'sesi sejenis';
-      highlights.push({
-        kind: 'good',
-        text: `Head-to-head ${typeLabel} membaik: ${joinId(h2hGoodPhrases)}.`,
-      });
+    if (h2hGoodItems.length > 0) {
+      const goodPhrases = h2hGoodItems.map((item) => item.phrase);
+      if (h2hBadItems.length > 0) {
+        highlights.push({
+          kind: 'good',
+          label: 'Sebagian membaik',
+          text: `Head-to-head ${h2hTypeLabel} sebagian membaik: ${joinId(goodPhrases)}.`,
+        });
+      } else {
+        highlights.push({
+          kind: 'good',
+          label: 'Membaik',
+          text: `Head-to-head ${h2hTypeLabel} membaik: ${joinId(goodPhrases)}.`,
+        });
+      }
     } else if (status30d.hasData) {
       const goodParts: string[] = [];
-      if (efDelta != null && efDelta >= 1.5 && !usedInHeadline.has('ef')) {
+      if (efDelta != null && efDelta >= H2H_EF_GOOD_THRESHOLD_PCT && !usedInHeadline.has('ef')) {
         goodParts.push(`EF naik +${fmtDec(efDelta, 1)}%`);
       }
       if (easyPaceDelta != null && easyPaceDelta <= -4 && !usedInHeadline.has('easyPace')) {
         goodParts.push(`pace santai lebih cepat ${Math.round(Math.abs(easyPaceDelta))} dtk/km`);
       }
-      if (hrDelta != null && hrDelta <= -2 && !usedInHeadline.has('hr')) {
+      if (hrDelta != null && hrDelta <= H2H_HR_GOOD_THRESHOLD_BPM && !usedInHeadline.has('hr')) {
         goodParts.push(`rata-rata HR lebih hemat ${Math.round(Math.abs(hrDelta))} bpm`);
       }
-      if (status30d.cadence.targetStatus === 'optimal' && cadCurrent != null && !usedInHeadline.has('cadence')) {
-        goodParts.push(`kadens ideal di ${cadCurrent} spm`);
+      if (
+        cadPrev != null &&
+        cadDelta != null &&
+        cadDelta >= 3 &&
+        !usedInHeadline.has('cadence')
+      ) {
+        goodParts.push(`kadens naik +${cadDelta} spm dari rata-rata ${cadPrev} spm`);
       }
       if (goodParts.length > 0) {
         highlights.push({
           kind: 'good',
+          label: 'Membaik',
           text: `Sinyal positif lainnya: ${joinId(goodParts)}.`,
         });
       }
     }
   }
 
-  // Sorotan "watch" — tidak mengulang metrik/angka yang sudah muncul di headline
+  // Sorotan "watch" — metrik agregat dan metrik buruk H2H dipisahkan agar H2H tidak pernah tertutup peringatan lain
   if (status30d.hasData && status30d.badge !== 'Data Awal') {
     const watchParts: string[] = [];
     if (acwr != null && acwr > ACWR_SWEET_SPOT_MAX && !usedInHeadline.has('acwr')) {
       watchParts.push(`beban latihan ${formatAcwrAboveLimit(acwr, ACWR_SWEET_SPOT_MAX)}`);
     }
-    if (efDelta != null && efDelta <= -3 && !usedInHeadline.has('ef')) {
+    if (efDelta != null && efDelta <= H2H_EF_BAD_THRESHOLD_PCT && !usedInHeadline.has('ef')) {
       watchParts.push(`EF turun ${fmtDec(Math.abs(efDelta), 1)}%`);
     }
-    if (easyPaceDelta != null && easyPaceDelta >= 4 && !usedInHeadline.has('easyPace')) {
+    if (easyPaceDelta != null && easyPaceDelta >= H2H_PACE_BAD_THRESHOLD_SEC && !usedInHeadline.has('easyPace')) {
       watchParts.push(`pace santai melambat ${fmtSignedSecPerKm(easyPaceDelta)}`);
     }
-    // Ambang peringatan dini (watch) sengaja 1 bpm lebih rendah dari pemicu 'Butuh Pemulihan' (>= 5 bpm di progressionStats.ts).
-    if (hrDelta != null && hrDelta >= 4 && !usedInHeadline.has('hr')) {
+    if (hrDelta != null && hrDelta >= H2H_HR_BAD_THRESHOLD_BPM && !usedInHeadline.has('hr')) {
       watchParts.push(`rata-rata HR naik +${Math.round(hrDelta)} bpm`);
     }
     if (
-      status30d.cadence.targetStatus === 'below' &&
+      cadPrev != null &&
       cadCurrent != null &&
+      cadDelta != null &&
+      cadDelta <= H2H_CADENCE_BAD_THRESHOLD_SPM &&
       !usedInHeadline.has('cadence')
     ) {
       watchParts.push(
-        `kadens rata-rata ${cadCurrent} spm masih di bawah target ${CADENCE_IDEAL_MIN} sampai ${CADENCE_IDEAL_MAX} spm`,
+        `kadens turun ${Math.abs(cadDelta)} spm dibanding rata-rata pribadi sebelumnya (${cadPrev} spm)`,
       );
     }
 
@@ -395,50 +451,51 @@ export function buildAnalyticsNarrative({
         kind: 'watch',
         text: `Perlu dipantau: ${joinId(watchParts)}.`,
       });
-    } else if (headToHead.available) {
-      const h2hBadPhrases = extractH2HDeltaPhrases(headToHead, 'bad');
-      const filteredBad = h2hBadPhrases.filter((phrase) => {
-        if (
-          usedInHeadline.has('ef') &&
-          /^EF turun/.test(phrase) &&
-          efDelta != null &&
-          phrase.includes(`${fmtDec(Math.abs(efDelta), 1)}%`)
-        ) {
-          return false;
-        }
-        if (
-          usedInHeadline.has('easyPace') &&
-          /^pace lebih lambat/.test(phrase) &&
-          easyPaceDelta != null &&
-          phrase.includes(`${Math.round(Math.abs(easyPaceDelta))} dtk/km`)
-        ) {
-          return false;
-        }
-        if (
-          usedInHeadline.has('hr') &&
-          /^HR lebih tinggi/.test(phrase) &&
-          hrDelta != null &&
-          phrase.includes(`${Math.round(Math.abs(hrDelta))} bpm`)
-        ) {
-          return false;
-        }
-        if (
-          usedInHeadline.has('cadence') &&
-          /^kadens turun/.test(phrase) &&
-          cadDelta != null &&
-          phrase.includes(`${Math.round(Math.abs(cadDelta))} spm`)
-        ) {
-          return false;
-        }
-        return true;
-      });
+    }
+
+    if (headToHead.available && h2hBadItems.length > 0) {
+      const filteredBad = h2hBadItems
+        .filter((item) => {
+          if (
+            usedInHeadline.has('ef') &&
+            item.metric === 'ef' &&
+            efDelta != null &&
+            item.phrase.includes(`${fmtDec(Math.abs(efDelta), 1)}%`)
+          ) {
+            return false;
+          }
+          if (
+            usedInHeadline.has('easyPace') &&
+            item.metric === 'pace' &&
+            easyPaceDelta != null &&
+            item.phrase.includes(`${Math.round(Math.abs(easyPaceDelta))} dtk/km`)
+          ) {
+            return false;
+          }
+          if (
+            usedInHeadline.has('hr') &&
+            item.metric === 'hr' &&
+            hrDelta != null &&
+            item.phrase.includes(`${Math.round(Math.abs(hrDelta))} bpm`)
+          ) {
+            return false;
+          }
+          if (
+            usedInHeadline.has('cadence') &&
+            item.metric === 'cadence' &&
+            cadDelta != null &&
+            item.phrase.includes(`${Math.round(Math.abs(cadDelta))} spm`)
+          ) {
+            return false;
+          }
+          return true;
+        })
+        .map((item) => item.phrase);
+
       if (filteredBad.length > 0) {
-        const typeLabel = isCleanDisplay(headToHead.workoutTypeLabel)
-          ? headToHead.workoutTypeLabel
-          : 'sesi sejenis';
         highlights.push({
           kind: 'watch',
-          text: `Pada head-to-head ${typeLabel}, ${joinId(filteredBad)}.`,
+          text: `Pada head-to-head ${h2hTypeLabel}, ${joinId(filteredBad)}.`,
         });
       }
     }
@@ -481,7 +538,11 @@ export function buildAnalyticsNarrative({
 
   return {
     headline: sanitizeText(headline),
-    highlights: highlights.map((h) => ({ kind: h.kind, text: sanitizeText(h.text) })),
+    highlights: highlights.map((h) => ({
+      kind: h.kind,
+      ...(h.label != null ? { label: h.label } : {}),
+      text: sanitizeText(h.text),
+    })),
     targetWarning: rawWarning != null ? sanitizeText(rawWarning) : null,
   };
 }

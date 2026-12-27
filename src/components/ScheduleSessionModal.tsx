@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   HeartPulse,
+  Loader2,
   ShieldCheck,
   Sparkles,
   Upload,
@@ -707,7 +708,7 @@ export default function ScheduleSessionModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/80 backdrop-blur-sm sm:items-center sm:p-4"
+      className="sheet-backdrop-in fixed inset-0 z-[100] flex items-end justify-center bg-black/80 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -716,7 +717,7 @@ export default function ScheduleSessionModal({
         aria-modal="true"
         aria-labelledby="schedule-session-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#262A24] bg-[#0D0E0C] shadow-2xl sm:rounded-2xl"
+        className="sheet-panel-in flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[#262A24] bg-[#0D0E0C] shadow-2xl sm:rounded-2xl"
       >
         {/* Header Ringkas (Fixed / Non-scrolling) */}
         <div className="shrink-0 border-b border-[#262A24] bg-[#0D0E0C] px-5 pb-3.5 pt-3 sm:pt-4">
@@ -1381,7 +1382,14 @@ export default function ScheduleSessionModal({
               data-action="manual-submit"
               disabled={saving || Boolean(successMsg)}
             >
-              {saving ? 'Menyimpan…' : 'Simpan & Tandai Selesai'}
+              {saving ? (
+                <span className="inline-flex items-center justify-center gap-1.5">
+                  <Loader2 size={14} strokeWidth={2.2} className="animate-spin" aria-hidden />
+                  <span>Menyimpan…</span>
+                </span>
+              ) : (
+                'Simpan & Tandai Selesai'
+              )}
             </PrimaryButton>
           ) : (
             <label
@@ -1391,7 +1399,11 @@ export default function ScheduleSessionModal({
                 parsingFiles || Boolean(successMsg) ? 'pointer-events-none opacity-50' : ''
               }`}
             >
-              <Upload size={16} strokeWidth={2} aria-hidden />
+              {parsingFiles ? (
+                <Loader2 size={14} strokeWidth={2.2} className="animate-spin" aria-hidden />
+              ) : (
+                <Upload size={16} strokeWidth={2.2} aria-hidden />
+              )}
               <span>{parsingFiles ? 'Membaca berkas…' : 'Pilih Berkas .FIT / .GPX'}</span>
             </label>
           )}

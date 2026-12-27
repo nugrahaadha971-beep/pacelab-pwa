@@ -360,7 +360,7 @@ export default function RaceDayView({
 
             <div className="relative z-10">
               <div className="inline-flex items-center gap-1.5 rounded-full bg-gradient-to-r from-orange-500 to-amber-300 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-zinc-950 shadow-sm">
-                <Flag size={12} strokeWidth={2.6} aria-hidden />
+                <Flag size={12} strokeWidth={2.2} aria-hidden />
                 <span>HARI LOMBA • {targetDistance}</span>
               </div>
               <h2 className="mt-2.5 text-balance font-display text-xl font-extrabold leading-snug text-white sm:text-2xl">
@@ -393,7 +393,7 @@ export default function RaceDayView({
                 onClick={onOpenCatat}
                 className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-accent px-5 font-display text-sm font-extrabold text-[#111312] shadow-lg shadow-accent/25 transition duration-150 hover:bg-[#d4f98a] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-[#111312] sm:w-auto"
               >
-                <Upload size={16} strokeWidth={2.4} aria-hidden />
+                <Upload size={16} strokeWidth={2.2} aria-hidden />
                 <span>Impor .FIT / Catat Hasil Lomba</span>
               </button>
               {!isPreview && onExitView && (
@@ -462,7 +462,7 @@ export default function RaceDayView({
                           : 'border-zinc-500 bg-[#111312]'
                       }`}
                     >
-                      {done && <Check size={13} strokeWidth={3} />}
+                      {done && <Check size={13} strokeWidth={2.2} />}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span
@@ -567,7 +567,7 @@ export default function RaceDayView({
 
               <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#111312]">
-                  <Trophy size={12} strokeWidth={2.6} aria-hidden />
+                  <Trophy size={12} strokeWidth={2.2} aria-hidden />
                   <span>{isPersonalBest ? 'FINISH • PERSONAL BEST' : 'FINISH'}</span>
                 </span>
                 {diffFromTargetSec != null && (
@@ -786,7 +786,7 @@ export default function RaceDayView({
 
             <div className="relative z-10 space-y-3">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400 px-3 py-0.5 text-[11px] font-extrabold uppercase tracking-wider text-[#111312]">
-                <Trophy size={12} strokeWidth={2.6} aria-hidden />
+                <Trophy size={12} strokeWidth={2.2} aria-hidden />
                 <span>PASCA-LOMBA</span>
               </span>
               <h2 className="font-display text-lg font-bold text-white sm:text-xl">
@@ -801,7 +801,7 @@ export default function RaceDayView({
                   onClick={onOpenCatat}
                   className="inline-flex min-h-[46px] items-center gap-2 whitespace-nowrap rounded-2xl bg-accent px-5 font-display text-sm font-extrabold text-[#111312] transition hover:bg-[#d4f98a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
-                  <Upload size={16} strokeWidth={2.4} aria-hidden />
+                  <Upload size={16} strokeWidth={2.2} aria-hidden />
                   <span>Impor .FIT / Catat Hasil Lomba</span>
                 </button>
               </div>

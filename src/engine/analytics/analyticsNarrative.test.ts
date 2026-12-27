@@ -50,6 +50,9 @@ const makeH2H = (overrides: Partial<HeadToHeadComparison> = {}): HeadToHeadCompa
       baselineDisplay: '8:00 /km',
       deltaDisplay: '-12 dtk/km',
       tone: 'good',
+      latestValue: 468,
+      baselineValue: 480,
+      deltaValue: -12,
     },
     {
       id: 'hr',
@@ -58,6 +61,9 @@ const makeH2H = (overrides: Partial<HeadToHeadComparison> = {}): HeadToHeadCompa
       baselineDisplay: '147 bpm',
       deltaDisplay: '-7 bpm',
       tone: 'good',
+      latestValue: 140,
+      baselineValue: 147,
+      deltaValue: -7,
     },
     {
       id: 'ef',
@@ -66,6 +72,9 @@ const makeH2H = (overrides: Partial<HeadToHeadComparison> = {}): HeadToHeadCompa
       baselineDisplay: '0,89',
       deltaDisplay: '+3,4%',
       tone: 'good',
+      latestValue: 0.92,
+      baselineValue: 0.89,
+      deltaValue: 3.4,
     },
     {
       id: 'cadence_step',
@@ -74,6 +83,9 @@ const makeH2H = (overrides: Partial<HeadToHeadComparison> = {}): HeadToHeadCompa
       baselineDisplay: '162 spm · 0,77 m',
       deltaDisplay: '+2 spm',
       tone: 'good',
+      latestValue: 164,
+      baselineValue: 162,
+      deltaValue: 2,
     },
   ],
   ...overrides,
@@ -133,6 +145,7 @@ describe('buildAnalyticsNarrative', () => {
           baselineDisplay: '8:00 /km',
           deltaDisplay: '-12 dtk/km',
           tone: 'good',
+          deltaValue: -12,
         },
         {
           id: 'hr',
@@ -141,6 +154,7 @@ describe('buildAnalyticsNarrative', () => {
           baselineDisplay: '147 bpm',
           deltaDisplay: '-7 bpm',
           tone: 'good',
+          deltaValue: -7,
         },
       ],
     });
@@ -522,6 +536,7 @@ describe('buildAnalyticsNarrative', () => {
             baselineDisplay: '8:00 /km',
             deltaDisplay: 'Sama',
             tone: 'neutral',
+            deltaValue: 0,
           },
           {
             id: 'hr',
@@ -530,6 +545,7 @@ describe('buildAnalyticsNarrative', () => {
             baselineDisplay: '–',
             deltaDisplay: '–',
             tone: 'neutral',
+            deltaValue: null,
           },
           {
             id: 'pace',
@@ -538,6 +554,7 @@ describe('buildAnalyticsNarrative', () => {
             baselineDisplay: '8:00 /km',
             deltaDisplay: '-0,4 dtk/km',
             tone: 'good',
+            deltaValue: -0.4,
           },
         ],
       }),
@@ -588,6 +605,7 @@ describe('buildAnalyticsNarrative', () => {
             baselineDisplay: '8:00 /km',
             deltaDisplay: '+6 dtk/km',
             tone: 'bad',
+            deltaValue: 6,
           },
           {
             id: 'cadence_step',
@@ -596,6 +614,7 @@ describe('buildAnalyticsNarrative', () => {
             baselineDisplay: '164 spm',
             deltaDisplay: '-6 spm',
             tone: 'bad',
+            deltaValue: -6,
           },
         ],
       }),
@@ -635,6 +654,7 @@ describe('buildAnalyticsNarrative', () => {
             baselineDisplay: '8:00 /km',
             deltaDisplay: '+16 dtk/km',
             tone: 'bad',
+            deltaValue: 16,
           },
         ],
       }),
@@ -724,7 +744,7 @@ describe('buildAnalyticsNarrative', () => {
       activeTarget: makeTarget(),
       now: NOW,
     });
-    assert.match(hrTriggered.headline, /\+1 dtk\/km/);
+    assert.doesNotMatch(hrTriggered.headline, /\+1 dtk\/km/);
     assert.match(hrTriggered.headline, /\+6 bpm/);
     // Pastikan +6 bpm tidak diulang di sorotan watch
     const watch = hrTriggered.highlights.find((h) => h.kind === 'watch');
@@ -733,7 +753,7 @@ describe('buildAnalyticsNarrative', () => {
     }
   });
 
-  it('Batch 2: parseHeadToHeadDeltas mem-parsing delta tunggal secara konsisten', () => {
+  it('Batch 2: parseHeadToHeadDeltas membaca field deltaValue numerik tanpa parsing teks tampilan', () => {
     const parsed = parseHeadToHeadDeltas(makeH2H());
     assert.equal(parsed.paceSecDelta, -12);
     assert.equal(parsed.hrBpmDelta, -7);
@@ -748,7 +768,7 @@ describe('buildAnalyticsNarrative', () => {
       cadenceSpmDelta: null,
     });
 
-    const neutral = parseHeadToHeadDeltas(
+    const numericOnly = parseHeadToHeadDeltas(
       makeH2H({
         rows: [
           {
@@ -756,15 +776,16 @@ describe('buildAnalyticsNarrative', () => {
             label: 'Pace',
             latestDisplay: '8:00 /km',
             baselineDisplay: '8:00 /km',
-            deltaDisplay: 'Sama',
+            deltaDisplay: '+99 dtk/km',
             tone: 'neutral',
+            deltaValue: null,
           },
           {
             id: 'hr',
             label: 'HR',
             latestDisplay: '–',
             baselineDisplay: '–',
-            deltaDisplay: '–',
+            deltaDisplay: '-15 bpm',
             tone: 'neutral',
           },
           {
@@ -774,14 +795,243 @@ describe('buildAnalyticsNarrative', () => {
             baselineDisplay: '0,91',
             deltaDisplay: '\u22121,1%',
             tone: 'neutral',
+            deltaValue: -1.1,
           },
         ],
       }),
     );
-    assert.equal(neutral.paceSecDelta, null);
-    assert.equal(neutral.hrBpmDelta, null);
-    assert.equal(neutral.efPctDelta, -1.1);
-    assert.equal(neutral.cadenceSpmDelta, null);
+    assert.equal(numericOnly.paceSecDelta, null);
+    assert.equal(numericOnly.hrBpmDelta, null);
+    assert.equal(numericOnly.efPctDelta, -1.1);
+    assert.equal(numericOnly.cadenceSpmDelta, null);
+  });
+
+  it('H2H campuran (pace +25 dtk, HR +9, EF -8%, kadens +2): berlabel "Sebagian membaik" dan menyebut ketiga metrik buruk', () => {
+    const out = buildAnalyticsNarrative({
+      status30d: makeStatus({
+        badge: 'Adaptasi Stabil',
+        easyPace: { currentSec: 480, previousSec: 480, deltaSec: 0 },
+        aerobicEf: {
+          currentEf: 0.92,
+          previousEf: 0.92,
+          deltaPct: 0,
+          currentAvgHr: 145,
+          previousAvgHr: 145,
+          hrDeltaBpm: 0,
+        },
+        cadence: { currentSpm: 164, previousSpm: 164, deltaSpm: 0, targetStatus: 'optimal' },
+      }),
+      headToHead: makeH2H({
+        rows: [
+          {
+            id: 'pace',
+            label: 'Pace Rata-rata',
+            latestDisplay: '8:25 /km',
+            baselineDisplay: '8:00 /km',
+            deltaDisplay: '+25 dtk/km',
+            tone: 'bad',
+            latestValue: 505,
+            baselineValue: 480,
+            deltaValue: 25,
+          },
+          {
+            id: 'hr',
+            label: 'Detak Jantung',
+            latestDisplay: '154 bpm',
+            baselineDisplay: '145 bpm',
+            deltaDisplay: '+9 bpm',
+            tone: 'bad',
+            latestValue: 154,
+            baselineValue: 145,
+            deltaValue: 9,
+          },
+          {
+            id: 'ef',
+            label: 'Efficiency (EF)',
+            latestDisplay: '0,83',
+            baselineDisplay: '0,90',
+            deltaDisplay: '-8,0%',
+            tone: 'bad',
+            latestValue: 0.83,
+            baselineValue: 0.9,
+            deltaValue: -8.0,
+          },
+          {
+            id: 'cadence_step',
+            label: 'Kadens & Langkah',
+            latestDisplay: '166 spm',
+            baselineDisplay: '164 spm',
+            deltaDisplay: '+2 spm',
+            tone: 'good',
+            latestValue: 166,
+            baselineValue: 164,
+            deltaValue: 2,
+          },
+        ],
+      }),
+      activeTarget: makeTarget(),
+      now: NOW,
+    });
+
+    const good = out.highlights.find((h) => h.kind === 'good');
+    assert.ok(good, 'Harus ada sorotan campuran');
+    assert.equal(good.label, 'Sebagian membaik');
+    assert.match(good.text, /sebagian membaik/i);
+    assert.doesNotMatch(good.text, /Easy Run membaik:/i);
+    assert.match(good.text, /kadens naik \+2 spm/i);
+    assert.doesNotMatch(good.text, /namun .* memburuk/i);
+
+    const h2hWatch = out.highlights.find((h) => h.kind === 'watch' && /head-to-head/i.test(h.text));
+    assert.ok(h2hWatch, 'Ketiga metrik buruk H2H harus muncul pada sorotan watch terpisah');
+    assert.match(h2hWatch.text, /\+25 dtk\/km/);
+    assert.match(h2hWatch.text, /\+9 bpm/);
+    assert.match(h2hWatch.text, /8,0%/);
+  });
+
+  it('Metrik buruk H2H tidak pernah tertutup peringatan agregat lain (mis. ACWR / penurunan kadens pribadi)', () => {
+    const out = buildAnalyticsNarrative({
+      status30d: makeStatus({
+        badge: 'Adaptasi Stabil',
+        cadence: { currentSpm: 149, previousSpm: 155, deltaSpm: -6, targetStatus: 'below' },
+      }),
+      headToHead: makeH2H({
+        rows: [
+          {
+            id: 'pace',
+            label: 'Pace Rata-rata',
+            latestDisplay: '8:25 /km',
+            baselineDisplay: '8:00 /km',
+            deltaDisplay: '+25 dtk/km',
+            tone: 'bad',
+            deltaValue: 25,
+          },
+          {
+            id: 'hr',
+            label: 'Detak Jantung',
+            latestDisplay: '154 bpm',
+            baselineDisplay: '145 bpm',
+            deltaDisplay: '+9 bpm',
+            tone: 'bad',
+            deltaValue: 9,
+          },
+          {
+            id: 'ef',
+            label: 'Efficiency (EF)',
+            latestDisplay: '0,83',
+            baselineDisplay: '0,90',
+            deltaDisplay: '-8,0%',
+            tone: 'bad',
+            deltaValue: -8.0,
+          },
+        ],
+      }),
+      activeTarget: makeTarget(),
+      now: NOW,
+    });
+
+    const watches = out.highlights.filter((h) => h.kind === 'watch');
+    assert.equal(watches.length, 2, 'Harus ada 2 sorotan watch terpisah: agregat dan head-to-head');
+    assert.match(watches[0].text, /kadens turun 6 spm/i);
+    assert.doesNotMatch(watches[0].text, /160 sampai 168/);
+    assert.match(watches[1].text, /head-to-head/i);
+    assert.match(watches[1].text, /\+25 dtk\/km/);
+    assert.match(watches[1].text, /\+9 bpm/);
+    assert.match(watches[1].text, /8,0%/);
+  });
+
+  it('Noise kecil (pace +1 dtk, EF -1,9%) diabaikan dan ambang EF <= -2% terdeteksi', () => {
+    const noise = buildAnalyticsNarrative({
+      status30d: makeStatus({
+        badge: 'Butuh Pemulihan',
+        tone: 'warn',
+        easyPace: { currentSec: 481, previousSec: 480, deltaSec: 1 },
+        aerobicEf: {
+          currentEf: 0.903,
+          previousEf: 0.92,
+          deltaPct: -1.9,
+          currentAvgHr: 146,
+          previousAvgHr: 145,
+          hrDeltaBpm: 1,
+        },
+      }),
+      headToHead: makeH2H({
+        rows: [
+          {
+            id: 'pace',
+            label: 'Pace Rata-rata',
+            latestDisplay: '8:01 /km',
+            baselineDisplay: '8:00 /km',
+            deltaDisplay: '+1 dtk/km',
+            tone: 'bad',
+            deltaValue: 1,
+          },
+          {
+            id: 'ef',
+            label: 'Efficiency (EF)',
+            latestDisplay: '0,90',
+            baselineDisplay: '0,92',
+            deltaDisplay: '-1,9%',
+            tone: 'bad',
+            deltaValue: -1.9,
+          },
+        ],
+      }),
+      activeTarget: makeTarget(),
+      now: NOW,
+    });
+
+    const noiseCombined = [noise.headline, ...noise.highlights.map((h) => h.text)].join(' ');
+    assert.doesNotMatch(noiseCombined, /melambat/i);
+    assert.doesNotMatch(noiseCombined, /\+1 dtk\/km/);
+    assert.doesNotMatch(noiseCombined, /EF turun 1,9%/);
+
+    const efAtLimit = buildAnalyticsNarrative({
+      status30d: makeStatus({
+        badge: 'Adaptasi Stabil',
+        aerobicEf: {
+          currentEf: 0.902,
+          previousEf: 0.92,
+          deltaPct: -2.0,
+          currentAvgHr: 145,
+          previousAvgHr: 145,
+          hrDeltaBpm: 0,
+        },
+      }),
+      headToHead: makeH2H({ available: false, rows: [] }),
+      activeTarget: makeTarget(),
+      now: NOW,
+    });
+    const efWatch = efAtLimit.highlights.find((h) => h.kind === 'watch');
+    assert.ok(efWatch, 'EF -2,0% harus memicu sorotan watch');
+    assert.match(efWatch.text, /EF turun 2,0%/);
+  });
+
+  it('Pelari dengan rata-rata kadens konsisten 154 spm atau tanpa baseline tidak mendapat peringatan kadens palsu', () => {
+    const consistent = buildAnalyticsNarrative({
+      status30d: makeStatus({
+        badge: 'Adaptasi Stabil',
+        cadence: { currentSpm: 154, previousSpm: 154, deltaSpm: 0, targetStatus: 'below' },
+      }),
+      headToHead: makeH2H({ available: false, rows: [] }),
+      activeTarget: makeTarget(),
+      now: NOW,
+    });
+    const consistentAll = [consistent.headline, ...consistent.highlights.map((h) => h.text)].join(' ');
+    assert.doesNotMatch(consistentAll, /kadens/i);
+    assert.doesNotMatch(consistentAll, /160 sampai 168/);
+
+    const noBaseline = buildAnalyticsNarrative({
+      status30d: makeStatus({
+        badge: 'Adaptasi Stabil',
+        cadence: { currentSpm: 154, previousSpm: null, deltaSpm: null, targetStatus: 'below' },
+      }),
+      headToHead: makeH2H({ available: false, rows: [] }),
+      activeTarget: makeTarget(),
+      now: NOW,
+    });
+    const noBaselineAll = [noBaseline.headline, ...noBaseline.highlights.map((h) => h.text)].join(' ');
+    assert.doesNotMatch(noBaselineAll, /kadens/i);
+    assert.doesNotMatch(noBaselineAll, /160 sampai 168/);
   });
 });
 

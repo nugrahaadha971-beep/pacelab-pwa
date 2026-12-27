@@ -78,7 +78,7 @@ export default function RaceDayIgnitionModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="sheet-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
       onClick={onClose}
     >
       {/* Ambient Warm Fire Glow di Belakang Kartu */}

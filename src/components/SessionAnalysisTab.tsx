@@ -662,8 +662,8 @@ export function SessionDetailView({
             role="img"
             aria-label={`Lari ${runPct} persen, jalan kaki ${walkPct} persen`}
           >
-            <div style={{ width: `${runPct}%`, backgroundColor: '#C6F432' }} />
-            <div style={{ width: `${walkPct}%`, backgroundColor: '#38BDF8' }} />
+            <div className="transition-[width] duration-300 ease-out" style={{ width: `${runPct}%`, backgroundColor: '#C6F432' }} />
+            <div className="transition-[width] duration-300 ease-out" style={{ width: `${walkPct}%`, backgroundColor: '#38BDF8' }} />
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
             <div>
@@ -719,16 +719,17 @@ export function SessionDetailView({
                   pct > 0 ? (
                     <div
                       key={HR_ZONE_META[i].label}
+                      className="transition-[width] duration-300 ease-out"
                       style={{ width: `${pct}%`, backgroundColor: HR_ZONE_META[i].color }}
                     />
                   ) : null,
                 )}
               </div>
-              <div className="mt-2.5 grid grid-cols-5 gap-1.5 text-center text-[11px]">
+              <div className="mt-2.5 grid grid-cols-5 gap-1 text-center text-[11px] sm:gap-1.5">
                 {w.hrZonePct.map((pct, i) => (
-                  <div key={HR_ZONE_META[i].label} className="rounded-xl border border-white/[0.08] bg-[#121215] px-1 py-1.5">
+                  <div key={HR_ZONE_META[i].label} className="min-w-0 rounded-xl border border-white/[0.08] bg-[#121215] px-0.5 py-1.5 sm:px-1">
                     <div className={`font-bold ${HR_ZONE_META[i].textClass}`}>{HR_ZONE_META[i].label}</div>
-                    <div className="mt-0.5 font-mono font-extrabold tabular-nums text-zinc-100">{pct}%</div>
+                    <div className="mt-0.5 truncate font-mono font-extrabold tabular-nums text-zinc-100">{pct}%</div>
                   </div>
                 ))}
               </div>

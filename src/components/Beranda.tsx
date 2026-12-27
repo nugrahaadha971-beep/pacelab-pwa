@@ -587,7 +587,7 @@ export default function Beranda({
       {/* 1. HERO: Sesi Hari Ini (Flat #151518, tanpa glow, 1 CTA Lime) */}
       <section
         aria-label="Sesi latihan hari ini"
-        className="rounded-2xl border border-white/[0.08] bg-[#151518] p-4 sm:p-5"
+        className="rounded-2xl border border-white/[0.08] bg-[#151518] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] sm:p-5"
       >
         {/* Baris Meta: Jenis Sesi (1 pill) + Tanggal + Kesiapan */}
         <div className="flex flex-wrap items-center justify-between gap-2">

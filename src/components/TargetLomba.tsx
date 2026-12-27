@@ -137,9 +137,9 @@ function decisionBadgeStyle(decision: TargetEvaluationDecision): {
 } {
   if (decision === 'terjangkau') {
     return {
-      banner: 'border-accent/35 bg-accent/[0.07]',
-      pill: 'border-accent/45 bg-accent/15 text-accent',
-      text: 'text-accent',
+      banner: 'border-emerald-400/35 bg-emerald-500/[0.08]',
+      pill: 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300',
+      text: 'text-emerald-300',
     };
   }
   if (decision === 'butuh_peningkatan') {
@@ -613,8 +613,8 @@ export default function TargetLomba({
         {/* Baris Atas: badge TARGET AKTIF + status suhu + tombol Ubah Target */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold tracking-wider text-accent uppercase">
-              <Target size={13} strokeWidth={2} className="shrink-0 text-accent" aria-hidden />
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold tracking-wider text-zinc-200 uppercase">
+              <Target size={13} strokeWidth={1.75} className="shrink-0 text-zinc-300" aria-hidden />
               <span className="break-words">
                 {isModified ? 'SIMULASI TARGET' : 'TARGET AKTIF'}
               </span>
@@ -770,9 +770,9 @@ export default function TargetLomba({
           <button
             type="button"
             onClick={() => setShowTargetEditor(true)}
-            className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-accent/45 bg-accent/[0.09] px-3 text-xs font-bold text-accent transition hover:border-accent/65 hover:bg-accent/[0.15] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-white/15 bg-white/[0.05] px-3 text-xs font-bold text-zinc-200 transition hover:border-white/30 hover:bg-white/[0.08] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            <Calendar size={13} strokeWidth={2} className="shrink-0 text-accent" aria-hidden />
+            <Calendar size={13} strokeWidth={1.75} className="shrink-0 text-zinc-400" aria-hidden />
             <span className="tabular-nums">{targetDateLabel}</span>
           </button>
           {profile.targetRaceDate <= 0 && (
@@ -979,7 +979,7 @@ export default function TargetLomba({
             className="flex min-h-[36px] min-w-0 flex-1 items-center justify-between gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <span className="flex min-w-0 items-center gap-2">
-              <SlidersHorizontal size={15} className="shrink-0 text-accent" aria-hidden />
+              <SlidersHorizontal size={15} strokeWidth={1.75} className="shrink-0 text-zinc-300" aria-hidden />
               <span className="truncate font-display text-sm font-extrabold text-white sm:text-base">
                 Simulator Ubah &amp; Uji Target
               </span>
@@ -1139,7 +1139,7 @@ export default function TargetLomba({
                       }}
                       className={`min-h-[32px] rounded-lg border px-2 font-mono text-xs font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         activePreset
-                          ? 'border-accent/70 bg-accent/[0.12] text-accent'
+                          ? 'border-white/35 bg-white/[0.12] text-white'
                           : 'border-white/15 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
                       }`}
                     >
@@ -1161,7 +1161,7 @@ export default function TargetLomba({
                       }}
                       className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         Math.abs(effectiveTargetSec - activeScaledPrediction.estimatedSec) <= 2
-                          ? 'border-accent/70 bg-accent/[0.12] text-accent'
+                          ? 'border-white/35 bg-white/[0.12] text-white'
                           : 'border-white/15 bg-[#18181D] text-zinc-200 hover:border-white/25 hover:text-white'
                       }`}
                     >
@@ -1191,7 +1191,7 @@ export default function TargetLomba({
                 }}
                 className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   weatherCondition === 'cool'
-                    ? 'border-accent/60 bg-accent/[0.12] text-accent'
+                    ? 'border-white/25 bg-white/[0.12] text-white'
                     : 'border-transparent text-zinc-400 hover:text-white'
                 }`}
               >
@@ -1225,7 +1225,7 @@ export default function TargetLomba({
               className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
                 saveError
                   ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-                  : 'border-accent/35 bg-accent/10 text-accent'
+                  : 'border-emerald-400/35 bg-emerald-500/10 text-emerald-300'
               }`}
             >
               {saveError ?? savedNotice}
@@ -1241,7 +1241,7 @@ export default function TargetLomba({
             onClick={() => void handleSaveToProfile()}
             className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-accent px-4 font-display text-sm font-extrabold text-[#09090B] transition hover:bg-accent/90 active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            <Save size={15} strokeWidth={2.4} aria-hidden />
+            <Save size={15} strokeWidth={2.2} aria-hidden />
             <span>{savingTarget ? 'Menyimpan…' : 'Simpan sebagai Target Aktif'}</span>
           </button>
         </div>
@@ -1303,7 +1303,7 @@ export default function TargetLomba({
                 <span className="font-semibold text-zinc-200">
                   Ringkasan 3 Fase Menutup Selisih ({roadmap.prepWithTaperLabel})
                 </span>
-                <span className="font-mono text-[11px] tabular-nums text-accent">
+                <span className="font-mono text-[11px] tabular-nums text-zinc-300">
                   {daysRemaining != null && daysRemaining >= 0
                     ? `Sisa waktu H-${daysRemaining}`
                     : '3×/minggu'}
@@ -1313,7 +1313,7 @@ export default function TargetLomba({
               {roadmap.steppingStoneLabel && (
                 <p className="text-[11px] leading-relaxed text-zinc-300">
                   Target antara disarankan:{' '}
-                  <strong className="font-mono text-accent">
+                  <strong className="font-mono text-emerald-300">
                     {roadmap.steppingStoneLabel}
                   </strong>{' '}
                   sebelum mengejar penuh{' '}
@@ -1340,7 +1340,7 @@ export default function TargetLomba({
                         className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                       >
                         <div className="min-w-0 flex-1">
-                          <span className="block font-mono text-[11px] font-bold tabular-nums text-accent">
+                          <span className="block font-mono text-[11px] font-bold tabular-nums text-zinc-300">
                             {phase.weeksLabel}
                           </span>
                           <span className="mt-0.5 block truncate text-xs font-bold text-white sm:text-sm">
@@ -1367,7 +1367,7 @@ export default function TargetLomba({
                                 <div className="flex items-center gap-1.5">
                                   <ArrowRight
                                     size={11}
-                                    className="shrink-0 text-accent"
+                                    className="shrink-0 text-zinc-400"
                                     aria-hidden
                                   />
                                   <span className="font-bold text-zinc-100">
@@ -1405,7 +1405,7 @@ export default function TargetLomba({
               className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
                 raceResultView.state === 'logged'
                   ? raceResultView.goalMet
-                    ? 'border-accent/40 bg-accent/10 text-accent'
+                    ? 'border-emerald-400/40 bg-emerald-500/10 text-emerald-300'
                     : 'border-amber-400/40 bg-amber-400/10 text-amber-300'
                   : raceResultView.state === 'unlogged_past'
                     ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
@@ -1437,7 +1437,7 @@ export default function TargetLomba({
                 {raceResultView.diffLabel && (
                   <div
                     className={`text-[11px] font-semibold ${
-                      raceResultView.goalMet ? 'text-accent' : 'text-amber-300'
+                      raceResultView.goalMet ? 'text-emerald-300' : 'text-amber-300'
                     }`}
                   >
                     {raceResultView.diffLabel}
@@ -1488,7 +1488,7 @@ export default function TargetLomba({
                             {actualPace ? ` (${actualPace}/km)` : ''}
                           </div>
                           {cp.continuous && cp.predictedTargetSec != null && (
-                            <div className="text-[11px] text-accent">
+                            <div className="text-[11px] text-sky-300">
                               Proyeksi {activeDistanceLabel}: {fmtHms(cp.predictedTargetSec)}
                             </div>
                           )}

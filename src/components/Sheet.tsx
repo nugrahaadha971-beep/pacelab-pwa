@@ -23,7 +23,7 @@ export default function Sheet({
   const ref = useDialog<HTMLDivElement>(onClose);
   return (
     <div
-      className={`fixed inset-0 ${z} flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4`}
+      className={`sheet-backdrop-in fixed inset-0 ${z} flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4`}
       onClick={onClose}
     >
       <div
@@ -32,7 +32,7 @@ export default function Sheet({
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className={`w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90dvh] ${
+        className={`sheet-panel-in w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90dvh] ${
           footer ? 'flex flex-col overflow-hidden' : 'overflow-y-auto px-5 pt-3 sm:pt-5'
         } rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl`}
         style={

@@ -21,7 +21,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
           compact ? 'min-h-[38px] px-3' : 'min-h-[40px] px-3.5'
         }`}
       >
-        <Download size={14} strokeWidth={2.5} aria-hidden />
+        <Download size={14} strokeWidth={2.2} aria-hidden />
         <span className="whitespace-nowrap">Install App</span>
       </button>
     );
@@ -38,7 +38,7 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
             compact ? 'min-h-[38px] px-3' : 'min-h-[40px] px-3.5'
           }`}
         >
-          <Download size={14} strokeWidth={2.3} aria-hidden />
+          <Download size={14} strokeWidth={2.2} aria-hidden />
           <span className="whitespace-nowrap">Install App</span>
         </button>
 
@@ -48,9 +48,9 @@ export function PWAInstallButton({ compact = false }: { compact?: boolean }) {
               role="dialog"
               aria-modal="true"
               aria-labelledby="ios-install-title"
-              className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+              className="sheet-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
             >
-              <div className="flex max-h-[90dvh] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#111315] text-zinc-100 shadow-2xl">
+              <div className="sheet-panel-in flex max-h-[90dvh] w-full max-w-sm flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-[#111315] text-zinc-100 shadow-2xl">
                 <div className="flex-1 overflow-y-auto p-5 pb-3">
                   <div className="flex items-start justify-between gap-3">
                     <h3 id="ios-install-title" className="font-display text-base font-extrabold text-white">

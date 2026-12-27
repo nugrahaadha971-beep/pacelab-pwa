@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Share as NativeShare } from '@capacitor/share';
-import { Check, Download, Share2, X } from 'lucide-react';
+import { Check, Download, Loader2, Share2, X } from 'lucide-react';
 import { calcZoneWeightedTrimpV2, resolveHrBoundsV2 } from '../analytics/engineV2';
 import type { UserProfile, Workout } from '../analytics/types';
 import { fmtPace } from '../plans/pace';
@@ -370,7 +370,7 @@ export default function ShareRunModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[100] flex flex-col justify-end bg-black/85 sm:items-center sm:justify-center sm:p-4"
+      className="sheet-backdrop-in fixed inset-0 z-[100] flex flex-col justify-end bg-black/85 sm:items-center sm:justify-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -379,7 +379,7 @@ export default function ShareRunModal({
         aria-modal="true"
         aria-labelledby="share-poster-judul"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-white/[0.08] bg-[#151518] shadow-2xl sm:rounded-[28px] sm:border"
+        className="sheet-panel-in flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[28px] border-t border-white/[0.08] bg-[#151518] shadow-2xl sm:rounded-[28px] sm:border"
       >
         {/* Header Modal */}
         <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-5 pb-3 pt-3.5">
@@ -580,7 +580,7 @@ export default function ShareRunModal({
                           <span className="w-9 shrink-0 font-bold text-zinc-300">{s.kmLabel}</span>
                           <div className="h-3 flex-1 overflow-hidden rounded bg-white/10">
                             <div
-                              className={`h-full rounded bg-gradient-to-r ${
+                              className={`h-full rounded bg-gradient-to-r transition-[width] duration-300 ease-out ${
                                 s.isFastest
                                   ? 'from-[#38BDF8] to-accent'
                                   : 'from-[#0EA5E9] to-accent'
@@ -632,7 +632,11 @@ export default function ShareRunModal({
             onClick={() => void renderCanvasAndExport('download')}
             className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 py-2.5 text-xs font-extrabold text-white transition hover:bg-white/10 active:scale-[0.97] disabled:opacity-50"
           >
-            <Download size={15} strokeWidth={1.75} aria-hidden />
+            {busyMode === 'download' ? (
+              <Loader2 size={14} strokeWidth={2.2} className="animate-spin" aria-hidden />
+            ) : (
+              <Download size={15} strokeWidth={1.75} aria-hidden />
+            )}
             <span>{busyMode === 'download' ? 'Menyimpan…' : 'Unduh PNG'}</span>
           </button>
 
@@ -642,7 +646,11 @@ export default function ShareRunModal({
             onClick={() => void renderCanvasAndExport('share')}
             className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-accent px-3 py-2.5 text-xs font-extrabold text-[#0C0C0E] transition hover:bg-accent/90 active:scale-[0.97] disabled:opacity-50"
           >
-            <Share2 size={15} strokeWidth={1.75} aria-hidden />
+            {busyMode === 'share' ? (
+              <Loader2 size={14} strokeWidth={2.2} className="animate-spin" aria-hidden />
+            ) : (
+              <Share2 size={15} strokeWidth={2.2} aria-hidden />
+            )}
             <span>{busyMode === 'share' ? 'Membuka…' : 'Bagikan'}</span>
           </button>
         </div>

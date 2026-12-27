@@ -50,7 +50,7 @@ export default function CatatSheet({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
+      className="sheet-backdrop-in fixed inset-0 z-[60] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -59,7 +59,7 @@ export default function CatatSheet({
         aria-modal="true"
         aria-labelledby="catat-judul"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl border border-white/15 bg-[#121215] px-5 pt-3 shadow-2xl sm:rounded-3xl sm:pt-5 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        className="sheet-panel-in w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl border border-white/15 bg-[#121215] px-5 pt-3 shadow-2xl sm:rounded-3xl sm:pt-5 pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
         <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-[#27272E] sm:hidden" />
         <div className="mb-4 flex items-center justify-between gap-3">

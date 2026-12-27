@@ -422,6 +422,10 @@ describe('computeHeadToHeadComparison', () => {
     assert.equal(h2h.workoutTypeLabel, 'Easy + Strides');
     assert.equal(h2h.daysBetween, 20);
     assert.equal(h2h.rows[1].deltaDisplay, '-4 bpm');
+    assert.equal(h2h.rows[1].deltaValue, -4);
+    assert.equal(typeof h2h.rows[0].deltaValue, 'number');
+    assert.equal(typeof h2h.rows[0].latestValue, 'number');
+    assert.equal(typeof h2h.rows[0].baselineValue, 'number');
   });
 
   it('mengenali easy_strides dari nama jadwal plannedSessions tanpa sessionPatternOverride manual', () => {

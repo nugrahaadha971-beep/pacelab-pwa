@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, Check, Copy, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Loader2, Sparkles, X } from 'lucide-react';
 import type { CustomProgram } from '../plans/customProgramTypes';
 import { DAY_LABEL_ID } from '../plans/customProgramTypes';
 import {
@@ -139,12 +139,12 @@ export default function ProgramReportModal({
 
   const modal = (
     <div
-      className="fixed inset-0 z-[90] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
+      className="sheet-backdrop-in fixed inset-0 z-[90] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={draft ? 'Pratinjau Draf Program Berikutnya' : 'Laporan Hasil Program'}
     >
-      <div className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-white/[0.08] bg-[#151518] text-zinc-100 sm:rounded-2xl">
+      <div className="sheet-panel-in flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-2xl border border-white/[0.08] bg-[#151518] text-zinc-100 sm:rounded-2xl">
         {/* Header */}
         <header className="flex shrink-0 items-start justify-between gap-3 border-b border-white/[0.08] px-5 py-4">
           <div className="min-w-0">
@@ -495,6 +495,7 @@ export default function ProgramReportModal({
                 disabled={applying}
                 className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 text-xs font-bold text-[#0C0C0E] transition hover:brightness-105 disabled:opacity-60"
               >
+                {applying && <Loader2 size={14} strokeWidth={2.2} className="animate-spin" aria-hidden />}
                 <span>{applying ? 'Menerapkan…' : 'Terapkan Program Baru'}</span>
               </button>
             </>

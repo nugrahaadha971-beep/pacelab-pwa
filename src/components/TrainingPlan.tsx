@@ -554,7 +554,7 @@ export default function TrainingPlan({
                             : 'border-white/25 bg-transparent text-transparent'
                         }`}
                       >
-                        <Check size={14} strokeWidth={3} aria-hidden />
+                        <Check size={14} strokeWidth={2.2} aria-hidden />
                       </span>
                     </button>
                   </div>

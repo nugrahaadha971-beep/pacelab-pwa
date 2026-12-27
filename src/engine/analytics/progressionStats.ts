@@ -35,6 +35,16 @@ export const TARGET_5K_SUB40_SEC = UNIFIED_TARGET_5K_SUB40_SEC;
 /** Rentang target kadens lari ideal untuk pemula–menengah. */
 export const CADENCE_TARGET_RANGE: readonly [number, number] = [160, 168];
 
+/** Ambang perubahan signifikan Head-to-Head (single source of truth untuk engine & narasi). */
+export const H2H_PACE_GOOD_THRESHOLD_SEC = -2;
+export const H2H_PACE_BAD_THRESHOLD_SEC = 4;
+export const H2H_HR_GOOD_THRESHOLD_BPM = -2;
+export const H2H_HR_BAD_THRESHOLD_BPM = 4;
+export const H2H_EF_GOOD_THRESHOLD_PCT = 1.5;
+export const H2H_EF_BAD_THRESHOLD_PCT = -2;
+export const H2H_CADENCE_GOOD_THRESHOLD_SPM = 2;
+export const H2H_CADENCE_BAD_THRESHOLD_SPM = -4;
+
 export interface ActiveRunMetrics {
   paceSecPerKm: number;
   avgHr: number | null;
@@ -119,6 +129,9 @@ export interface HeadToHeadMetricRow {
   baselineDisplay: string;
   deltaDisplay: string;
   tone: 'good' | 'bad' | 'neutral';
+  latestValue?: number | null;
+  baselineValue?: number | null;
+  deltaValue?: number | null;
 }
 
 export interface HeadToHeadComparison {
@@ -912,7 +925,15 @@ export function computeHeadToHeadComparison(
         : paceDelta < 0
           ? `${paceDelta} dtk/km`
           : `+${paceDelta} dtk/km`,
-    tone: paceDelta <= -2 ? 'good' : paceDelta >= 4 ? 'bad' : 'neutral',
+    tone:
+      paceDelta <= H2H_PACE_GOOD_THRESHOLD_SEC
+        ? 'good'
+        : paceDelta >= H2H_PACE_BAD_THRESHOLD_SEC
+          ? 'bad'
+          : 'neutral',
+    latestValue: mLat.paceSecPerKm,
+    baselineValue: mBase.paceSecPerKm,
+    deltaValue: paceDelta,
   };
 
   // Baris 2: Detak Jantung Rata-rata
@@ -925,7 +946,17 @@ export function computeHeadToHeadComparison(
     baselineDisplay: mBase.avgHr != null ? `${Math.round(mBase.avgHr)} bpm` : '–',
     deltaDisplay:
       hrDelta == null ? '–' : hrDelta === 0 ? '0 bpm' : `${hrDelta > 0 ? '+' : ''}${hrDelta} bpm`,
-    tone: hrDelta == null ? 'neutral' : hrDelta <= -2 ? 'good' : hrDelta >= 4 ? 'bad' : 'neutral',
+    tone:
+      hrDelta == null
+        ? 'neutral'
+        : hrDelta <= H2H_HR_GOOD_THRESHOLD_BPM
+          ? 'good'
+          : hrDelta >= H2H_HR_BAD_THRESHOLD_BPM
+            ? 'bad'
+            : 'neutral',
+    latestValue: mLat.avgHr != null ? Math.round(mLat.avgHr) : null,
+    baselineValue: mBase.avgHr != null ? Math.round(mBase.avgHr) : null,
+    deltaValue: hrDelta,
   };
 
   // Baris 3: Efficiency Factor (EF)
@@ -940,7 +971,17 @@ export function computeHeadToHeadComparison(
     baselineDisplay: mBase.ef != null ? mBase.ef.toFixed(2).replace('.', ',') : '–',
     deltaDisplay:
       efPct == null ? '–' : `${efPct > 0 ? '+' : ''}${efPct.toFixed(1).replace('.', ',')}%`,
-    tone: efPct == null ? 'neutral' : efPct >= 1.5 ? 'good' : efPct <= -2 ? 'bad' : 'neutral',
+    tone:
+      efPct == null
+        ? 'neutral'
+        : efPct >= H2H_EF_GOOD_THRESHOLD_PCT
+          ? 'good'
+          : efPct <= H2H_EF_BAD_THRESHOLD_PCT
+            ? 'bad'
+            : 'neutral',
+    latestValue: mLat.ef != null ? Math.round(mLat.ef * 100) / 100 : null,
+    baselineValue: mBase.ef != null ? Math.round(mBase.ef * 100) / 100 : null,
+    deltaValue: efPct,
   };
 
   // Baris 4: Kadens & Panjang Langkah
@@ -960,7 +1001,17 @@ export function computeHeadToHeadComparison(
     baselineDisplay: fmtCadStep(mBase),
     deltaDisplay:
       cadDelta == null ? '–' : cadDelta === 0 ? '0 spm' : `${cadDelta > 0 ? '+' : ''}${cadDelta} spm`,
-    tone: cadDelta == null ? 'neutral' : cadDelta >= 2 ? 'good' : cadDelta <= -4 ? 'bad' : 'neutral',
+    tone:
+      cadDelta == null
+        ? 'neutral'
+        : cadDelta >= H2H_CADENCE_GOOD_THRESHOLD_SPM
+          ? 'good'
+          : cadDelta <= H2H_CADENCE_BAD_THRESHOLD_SPM
+            ? 'bad'
+            : 'neutral',
+    latestValue: mLat.cadenceSpm != null ? Math.round(mLat.cadenceSpm) : null,
+    baselineValue: mBase.cadenceSpm != null ? Math.round(mBase.cadenceSpm) : null,
+    deltaValue: cadDelta,
   };
 
   return {

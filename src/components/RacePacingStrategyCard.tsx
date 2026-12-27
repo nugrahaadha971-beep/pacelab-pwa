@@ -366,13 +366,13 @@ export default function RacePacingStrategyCard({
           ? 'text-rose-400'
           : readiness?.status === 'stretch'
             ? 'text-amber-300'
-            : 'text-accent';
+            : 'text-emerald-300';
 
     const diffColor =
       diffTimeSec == null
         ? 'text-zinc-400'
         : diffTimeSec >= -15
-          ? 'text-accent'
+          ? 'text-emerald-300'
           : diffTimeSec >= -180
             ? 'text-amber-300'
             : 'text-rose-400';
@@ -386,7 +386,7 @@ export default function RacePacingStrategyCard({
           {/* Baris Atas: Judul + Cuaca + Reset */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Calculator size={16} className="text-accent" aria-hidden />
+              <Calculator size={16} strokeWidth={1.75} className="text-zinc-300" aria-hidden />
               <h2 className="font-display text-sm font-extrabold text-white sm:text-base">
                 Simulator Target &amp; Pacing
               </h2>
@@ -405,7 +405,7 @@ export default function RacePacingStrategyCard({
                   onClick={() => setWeatherCondition('cool')}
                   className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     weatherCondition === 'cool'
-                      ? 'bg-accent text-[#09090B]'
+                      ? 'bg-white/[0.14] text-white'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -433,7 +433,7 @@ export default function RacePacingStrategyCard({
                   type="button"
                   onClick={handleResetToProfile}
                   aria-label="Reset ke target profil"
-                  className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-accent/40 bg-accent/10 px-2.5 text-[11px] font-bold text-accent transition hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-white/[0.05] px-2.5 text-[11px] font-bold text-zinc-200 transition hover:border-white/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <RotateCcw size={11} aria-hidden />
                   <span>Reset</span>
@@ -488,7 +488,7 @@ export default function RacePacingStrategyCard({
                     type="button"
                     onClick={() => setHrExpanded((v) => !v)}
                     aria-expanded={hrExpanded}
-                    className="inline-flex min-h-[32px] items-center gap-1 whitespace-nowrap text-[11px] font-bold text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="inline-flex min-h-[32px] items-center gap-1 whitespace-nowrap text-[11px] font-bold text-zinc-200 hover:text-white hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <span>{hrExpanded ? 'Tutup' : 'Ubah HR'}</span>
                     <ChevronDown
@@ -542,7 +542,7 @@ export default function RacePacingStrategyCard({
                   <button
                     type="button"
                     onClick={() => setHrExpanded((v) => !v)}
-                    className="text-[11px] font-bold text-accent hover:underline"
+                    className="text-[11px] font-bold text-zinc-200 hover:text-white hover:underline"
                   >
                     {hrExpanded ? 'Tutup HR' : `HR ${strategy.restingHr}–${strategy.maxHr} bpm`}
                   </button>
@@ -570,7 +570,7 @@ export default function RacePacingStrategyCard({
                   className={`h-11 w-full min-w-0 rounded-xl border bg-[#111312] px-2 text-center font-mono text-lg font-bold tracking-wider tabular-nums text-white focus:outline-none ${
                     durationInvalid
                       ? 'border-rose-500/70 focus:border-rose-400'
-                      : 'border-accent/60 focus:border-accent'
+                      : 'border-white/25 focus:border-accent'
                   }`}
                 />
 
@@ -595,7 +595,7 @@ export default function RacePacingStrategyCard({
                         onClick={() => setTargetTimeInput(preset.label)}
                         className={`inline-flex min-h-[40px] items-center justify-center whitespace-nowrap rounded-xl border px-1 font-mono text-xs tabular-nums transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                           active
-                            ? 'border-accent bg-accent font-semibold text-black'
+                            ? 'border-white/35 bg-white/[0.14] font-semibold text-white'
                             : 'border-white/15 bg-[#111312] font-medium text-zinc-300 hover:border-white/25 hover:text-white'
                         }`}
                       >
@@ -620,7 +620,7 @@ export default function RacePacingStrategyCard({
               <dt className="truncate text-[11px] font-medium text-zinc-400 sm:text-[11px]">
                 Pace Target
               </dt>
-              <dd className="mt-0.5 truncate font-mono text-sm font-extrabold tabular-nums text-accent sm:text-base">
+              <dd className="mt-0.5 truncate font-mono text-sm font-extrabold tabular-nums text-white sm:text-base">
                 {strategy.avgPaceLabel}
               </dd>
               <div className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-zinc-400 sm:text-[11px]">
@@ -686,7 +686,7 @@ export default function RacePacingStrategyCard({
               {simulatorMeta.savedNotice && (
                 <p
                   role="status"
-                  className="flex items-center gap-1.5 text-xs font-semibold text-accent"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-emerald-300"
                 >
                   <CheckCircle2 size={14} className="shrink-0" aria-hidden />
                   <span>{simulatorMeta.savedNotice}</span>
@@ -726,7 +726,7 @@ export default function RacePacingStrategyCard({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <Calculator size={16} className="text-accent" aria-hidden />
+              <Calculator size={16} strokeWidth={1.75} className="text-zinc-300" aria-hidden />
               <h3 className="font-display text-base font-bold text-white sm:text-lg">
                 Kalkulator &amp; Strategi Pacing Hari H
               </h3>
@@ -759,7 +759,7 @@ export default function RacePacingStrategyCard({
               onClick={() => setWeatherCondition('cool')}
               className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 weatherCondition === 'cool'
-                  ? 'bg-accent text-[#111312]'
+                  ? 'bg-white/[0.14] text-white'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -793,7 +793,7 @@ export default function RacePacingStrategyCard({
               onClick={handleResetToProfile}
               className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 isModified
-                  ? 'border-accent/45 bg-accent/10 text-accent hover:bg-accent/20'
+                  ? 'border-white/25 bg-white/[0.08] text-zinc-100 hover:border-white/40'
                   : 'border-white/15 bg-[#111312] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
               }`}
             >
@@ -877,7 +877,7 @@ export default function RacePacingStrategyCard({
               >
                 Target Waktu Finish
               </label>
-              <span className="inline-flex shrink-0 items-center rounded-full border border-accent/40 bg-accent/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-accent">
+              <span className="inline-flex shrink-0 items-center rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-zinc-200">
                 Pace {strategy.avgPaceLabel}
               </span>
             </div>
@@ -903,7 +903,7 @@ export default function RacePacingStrategyCard({
                 className={`h-12 w-full min-w-0 rounded-xl border bg-[#111312] px-2 text-center font-mono text-xl font-bold tracking-wider tabular-nums text-white focus:outline-none ${
                   durationInvalid
                     ? 'border-rose-500/70 focus:border-rose-400'
-                    : 'border-accent/60 focus:border-accent'
+                    : 'border-white/25 focus:border-accent'
                 }`}
               />
 
@@ -928,7 +928,7 @@ export default function RacePacingStrategyCard({
                       onClick={() => setTargetTimeInput(preset.label)}
                       className={`inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border px-1 font-mono text-xs tabular-nums transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         active
-                          ? 'border-accent bg-accent font-semibold text-black'
+                          ? 'border-white/35 bg-white/[0.14] font-semibold text-white'
                           : 'border-white/15 bg-[#111312] font-medium text-zinc-300 hover:border-white/25 hover:text-white'
                       }`}
                     >

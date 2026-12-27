@@ -163,7 +163,7 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
+      className="sheet-backdrop-in fixed inset-0 z-[100] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -172,7 +172,7 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
         aria-modal="true"
         aria-labelledby="target-race-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl"
+        className="sheet-panel-in flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl"
       >
         <div className="shrink-0 px-5 pt-3 pb-3 sm:pt-5">
           <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-[#27272E] sm:hidden" />

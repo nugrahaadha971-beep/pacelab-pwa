@@ -964,13 +964,13 @@ export default function Program({
                 setProgramPanelOpen((v) => !v);
               }}
               aria-expanded={programPanelOpen}
-              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition duration-150 hover:border-white/25 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <span>Atur Program</span>
               <ChevronDown
                 size={14}
                 strokeWidth={1.75}
-                className={`transition-transform ${programPanelOpen ? 'rotate-180' : ''}`}
+                className={`transition-transform duration-200 ${programPanelOpen ? 'rotate-180' : ''}`}
                 aria-hidden
               />
             </button>
@@ -999,7 +999,7 @@ export default function Program({
                     type="button"
                     onClick={() => setBuilderPanelOpen((v) => !v)}
                     aria-expanded={builderPanelOpen}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-accent/35 bg-accent/10 px-2.5 text-xs font-bold text-accent transition hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-accent/35 bg-accent/10 px-2.5 text-xs font-bold text-accent transition duration-150 hover:bg-accent/20 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <Sparkles size={13} aria-hidden />
                     <span>{builderPanelOpen ? 'Tutup Builder' : 'Buat / Ganti Program'}</span>
@@ -1012,7 +1012,7 @@ export default function Program({
                     setProgramError(null);
                     setProgramModalState({ open: true, initialProgram: null });
                   }}
-                  className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 transition duration-150 hover:border-white/25 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Plus size={13} aria-hidden />
                   <span>Buat Program Sendiri</span>
@@ -1021,7 +1021,7 @@ export default function Program({
                 <button
                   type="button"
                   onClick={() => importInputRef.current?.click()}
-                  className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 transition duration-150 hover:border-white/25 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Upload size={13} aria-hidden />
                   <span>Impor JSON</span>
@@ -1058,7 +1058,7 @@ export default function Program({
                     type="button"
                     onClick={() => setReportModalOpen(true)}
                     aria-label={`Lihat laporan ${activeProgram.name}`}
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#151518] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#151518] px-3.5 text-xs font-semibold text-zinc-200 transition duration-150 hover:border-white/25 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <FileBarChart2 size={14} strokeWidth={1.75} aria-hidden />
                     <span>Laporan</span>
@@ -1075,7 +1075,7 @@ export default function Program({
                       aria-label={`Menu opsi ${activeProgram.name}`}
                       aria-haspopup="menu"
                       aria-expanded={openMenuProgramId === activeProgram.id}
-                      className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#151518] text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                      className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#151518] text-zinc-300 transition duration-150 hover:border-white/25 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <MoreVertical size={16} strokeWidth={1.75} aria-hidden />
                     </button>
@@ -1148,14 +1148,14 @@ export default function Program({
                   <button
                     type="button"
                     onClick={() => void handleConfirmProfileTarget(true)}
-                    className="min-h-[36px] rounded-lg bg-accent px-3 text-xs font-extrabold text-[#09090B]"
+                    className="min-h-[36px] rounded-lg bg-accent px-3 text-xs font-extrabold text-[#09090B] transition-transform duration-150 active:scale-[0.98]"
                   >
                     Pakai Target baru dari program
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleConfirmProfileTarget(false)}
-                    className="min-h-[36px] rounded-lg border border-white/25 bg-[#18181D] px-3 text-xs font-bold text-zinc-100"
+                    className="min-h-[36px] rounded-lg border border-white/25 bg-[#18181D] px-3 text-xs font-bold text-zinc-100 transition-transform duration-150 active:scale-[0.98]"
                   >
                     Pertahankan Target lama
                   </button>
@@ -1184,14 +1184,14 @@ export default function Program({
                   <button
                     type="button"
                     onClick={() => void handleConfirmUnlinkProgram()}
-                    className="min-h-[36px] rounded-lg border border-white/25 bg-[#18181D] px-3 text-xs font-bold text-zinc-100"
+                    className="min-h-[36px] rounded-lg border border-white/25 bg-[#18181D] px-3 text-xs font-bold text-zinc-100 transition-transform duration-150 active:scale-[0.98]"
                   >
                     Putuskan tautan
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleConfirmDeleteProgram()}
-                    className="min-h-[36px] rounded-lg bg-rose-500 px-3 text-xs font-extrabold text-white"
+                    className="min-h-[36px] rounded-lg bg-rose-500 px-3 text-xs font-extrabold text-white transition-transform duration-150 active:scale-[0.98]"
                   >
                     Hapus program
                   </button>
@@ -1233,13 +1233,13 @@ export default function Program({
                     setOtherProgramsOpen((v) => !v);
                   }}
                   aria-expanded={otherProgramsOpen}
-                  className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left text-xs font-semibold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left text-xs font-semibold text-zinc-300 transition duration-150 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <span className="tabular-nums">Program Lainnya ({otherPrograms.length})</span>
                   <ChevronDown
                     size={16}
                     strokeWidth={1.75}
-                    className={`shrink-0 text-zinc-400 transition-transform ${otherProgramsOpen ? 'rotate-180' : ''}`}
+                    className={`shrink-0 text-zinc-400 transition-transform duration-200 ${otherProgramsOpen ? 'rotate-180' : ''}`}
                     aria-hidden
                   />
                 </button>
@@ -1272,7 +1272,7 @@ export default function Program({
                                     `Program "${prog.name}" diaktifkan kembali.`,
                                   )
                                 }
-                                className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-accent/35 bg-accent/10 px-3 text-xs font-semibold text-accent transition hover:bg-accent/20"
+                                className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-accent/35 bg-accent/10 px-3 text-xs font-semibold text-accent transition duration-150 hover:bg-accent/20 active:scale-[0.98]"
                               >
                                 Aktifkan
                               </button>
@@ -1370,7 +1370,7 @@ export default function Program({
                                       `Program "${prog.name}" diaktifkan kembali.`,
                                     )
                                   }
-                                  className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-white/15 bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white"
+                                  className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-white/15 bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition duration-150 hover:border-white/25 hover:text-white active:scale-[0.98]"
                                 >
                                   Aktifkan
                                 </button>
@@ -1496,7 +1496,7 @@ export default function Program({
                 );
                 onProfileChange();
               }}
-              className="min-h-[44px] rounded-lg border border-accent/50 bg-[#09090B] px-3 text-xs font-bold text-accent"
+              className="min-h-[44px] rounded-lg border border-accent/50 bg-[#09090B] px-3 text-xs font-bold text-accent transition-transform duration-150 active:scale-[0.98]"
             >
               Urungkan
             </button>
@@ -1534,7 +1534,7 @@ export default function Program({
                 </h2>
                 {isTodaySleepSynced && (
                   <span className="inline-flex items-center gap-1 font-sans text-[11px] font-semibold text-accent">
-                    <Check size={12} strokeWidth={2.5} aria-hidden />
+                    <Check size={12} strokeWidth={2.2} aria-hidden />
                     <span>Tersinkron</span>
                   </span>
                 )}
@@ -1552,7 +1552,7 @@ export default function Program({
             <button
               type="button"
               onClick={handleSyncSleepToday}
-              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-accent/45 bg-accent/10 px-4 font-display text-xs font-bold text-accent transition hover:bg-accent/20 sm:w-auto"
+              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-accent/45 bg-accent/10 px-4 font-display text-xs font-bold text-accent transition duration-150 hover:bg-accent/20 active:scale-[0.98] sm:w-auto"
             >
               <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
               <span>Terapkan ke Jadwal</span>
@@ -1587,7 +1587,7 @@ export default function Program({
           <button
             type="button"
             onClick={handleDowngradeToday}
-            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-accent/45 bg-accent/10 px-4 font-display text-xs font-bold text-accent transition hover:bg-accent/20 sm:w-auto"
+            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-accent/45 bg-accent/10 px-4 font-display text-xs font-bold text-accent transition duration-150 hover:bg-accent/20 active:scale-[0.98] sm:w-auto"
           >
             <Sparkles size={14} strokeWidth={1.75} aria-hidden />
             <span>Turunkan ke Recovery Z1–Z2</span>
@@ -1612,7 +1612,7 @@ export default function Program({
           <button
             type="button"
             onClick={() => setReportModalOpen(true)}
-            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 text-xs font-bold text-[#0C0C0E] transition hover:brightness-105 sm:w-auto"
+            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 text-xs font-bold text-[#0C0C0E] transition duration-150 hover:brightness-105 active:scale-[0.98] sm:w-auto"
           >
             <FileBarChart2 size={14} strokeWidth={1.75} aria-hidden />
             <span>Lihat Laporan Program</span>

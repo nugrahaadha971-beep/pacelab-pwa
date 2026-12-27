@@ -2,5 +2,6 @@
   "appId": "com.laju.running",
   "appName": "LAJU",
   "webDir": "dist",
-  "bundledWebRuntime": false
+  "bundledWebRuntime": false,
+  "backgroundColor": "#0C0C0E"
 }

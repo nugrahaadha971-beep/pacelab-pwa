@@ -519,7 +519,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[100] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
+      className="sheet-backdrop-in fixed inset-0 z-[100] flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -528,7 +528,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/[0.08] bg-[#151518] text-zinc-100 shadow-2xl sm:rounded-3xl"
+        className="sheet-panel-in flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/[0.08] bg-[#151518] text-zinc-100 shadow-2xl sm:rounded-3xl"
       >
         {/* Header */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.08] px-4 py-3.5">
@@ -549,7 +549,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 type="button"
                 onClick={onDelete}
                 aria-label="Hapus Sesi"
-                className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-400 transition hover:bg-rose-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-rose-500/30 bg-rose-500/10 px-2.5 text-xs font-semibold text-rose-400 transition duration-150 hover:bg-rose-500/20 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
               >
                 <Trash2 size={13} strokeWidth={1.75} aria-hidden />
                 <span>Hapus Sesi</span>
@@ -603,7 +603,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                   type="button"
                   aria-pressed={category === val}
                   onClick={() => handleSelectCategory(val)}
-                  className={`min-h-[44px] whitespace-nowrap rounded-xl border text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  className={`min-h-[44px] whitespace-nowrap rounded-xl border text-xs font-semibold transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     category === val
                       ? 'border-accent bg-accent text-[#09090B]'
                       : 'border-white/15 bg-[#18181D] text-zinc-300'
@@ -637,7 +637,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                       type="button"
                       aria-pressed={compactDurMode === 'time'}
                       onClick={() => setCompactDurMode('time')}
-                      className={`min-h-[44px] whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition ${
+                      className={`min-h-[44px] whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition duration-150 active:scale-[0.98] ${
                         compactDurMode === 'time'
                           ? 'bg-accent text-[#09090B]'
                           : 'text-zinc-400 hover:text-zinc-200'
@@ -649,7 +649,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                       type="button"
                       aria-pressed={compactDurMode === 'distance'}
                       onClick={() => setCompactDurMode('distance')}
-                      className={`min-h-[44px] whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition ${
+                      className={`min-h-[44px] whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition duration-150 active:scale-[0.98] ${
                         compactDurMode === 'distance'
                           ? 'bg-accent text-[#09090B]'
                           : 'text-zinc-400 hover:text-zinc-200'
@@ -717,7 +717,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setCompactZone(z)}
-                        className={`min-h-[44px] rounded-xl border py-1.5 font-mono text-[11px] font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                        className={`min-h-[44px] rounded-xl border py-1.5 font-mono text-[11px] font-bold tabular-nums transition duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                           active
                             ? 'border-accent bg-accent text-[#09090B]'
                             : 'border-white/15 bg-[#18181D] text-zinc-300'
@@ -736,7 +736,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setBuilderOpen(true)}
-                className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/15 bg-[#18181D] px-3.5 text-xs font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/15 bg-[#18181D] px-3.5 text-xs font-semibold text-zinc-300 transition duration-150 hover:border-white/25 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <span>Atur Blok Interval / Langkah Garmin</span>
                 <ChevronDown size={15} strokeWidth={1.75} aria-hidden />
@@ -770,7 +770,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                     key={key}
                     type="button"
                     onClick={() => applyPreset(key)}
-                    className="min-h-[44px] rounded-xl border border-white/15 bg-[#18181D] px-3 py-2 text-left text-xs font-semibold text-zinc-100 transition hover:border-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                    className="min-h-[44px] rounded-xl border border-white/15 bg-[#18181D] px-3 py-2 text-left text-xs font-semibold text-zinc-100 transition duration-150 hover:border-accent/60 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     {label}
                   </button>
@@ -840,7 +840,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                                 ),
                               )
                             }
-                            className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 bg-[#18181D] font-bold text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 bg-[#18181D] font-bold text-zinc-200 transition-transform duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             −
                           </button>
@@ -856,7 +856,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                                 ),
                               )
                             }
-                            className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 bg-[#18181D] font-bold text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                            className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 bg-[#18181D] font-bold text-zinc-200 transition-transform duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             +
                           </button>
@@ -946,14 +946,14 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={addSingleStep}
-                  className="min-h-[44px] rounded-xl border border-white/15 bg-[#18181D] text-xs font-semibold text-zinc-200 transition hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="min-h-[44px] rounded-xl border border-white/15 bg-[#18181D] text-xs font-semibold text-zinc-200 transition duration-150 hover:border-white/25 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   + Tambah Langkah
                 </button>
                 <button
                   type="button"
                   onClick={addRepeatBlock}
-                  className="min-h-[44px] rounded-xl border border-sky-400/35 bg-sky-400/10 text-xs font-semibold text-sky-300 transition hover:bg-sky-400/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+                  className="min-h-[44px] rounded-xl border border-sky-400/35 bg-sky-400/10 text-xs font-semibold text-sky-300 transition duration-150 hover:bg-sky-400/15 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
                 >
                   + Tambah Repeat
                 </button>
@@ -998,7 +998,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                       return trimmed ? `${prev.trimEnd()}\n${snippet}` : snippet;
                     });
                   }}
-                  className="min-h-[44px] rounded-xl border border-zinc-700/90 bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-accent transition hover:border-accent/50 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                  className="min-h-[44px] rounded-xl border border-zinc-700/90 bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-accent transition duration-150 hover:border-accent/50 hover:bg-zinc-800 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   {chipLabel}
                 </button>
@@ -1062,7 +1062,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] flex-1 rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-xs font-semibold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="min-h-[44px] flex-1 rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-xs font-semibold text-zinc-300 transition duration-150 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Batal
           </button>
@@ -1130,7 +1130,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
               });
               onClose();
             }}
-            className="min-h-[44px] flex-1 rounded-xl bg-accent text-xs font-extrabold text-[#0C0C0E] transition hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="min-h-[44px] flex-1 rounded-xl bg-accent text-xs font-extrabold text-[#0C0C0E] transition duration-150 hover:bg-accent/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Simpan
           </button>

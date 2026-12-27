@@ -85,7 +85,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
 
   const modalContent = (
     <div
-      className={`fixed inset-0 ${z} flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4`}
+      className={`sheet-backdrop-in fixed inset-0 ${z} flex items-end justify-center bg-black/75 backdrop-blur-sm sm:items-center sm:p-4`}
       onClick={onClose}
     >
       <div
@@ -94,7 +94,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl"
+        className="sheet-panel-in flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl"
       >
         {/* Header & Kontrol Pencarian */}
         <div className="shrink-0 border-b border-white/[0.08] px-5 pb-3.5 pt-3 sm:pt-5">

@@ -232,7 +232,7 @@ export default function App() {
 
   if (loadError) {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-[#09090B] px-6 text-center text-zinc-300">
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-canvas px-6 text-center text-zinc-300">
         <p className="text-sm font-semibold text-rose-400">Gagal membuka penyimpanan lokal.</p>
         <p className="max-w-sm text-xs text-zinc-400">
           {loadError} Jika memakai mode privat, buka LAJU di jendela biasa. Data tidak dihapus.
@@ -240,7 +240,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => void reload()}
-          className="min-h-[44px] rounded-2xl bg-accent px-5 font-display text-sm font-extrabold text-[#09090B] transition active:scale-[0.97]"
+          className="min-h-[44px] rounded-2xl bg-accent px-5 font-display text-sm font-extrabold text-canvas transition active:scale-[0.97]"
         >
           Coba lagi
         </button>
@@ -250,15 +250,50 @@ export default function App() {
 
   if (profile === undefined) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-[#09090B] text-sm text-zinc-400">
-        Memuat data latihan…
+      <div
+        role="status"
+        aria-label="Memuat data latihan"
+        className="flex min-h-dvh flex-col bg-canvas text-zinc-100"
+      >
+        <div className="mx-auto w-full max-w-2xl flex-1 space-y-4 px-4 pb-12 pt-5 sm:px-6 md:pt-8">
+          <div className="flex items-center justify-between">
+            <div className="h-6 w-24 animate-pulse rounded-lg bg-surface" />
+            <div className="h-9 w-9 animate-pulse rounded-full bg-surface" />
+          </div>
+          <div className="animate-pulse space-y-3 rounded-2xl border border-white/[0.08] bg-surface p-4 sm:p-5">
+            <div className="flex items-center gap-2">
+              <div className="h-5 w-20 rounded-md bg-inset" />
+              <div className="h-4 w-28 rounded bg-inset" />
+            </div>
+            <div className="h-7 w-2/3 rounded-lg bg-inset" />
+            <div className="grid grid-cols-3 gap-2 pt-1">
+              <div className="h-12 rounded-xl bg-inset" />
+              <div className="h-12 rounded-xl bg-inset" />
+              <div className="h-12 rounded-xl bg-inset" />
+            </div>
+            <div className="h-11 w-full rounded-xl bg-inset" />
+          </div>
+          <div className="animate-pulse space-y-2.5 rounded-2xl border border-white/[0.08] bg-surface p-4">
+            <div className="h-4 w-1/3 rounded bg-inset" />
+            <div className="h-2.5 w-full rounded-full bg-inset" />
+            <div className="h-10 w-full rounded-xl bg-inset" />
+          </div>
+          <div className="animate-pulse space-y-2.5 rounded-2xl border border-white/[0.08] bg-surface p-4">
+            <div className="h-4 w-2/5 rounded bg-inset" />
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="h-16 rounded-xl bg-inset" />
+              <div className="h-16 rounded-xl bg-inset" />
+            </div>
+          </div>
+          <span className="sr-only">Memuat data latihan…</span>
+        </div>
       </div>
     );
   }
 
   if (profile === null) {
     return (
-      <div className="flex min-h-dvh flex-col bg-[#09090B] text-zinc-100">
+      <div className="flex min-h-dvh flex-col bg-canvas text-zinc-100">
         <main className="mx-auto w-full max-w-xl flex-1 min-h-0 px-4 pb-12 pt-8 sm:px-6">
           <Profil profile={null} onSaved={reload} />
         </main>
@@ -270,7 +305,7 @@ export default function App() {
     <AppEngineReactContext.Provider value={engineCtx}>
     <div
       className={`relative flex min-h-dvh flex-col text-zinc-100 ${
-        isInfernoActive ? 'race-day-active bg-[#09090B]' : 'bg-[#09090B]'
+        isInfernoActive ? 'race-day-active bg-canvas' : 'bg-canvas'
       }`}
     >
       {isInfernoActive && <RaceDayInfernoLayer enabled={fireEnabled} />}
@@ -280,8 +315,8 @@ export default function App() {
         aria-label="Navigasi desktop"
         className={`hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-60 md:flex-col md:border-r lg:w-64 ${
           isInfernoActive
-            ? 'md:border-amber-500/20 md:bg-[#121216]/95'
-            : 'md:border-white/15 md:bg-[#121216]/95 md:backdrop-blur-md'
+            ? 'md:border-amber-500/20 md:bg-inset/95'
+            : 'md:border-white/15 md:bg-inset/95 md:backdrop-blur-md'
         }`}
       >
         <div className="flex h-16 items-center px-5">
@@ -299,7 +334,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setCatatOpen(true)}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-accent px-4 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_24px_rgba(198,244,50,0.2)] transition duration-150 hover:bg-accent/90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]"
+            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-accent px-4 font-display text-sm font-extrabold text-canvas shadow-[0_0_24px_rgba(198,244,50,0.2)] transition duration-150 hover:bg-accent/90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-canvas"
           >
             <Plus size={18} strokeWidth={2.6} aria-hidden />
             <span className="whitespace-nowrap">Upload .FIT / Catat Lari</span>
@@ -332,7 +367,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setTab('target')}
-            className="w-full rounded-2xl border border-white/15 bg-[#09090B] px-3.5 py-3 text-left text-xs transition hover:border-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+            className="w-full rounded-2xl border border-white/15 bg-canvas px-3.5 py-3 text-left text-xs transition hover:border-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <div className="text-[11px] font-medium text-zinc-400">Target Lomba</div>
             <div className="mt-1 flex items-baseline justify-between gap-2 tabular-nums">
@@ -347,8 +382,8 @@ export default function App() {
       <header
         className={`sticky top-0 z-30 border-b md:hidden ${
           isInfernoActive
-            ? 'border-amber-500/20 bg-[#09090B]/95'
-            : 'border-white/15 bg-[#09090B]/90 backdrop-blur-md'
+            ? 'border-amber-500/20 bg-canvas/95'
+            : 'border-white/15 bg-canvas/90 backdrop-blur-md'
         }`}
       >
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4">
@@ -381,7 +416,7 @@ export default function App() {
               className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 tab === 'profil'
                   ? 'border-accent/45 bg-accent/15 text-accent'
-                  : 'border-white/15 bg-[#121216] text-zinc-300 hover:border-white/25 hover:text-white'
+                  : 'border-white/15 bg-inset text-zinc-300 hover:border-white/25 hover:text-white'
               }`}
             >
               <User size={18} aria-hidden />
@@ -396,8 +431,8 @@ export default function App() {
         <header
           className={`sticky top-0 z-20 hidden h-14 items-center justify-end gap-2.5 border-b px-6 md:flex lg:px-8 ${
             isInfernoActive
-              ? 'border-amber-500/20 bg-[#09090B]/95'
-              : 'border-white/15 bg-[#09090B]/90 backdrop-blur-md'
+              ? 'border-amber-500/20 bg-canvas/95'
+              : 'border-white/15 bg-canvas/90 backdrop-blur-md'
           }`}
         >
           {isInfernoActive && (
@@ -419,7 +454,7 @@ export default function App() {
             className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-3.5 text-xs font-bold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               tab === 'profil'
                 ? 'border-accent/45 bg-accent/15 text-accent'
-                : 'border-white/15 bg-[#121216] text-zinc-300 hover:border-white/25 hover:text-white'
+                : 'border-white/15 bg-inset text-zinc-300 hover:border-white/25 hover:text-white'
             }`}
           >
             <User size={15} aria-hidden />
@@ -534,8 +569,8 @@ export default function App() {
       <div
         className={`pointer-events-none fixed inset-x-0 bottom-0 z-40 border-t md:hidden ${
           isInfernoActive
-            ? 'border-amber-500/20 bg-[#09090B]/95'
-            : 'border-white/15 bg-[#09090B]/95 backdrop-blur-md'
+            ? 'border-amber-500/20 bg-canvas/95'
+            : 'border-white/15 bg-canvas/95 backdrop-blur-md'
         }`}
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >

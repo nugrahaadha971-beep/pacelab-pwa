@@ -468,7 +468,7 @@ export default function Riwayat({
                   setSel(w);
                 }
               }}
-              className="cursor-pointer space-y-2.5 rounded-2xl border border-white/[0.08] bg-[#151518] p-3.5 transition hover:border-white/25 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              className="cursor-pointer space-y-2.5 rounded-2xl border border-white/[0.08] bg-[#151518] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] transition hover:border-white/25 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {/* Baris Atas: Tanggal + Tipe + Tombol Share Ikon */}
               <div className="flex items-start justify-between gap-2">
@@ -506,27 +506,27 @@ export default function Riwayat({
 
               {/* Baris Bawah: 4 Metrik Sejajar (Jarak | Waktu | Pace | Avg HR) */}
               <div className="grid grid-cols-4 divide-x divide-white/[0.08] border-t border-white/[0.08] pt-2.5 tabular-nums">
-                <div className="pr-2">
-                  <p className="font-mono text-sm font-extrabold text-white">
+                <div className="min-w-0 pr-1.5 sm:pr-2">
+                  <p className="truncate font-mono text-[13px] font-extrabold text-white sm:text-sm">
                     {w.distanceKm.toFixed(2)}
-                    <span className="ml-0.5 font-sans text-xs font-medium text-zinc-400">km</span>
+                    <span className="ml-0.5 font-sans text-[11px] font-medium text-zinc-400 sm:text-xs">km</span>
                   </p>
                   <p className="mt-0.5 text-xs text-zinc-300">Jarak</p>
                 </div>
-                <div className="px-2">
-                  <p className="font-mono text-sm font-extrabold text-white">
+                <div className="min-w-0 px-1.5 sm:px-2">
+                  <p className="truncate font-mono text-[13px] font-extrabold text-white sm:text-sm">
                     {fmtCompactDuration(w.durationSec)}
                   </p>
                   <p className="mt-0.5 text-xs text-zinc-300">Waktu</p>
                 </div>
-                <div className="px-2">
-                  <p className="font-mono text-sm font-extrabold text-white">
+                <div className="min-w-0 px-1.5 sm:px-2">
+                  <p className="truncate font-mono text-[13px] font-extrabold text-white sm:text-sm">
                     {fmtPace(w.avgPaceSecPerKm)}
                   </p>
                   <p className="mt-0.5 text-xs text-zinc-300">Pace</p>
                 </div>
-                <div className="pl-2">
-                  <p className="font-mono text-sm font-extrabold text-rose-400">
+                <div className="min-w-0 pl-1.5 sm:pl-2">
+                  <p className="truncate font-mono text-[13px] font-extrabold text-rose-400 sm:text-sm">
                     {w.avgHr != null && w.avgHr > 0 ? Math.round(w.avgHr) : '–'}
                   </p>
                   <p className="mt-0.5 text-xs text-zinc-300">HR</p>
@@ -864,7 +864,7 @@ function DetailModal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-[60] flex flex-col justify-end bg-black/80 backdrop-blur-sm sm:items-center sm:justify-center sm:p-4"
+      className="sheet-backdrop-in fixed inset-0 z-[60] flex flex-col justify-end bg-black/80 backdrop-blur-sm sm:items-center sm:justify-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -873,7 +873,7 @@ function DetailModal({
         aria-modal="true"
         aria-labelledby="detail-aktivitas-judul"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border-t border-white/[0.08] bg-[#151518] shadow-2xl sm:rounded-[28px] sm:border"
+        className="sheet-panel-in flex max-h-[90dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-[28px] border-t border-white/[0.08] bg-[#151518] shadow-2xl sm:rounded-[28px] sm:border"
       >
         {/* Header (shrink-0) */}
         <div className="shrink-0 border-b border-white/[0.08] px-5 pb-3 pt-3">
@@ -1016,7 +1016,7 @@ function DetailModal({
                       </span>
                       <div className="relative flex h-8 flex-1 items-center rounded-lg bg-[#0C0C0E]/70 p-0.5">
                         <div
-                          className={`flex h-full items-center justify-between rounded-md bg-gradient-to-r px-2.5 ${BLOCK_GRADIENT[s.zone]}`}
+                          className={`flex h-full items-center justify-between rounded-md bg-gradient-to-r px-2.5 transition-[width] duration-300 ease-out ${BLOCK_GRADIENT[s.zone]}`}
                           style={{ width: `${s.widthPct}%` }}
                         >
                           <span className="whitespace-nowrap font-mono text-xs font-extrabold tabular-nums text-[#0C0C0E]">
