@@ -3465,6 +3465,7 @@ describe('Pemisahan status reschedule (originalDate) vs contentLocked', () => {
 
     // Backup round-trip mempertahankan originalDate & contentLocked: false
     const normalized = normalizeScheduleState(JSON.parse(JSON.stringify(movedState)));
+    assert.ok(normalized);
     const rehydrated = normalized.customSessions![0];
     assert.equal(rehydrated.originalDate, satIso);
     assert.equal(rehydrated.contentLocked, false);
