@@ -62,9 +62,9 @@ export function HrZoneCard({
               role="radio"
               aria-checked={method === m.value}
               onClick={() => onMethodChange(m.value)}
-              className={`min-h-[44px] whitespace-nowrap rounded-lg border px-3 font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+              className={`min-h-[44px] whitespace-nowrap rounded-lg border px-3 font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 method === m.value
-                  ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
+                  ? 'border-accent/70 bg-accent/[0.12] text-accent'
                   : 'border-transparent text-zinc-400 hover:text-zinc-100'
               }`}
             >
@@ -87,9 +87,9 @@ export function HrZoneCard({
           <button
             type="button"
             onClick={() => onUseDetected(detectedMaxHr)}
-            className="min-h-[44px] w-full rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-left text-xs tabular-nums text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="min-h-[44px] w-full rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-left text-xs tabular-nums text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            Rekor sesi mencatat HR maks <b>{detectedMaxHr} bpm</b> (lebih tinggi dari Max HR sekarang). Ketuk untuk memakainya.
+            Rekor sesi mencatat HR maksimal <b>{detectedMaxHr} bpm</b> (lebih tinggi dari HR Maksimal sekarang). Ketuk untuk memakainya.
           </button>
         </div>
       )}

@@ -94,7 +94,7 @@ const TYPE_IDS = Object.keys(TYPE_LABEL) as WorkoutType[];
 
 const BLOCK_GRADIENT: Record<SplitBlockZone, string> = {
   steady: 'from-sky-600 to-sky-400',
-  target: 'from-lime-500 to-[#C6F432]',
+  target: 'from-lime-500 to-accent',
   push: 'from-orange-500 to-amber-400',
 };
 
@@ -102,12 +102,12 @@ interface Filters { dist: DistFilter; source: SourceFilter; type: TypeFilter }
 const NO_FILTER: Filters = { dist: 'all', source: 'all', type: 'all' };
 
 const chip = (on: boolean) =>
-  `min-h-[44px] rounded-full border px-4 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
-    on ? 'border-[#C6F432]/50 bg-[#C6F432]/10 text-[#C6F432]' : 'border-white/[0.08] bg-[#151518] text-zinc-300 hover:border-white/20'
+  `min-h-[44px] rounded-full border px-4 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+    on ? 'border-accent/50 bg-accent/10 text-accent' : 'border-white/[0.08] bg-[#151518] text-zinc-300 hover:border-white/25'
   }`;
 
 const textareaCls =
-  'mt-1 block w-full rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#C6F432] focus:outline-none focus:ring-2 focus:ring-[#C6F432]/30';
+  'mt-1 block w-full rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30';
 
 function buildAnalysisContext(
   profile: UserProfile,
@@ -302,19 +302,19 @@ export default function Riwayat({
             onChange={(e) => setQ(e.target.value)}
             type="search"
             placeholder="Cari sesi atau catatan"
-            className="block min-h-[44px] w-full rounded-xl border border-white/[0.08] bg-[#151518] py-2 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#C6F432] focus:outline-none focus:ring-2 focus:ring-[#C6F432]/25"
+            className="block min-h-[44px] w-full rounded-xl border border-white/[0.08] bg-[#151518] py-2 pl-9 pr-3 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/25"
           />
         </label>
         <button
           type="button"
           onClick={() => setPanel(true)}
           aria-haspopup="dialog"
-          className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#151518] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/20 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+          className="flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#151518] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/25 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <SlidersHorizontal size={15} strokeWidth={1.75} aria-hidden />
           <span>Filter</span>
           {active.length > 0 && (
-            <span className="rounded-full bg-[#C6F432] px-1.5 font-mono text-[10px] font-extrabold tabular-nums text-[#0C0C0E]">
+            <span className="rounded-full bg-accent px-1.5 font-mono text-[11px] font-extrabold tabular-nums text-[#0C0C0E]">
               {active.length}
             </span>
           )}
@@ -346,9 +346,9 @@ export default function Riwayat({
                   if (mode.id === 'run' && f.type === 'walk') setF({ ...f, type: 'all' });
                   if (mode.id === 'walk' && f.type !== 'all' && f.type !== 'walk') setF({ ...f, type: 'all' });
                 }}
-                className={`min-h-[44px] rounded-lg px-2 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                className={`min-h-[44px] rounded-lg px-2 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   on
-                    ? 'bg-[#C6F432] font-extrabold text-[#0C0C0E]'
+                    ? 'bg-accent font-extrabold text-[#0C0C0E]'
                     : 'font-semibold text-zinc-400 hover:text-zinc-100'
                 }`}
               >
@@ -381,10 +381,10 @@ export default function Riwayat({
               type="button"
               aria-pressed={on}
               onClick={() => setPatternFilter(opt.id)}
-              className={`min-h-[44px] shrink-0 snap-start whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+              className={`min-h-[44px] shrink-0 snap-start whitespace-nowrap rounded-full border px-3.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 on
-                  ? 'border-[#C6F432]/50 bg-[#C6F432]/10 text-[#C6F432]'
-                  : 'border-white/[0.08] bg-[#151518] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                  ? 'border-accent/50 bg-accent/10 text-accent'
+                  : 'border-white/[0.08] bg-[#151518] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
               }`}
             >
               {opt.label}
@@ -401,7 +401,7 @@ export default function Riwayat({
               type="button"
               onClick={() => setF({ ...f, [a.key]: 'all' })}
               aria-label={`Hapus filter ${a.label}`}
-              className="flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-[#C6F432]/40 bg-[#C6F432]/10 pl-3 pr-2.5 text-xs font-semibold text-[#C6F432] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+              className="flex min-h-[44px] shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-accent/40 bg-accent/10 pl-3 pr-2.5 text-xs font-semibold text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {a.label}
               <X size={13} strokeWidth={1.75} aria-hidden />
@@ -419,7 +419,7 @@ export default function Riwayat({
 
       {sorted.length === 0 && (
         <div className="rounded-2xl border border-white/[0.08] bg-[#151518] p-5 text-sm text-zinc-300">
-          Belum ada sesi tercatat. Catat lari atau unggah file <strong className="text-[#C6F432]">.FIT</strong> dari tab <strong className="text-white">Hari Ini</strong>.
+          Belum ada sesi tercatat. Catat lari atau unggah file <strong className="text-accent">.FIT</strong> dari tab <strong className="text-white">Hari Ini</strong>.
         </div>
       )}
 
@@ -468,7 +468,7 @@ export default function Riwayat({
                   setSel(w);
                 }
               }}
-              className="cursor-pointer space-y-2.5 rounded-2xl border border-white/[0.08] bg-[#151518] p-3.5 transition hover:border-white/20 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+              className="cursor-pointer space-y-2.5 rounded-2xl border border-white/[0.08] bg-[#151518] p-3.5 transition hover:border-white/25 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               {/* Baris Atas: Tanggal + Tipe + Tombol Share Ikon */}
               <div className="flex items-start justify-between gap-2">
@@ -498,7 +498,7 @@ export default function Riwayat({
                   }}
                   aria-label={`Bagikan ${title}`}
                   title="Bagikan kartu sesi"
-                  className="-mr-1 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-white/[0.06] hover:text-[#C6F432] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                  className="-mr-1 -mt-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-white/[0.06] hover:text-accent active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Share2 size={17} strokeWidth={1.75} aria-hidden />
                 </button>
@@ -529,7 +529,7 @@ export default function Riwayat({
                   <p className="font-mono text-sm font-extrabold text-rose-400">
                     {w.avgHr != null && w.avgHr > 0 ? Math.round(w.avgHr) : '–'}
                   </p>
-                  <p className="mt-0.5 text-xs text-zinc-300">Avg HR</p>
+                  <p className="mt-0.5 text-xs text-zinc-300">HR</p>
                 </div>
               </div>
 
@@ -891,7 +891,7 @@ function DetailModal({
               type="button"
               onClick={onClose}
               aria-label="Tutup detail sesi"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X size={20} strokeWidth={1.75} aria-hidden />
             </button>
@@ -920,7 +920,7 @@ function DetailModal({
                 <p className="font-mono text-base font-extrabold text-white">
                   {fmtPace(w.avgPaceSecPerKm)}
                 </p>
-                <p className="mt-0.5 text-xs text-zinc-300">Avg Pace</p>
+                <p className="mt-0.5 text-xs text-zinc-300">Pace Rata-rata</p>
               </div>
             </div>
             <div className="grid grid-cols-3 divide-x divide-white/[0.08] border-t border-white/[0.08]">
@@ -931,7 +931,7 @@ function DetailModal({
                     <span className="ml-0.5 font-sans text-xs font-medium text-zinc-400">bpm</span>
                   )}
                 </p>
-                <p className="mt-0.5 text-xs text-zinc-300">Avg HR</p>
+                <p className="mt-0.5 text-xs text-zinc-300">HR Rata-rata</p>
               </div>
               <div className="px-2 py-3 text-center">
                 <p className="font-mono text-base font-extrabold text-sky-400">
@@ -966,7 +966,7 @@ function DetailModal({
                     : 'Blok lebih panjang = pace lebih cepat'}
                 </p>
               </div>
-              <span className="shrink-0 rounded-full border border-white/[0.12] bg-white/[0.04] px-2.5 py-0.5 text-xs font-bold text-zinc-200">
+              <span className="shrink-0 rounded-full border border-white/15 bg-white/[0.04] px-2.5 py-0.5 text-xs font-bold text-zinc-200">
                 {splitAnalysis.strategyLabel}
               </span>
             </div>
@@ -977,7 +977,7 @@ function DetailModal({
                 Stabil / Z2
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-sm bg-[#C6F432]" />
+                <span className="h-2 w-2 rounded-sm bg-accent" />
                 Cepat / Target
               </span>
               <span className="inline-flex items-center gap-1.5">
@@ -989,13 +989,13 @@ function DetailModal({
             {/* Horizontal Block Chart Container dengan Garis Referensi Vertikal Avg Pace */}
             <div className="relative pb-1 pt-5">
               <div
-                className="pointer-events-none absolute bottom-0 top-0 z-10 border-l border-dashed border-white/35"
+                className="pointer-events-none absolute bottom-0 top-0 z-10 border-l border-dashed border-white/25"
                 style={{
                   left: `calc(48px + (100% - 120px) * ${(splitAnalysis.avgBarWidthPct / 100).toFixed(3)})`,
                 }}
               >
-                <span className="inline-block -translate-x-1/2 whitespace-nowrap rounded border border-white/[0.12] bg-[#0C0C0E] px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-zinc-200">
-                  Avg {fmtPace(splitAnalysis.avgPaceSec)}
+                <span className="inline-block -translate-x-1/2 whitespace-nowrap rounded border border-white/15 bg-[#0C0C0E] px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-zinc-200">
+                  Rata-rata {fmtPace(splitAnalysis.avgPaceSec)}
                 </span>
               </div>
 
@@ -1023,7 +1023,7 @@ function DetailModal({
                             {s.paceStr}
                           </span>
                           {s.isFastest && (
-                            <span className="ml-1 inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-[#0C0C0E]/85 px-1.5 py-0.5 text-xs font-bold text-[#C6F432]">
+                            <span className="ml-1 inline-flex items-center gap-0.5 whitespace-nowrap rounded bg-[#0C0C0E]/85 px-1.5 py-0.5 text-xs font-bold text-accent">
                               <Zap size={10} strokeWidth={2} aria-hidden />
                               <span>Cepat</span>
                             </span>
@@ -1117,8 +1117,8 @@ function DetailModal({
                         role="radio"
                         aria-checked={on}
                         onClick={() => { setRpe(on && w.avgHr != null ? null : n); setSaved(false); setErrMsg(null); }}
-                        className={`min-h-[44px] rounded-xl border font-mono text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
-                          on ? 'border-transparent bg-[#C6F432] text-[#0C0C0E]' : 'border-white/[0.08] bg-[#151518] text-zinc-300 hover:border-white/20'
+                        className={`min-h-[44px] rounded-xl border font-mono text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                          on ? 'border-transparent bg-accent text-[#0C0C0E]' : 'border-white/[0.08] bg-[#151518] text-zinc-300 hover:border-white/25'
                         }`}
                       >
                         {n}
@@ -1191,7 +1191,7 @@ function DetailModal({
                 </p>
               )}
               {saved && (
-                <p role="status" className="flex items-center gap-1.5 rounded-xl border border-[#C6F432]/25 bg-[#C6F432]/10 px-3 py-2 text-xs font-semibold text-[#C6F432]">
+                <p role="status" className="flex items-center gap-1.5 rounded-xl border border-accent/25 bg-accent/10 px-3 py-2 text-xs font-semibold text-accent">
                   <Check size={14} strokeWidth={1.75} aria-hidden />
                   <span>Perubahan tersimpan.</span>
                 </p>
@@ -1219,7 +1219,7 @@ function DetailModal({
             <button
               type="button"
               onClick={onOpenShare}
-              className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-[#C6F432] px-4 text-sm font-extrabold text-[#0C0C0E] transition hover:bg-[#d2f755] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+              className="flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-xl bg-accent px-4 text-sm font-extrabold text-[#0C0C0E] transition hover:bg-accent/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Share2 size={16} strokeWidth={1.75} aria-hidden />
               <span>Bagikan Hasil Lari</span>

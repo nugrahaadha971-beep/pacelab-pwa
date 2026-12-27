@@ -73,7 +73,7 @@ export const STATUS_PILL_TONE: Record<SessionVerdictStatus, Exclude<Tone, 'neutr
 /** Skala warna resmi HR Zone 1-5: Slate, Blue, Emerald, Amber, Rose. */
 const HR_ZONE_META = [
   { label: 'Z1', name: 'Pemulihan', color: '#64748B', textClass: 'text-slate-400' },
-  { label: 'Z2', name: 'Aerobik', color: '#3B82F6', textClass: 'text-blue-400' },
+  { label: 'Z2', name: 'Aerobik', color: '#38BDF8', textClass: 'text-sky-400' },
   { label: 'Z3', name: 'Tempo', color: '#10B981', textClass: 'text-emerald-400' },
   { label: 'Z4', name: 'Ambang', color: '#F59E0B', textClass: 'text-amber-400' },
   { label: 'Z5', name: 'Maksimal', color: '#F43F5E', textClass: 'text-rose-400' },
@@ -95,7 +95,7 @@ function splitStrategyMeta(ratio: number): { label: string; tone: Exclude<Tone, 
 }
 
 function CheckIcon({ tone }: { tone: SessionCheckTone }) {
-  if (tone === 'good') return <CheckCircle2 size={15} aria-hidden className="mt-0.5 shrink-0 text-[#BEF264]" />;
+  if (tone === 'good') return <CheckCircle2 size={15} aria-hidden className="mt-0.5 shrink-0 text-accent" />;
   if (tone === 'warn') return <AlertTriangle size={15} aria-hidden className="mt-0.5 shrink-0 text-amber-400" />;
   if (tone === 'bad') return <XCircle size={15} aria-hidden className="mt-0.5 shrink-0 text-rose-400" />;
   return <Info size={15} aria-hidden className="mt-0.5 shrink-0 text-sky-400" />;
@@ -126,7 +126,7 @@ function LapChartTooltip({ active, label, payload, elevationGain }: LapTooltipPr
       <div className="mt-1.5 space-y-1 tabular-nums">
         <div className="flex items-center justify-between gap-4">
           <span className="text-zinc-400">Pace</span>
-          <span className="font-mono font-bold text-[#BEF264]">{fmtPaceSafe(pt.pace)} /km</span>
+          <span className="font-mono font-bold text-accent">{fmtPaceSafe(pt.pace)} /km</span>
         </div>
         {pt.hr != null && (
           <div className="flex items-center justify-between gap-4">
@@ -148,7 +148,7 @@ function LapChartTooltip({ active, label, payload, elevationGain }: LapTooltipPr
         )}
         {elevationGain != null && elevationGain > 0 && (
           <div className="flex items-center justify-between gap-4 border-t border-white/[0.08] pt-1 text-[11px]">
-            <span className="text-zinc-500">Elevasi</span>
+            <span className="text-zinc-400">Elevasi</span>
             <span className="font-mono text-zinc-300">+{Math.round(elevationGain)} m</span>
           </div>
         )}
@@ -173,7 +173,7 @@ function HrZoneBar({ range, avgHr, peakHr }: { range: [number, number]; avgHr: n
     <div className="sport-subcard p-3.5">
       <div className="flex items-center justify-between text-xs">
         <span className="font-semibold text-zinc-300">HR vs Zona Target</span>
-        <span className="font-mono font-bold tabular-nums text-[#BEF264]">{lo}–{hi} bpm</span>
+        <span className="font-mono font-bold tabular-nums text-accent">{lo}–{hi} bpm</span>
       </div>
       <div
         className="relative mt-3 h-3 rounded-full bg-white/10"
@@ -194,7 +194,7 @@ function HrZoneBar({ range, avgHr, peakHr }: { range: [number, number]; avgHr: n
         <div
           title={`HR rata-rata ${Math.round(avgHr)} bpm`}
           className={`absolute top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[#09090B] shadow ${
-            inZone ? 'bg-[#BEF264]' : 'bg-rose-500'
+            inZone ? 'bg-accent' : 'bg-rose-500'
           }`}
           style={{ left: `${avgPos}%` }}
         />
@@ -396,7 +396,7 @@ export function SessionDetailView({
           )}
           {item.easyStridesBreakdown.stridesPhase && (
             <div className="sport-subcard p-3">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-[#BEF264]">Fase 2 · Strides</div>
+              <div className="text-[11px] font-bold uppercase tracking-wider text-accent">Fase 2 · Strides</div>
               <div className="mt-1.5 font-mono text-sm font-extrabold tabular-nums text-white">
                 {item.easyStridesBreakdown.stridesPhase.repsHit}
                 {item.easyStridesBreakdown.stridesPhase.repsPlanned
@@ -430,7 +430,7 @@ export function SessionDetailView({
         <div className="sport-subcard grid grid-cols-2 gap-2.5 p-3.5 text-xs sm:grid-cols-4">
           <div>
             <div className="text-[11px] text-zinc-400">Repetisi Kerja</div>
-            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-[#BEF264]">
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-accent">
               {item.intervalBreakdown.repsHit}
               {item.intervalBreakdown.repsPlanned ? `/${item.intervalBreakdown.repsPlanned}` : ''} rep
             </div>
@@ -458,12 +458,12 @@ export function SessionDetailView({
               {item.intervalBreakdown.hrRecoveryPairsTotal != null &&
               item.intervalBreakdown.hrRecoveryPairsTotal > 0 &&
               item.intervalBreakdown.hrRecoveryPairsUsed != null ? (
-                <span className="ml-1 text-[10px] font-normal text-zinc-400">
+                <span className="ml-1 text-[11px] font-normal text-zinc-400">
                   ({item.intervalBreakdown.hrRecoveryPairsUsed}/{item.intervalBreakdown.hrRecoveryPairsTotal} rep)
                 </span>
               ) : null}
             </div>
-            <div className="mt-0.5 text-[10px] text-zinc-500">
+            <div className="mt-0.5 text-[11px] text-zinc-400">
               Puncak lap kerja · perubahan ke rata-rata lap pulih berikutnya
             </div>
           </div>
@@ -481,7 +481,7 @@ export function SessionDetailView({
         <div className="sport-subcard grid grid-cols-2 gap-2.5 p-3.5 text-xs sm:grid-cols-4">
           <div>
             <div className="text-[11px] text-zinc-400">Pace Blok Inti</div>
-            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-[#BEF264]">
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-accent">
               {item.tempoBreakdown.corePaceSec != null ? `${fmtPaceSafe(item.tempoBreakdown.corePaceSec)} /km` : '–'}
             </div>
           </div>
@@ -499,11 +499,15 @@ export function SessionDetailView({
           </div>
           <div>
             <div className="text-[11px] text-zinc-400">Split / Naik HR</div>
-            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-sky-400">
+            <div className="mt-0.5 font-extrabold text-sky-400">
               {item.tempoBreakdown.coreStrategyLabel ?? '–'}
-              {item.tempoBreakdown.hrRiseBpm != null
-                ? ` (${item.tempoBreakdown.hrRiseBpm >= 0 ? '+' : ''}${item.tempoBreakdown.hrRiseBpm} bpm)`
-                : ''}
+              {item.tempoBreakdown.hrRiseBpm != null ? (
+                <span className="font-mono tabular-nums">
+                  {` (${item.tempoBreakdown.hrRiseBpm >= 0 ? '+' : ''}${item.tempoBreakdown.hrRiseBpm} bpm)`}
+                </span>
+              ) : (
+                ''
+              )}
             </div>
           </div>
         </div>
@@ -534,7 +538,7 @@ export function SessionDetailView({
         <div className="sport-subcard grid grid-cols-2 gap-2.5 p-3.5 text-xs sm:grid-cols-4">
           <div>
             <div className="text-[11px] text-zinc-400">Selisih vs Target</div>
-            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-[#BEF264]">
+            <div className="mt-0.5 font-mono font-extrabold tabular-nums text-accent">
               {item.raceTestBreakdown.paceDeltaSecPerKm != null
                 ? `${item.raceTestBreakdown.paceDeltaSecPerKm > 0 ? '+' : ''}${item.raceTestBreakdown.paceDeltaSecPerKm} dtk/km`
                 : '–'}
@@ -575,7 +579,7 @@ export function SessionDetailView({
 
         <div className="sport-subcard p-3">
           <div className="font-medium text-zinc-400">Pace & Split</div>
-          <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-[#BEF264]">
+          <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-accent">
             {fmtPaceSafe(w.avgPaceSecPerKm)}
             <span className="ml-0.5 font-sans text-xs font-normal text-zinc-400">/km</span>
           </div>
@@ -587,16 +591,16 @@ export function SessionDetailView({
           onClick={() => setCadenceSheetOpen(true)}
           aria-haspopup="dialog"
           aria-label="Kadens dan Langkah, ketuk untuk penjelasan cakupan metrik"
-          className="sport-subcard flex w-full flex-col items-start p-3 text-left transition hover:border-amber-400/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+          className="sport-subcard flex w-full flex-col items-start p-3 text-left transition hover:border-amber-400/40 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <div className="flex w-full items-center justify-between gap-1.5">
             <div className="flex min-w-0 items-center gap-1.5">
               <span className="truncate font-medium text-zinc-400">Kadens & Langkah</span>
-              <span className="shrink-0 rounded border border-white/10 bg-[#121215] px-1.5 py-0.5 font-mono text-[9px] font-bold tracking-wider text-zinc-300">
+              <span className="shrink-0 rounded border border-white/15 bg-[#121215] px-1.5 py-0.5 font-sans text-[11px] font-bold tracking-wider text-zinc-300">
                 {cadenceScopeBadge}
               </span>
             </div>
-            <Info size={13} aria-hidden className="shrink-0 text-zinc-500" />
+            <Info size={13} aria-hidden className="shrink-0 text-zinc-400" />
           </div>
           <div className="mt-1 font-mono text-base font-extrabold tabular-nums text-amber-400">
             {totalCadence != null ? `${totalCadence} spm` : '–'}
@@ -606,7 +610,7 @@ export function SessionDetailView({
             {m.maxCadence != null ? ` · Maks ${m.maxCadence}` : ''}
           </div>
           {isRunWalk && runOnlyCadence != null && (
-            <div className="mt-1 font-mono text-[10px] font-semibold tabular-nums text-[#BEF264]">
+            <div className="mt-1 font-mono text-[11px] font-semibold tabular-nums text-accent">
               Lari {runOnlyCadence} spm{runOnlyStepM != null ? ` · ${dec2(runOnlyStepM)} m` : ''}
             </div>
           )}
@@ -658,12 +662,12 @@ export function SessionDetailView({
             role="img"
             aria-label={`Lari ${runPct} persen, jalan kaki ${walkPct} persen`}
           >
-            <div style={{ width: `${runPct}%`, backgroundColor: '#BEF264' }} />
+            <div style={{ width: `${runPct}%`, backgroundColor: '#C6F432' }} />
             <div style={{ width: `${walkPct}%`, backgroundColor: '#38BDF8' }} />
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs font-mono tabular-nums">
             <div>
-              <div className="text-[#BEF264]">Lari {fmtMinShort(w.runSec ?? 0)}m ({runPct}%)</div>
+              <div className="text-accent">Lari {fmtMinShort(w.runSec ?? 0)}m ({runPct}%)</div>
               {(m.runPaceSecPerKm != null || m.runAvgHr != null) && (
                 <div className="mt-0.5 text-[11px] text-zinc-400">
                   {m.runPaceSecPerKm != null ? `${fmtPaceSafe(m.runPaceSecPerKm)}/km` : '–'}
@@ -702,7 +706,7 @@ export function SessionDetailView({
           )}
 
           {w.hrZonePct && (
-            <div className={showSplitCard ? 'border-t border-white/[0.06] pt-3' : ''}>
+            <div className={showSplitCard ? 'border-t border-white/[0.08] pt-3' : ''}>
               <div className="mb-2 flex items-center justify-between text-xs">
                 <span className="font-semibold text-zinc-300">Zona Detak Jantung (Z1–Z5)</span>
               </div>
@@ -722,7 +726,7 @@ export function SessionDetailView({
               </div>
               <div className="mt-2.5 grid grid-cols-5 gap-1.5 text-center text-[11px]">
                 {w.hrZonePct.map((pct, i) => (
-                  <div key={HR_ZONE_META[i].label} className="rounded-xl border border-white/[0.06] bg-[#121215] px-1 py-1.5">
+                  <div key={HR_ZONE_META[i].label} className="rounded-xl border border-white/[0.08] bg-[#121215] px-1 py-1.5">
                     <div className={`font-bold ${HR_ZONE_META[i].textClass}`}>{HR_ZONE_META[i].label}</div>
                     <div className="mt-0.5 font-mono font-extrabold tabular-nums text-zinc-100">{pct}%</div>
                   </div>
@@ -744,21 +748,21 @@ export function SessionDetailView({
             <h3 className="text-xs font-bold text-zinc-200">
               Pace{hasLapHr ? ', HR' : ''}{hasLapCadence ? ' & Kadens' : ''} per Km
               <span className="ml-2 font-mono text-[11px] font-normal text-zinc-400">
-                Avg {fmtPaceSafe(lapWeightedPaceSec)}/km
+                Rata-rata {fmtPaceSafe(lapWeightedPaceSec)}/km
               </span>
             </h3>
             <div className="flex flex-wrap items-center gap-3 text-[11px]">
-              <span className="font-semibold text-[#BEF264]">● Pace</span>
+              <span className="font-semibold text-accent">● Pace</span>
               {hasLapHr && <span className="font-semibold text-sky-400">● HR</span>}
               {hasLapCadence && (
                 <button
                   type="button"
                   aria-pressed={showCadence}
                   onClick={() => setShowCadence((v) => !v)}
-                  className={`rounded-lg border px-2 py-0.5 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
+                  className={`inline-flex min-h-[44px] items-center rounded-lg border px-3 font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 ${
                     showCadence
                       ? 'border-amber-400/40 bg-amber-400/15 text-amber-300'
-                      : 'border-white/10 bg-[#121215] text-zinc-500 hover:text-zinc-300'
+                      : 'border-white/15 bg-[#121215] text-zinc-400 hover:text-zinc-300'
                   }`}
                 >
                   ● Kadens
@@ -772,8 +776,8 @@ export function SessionDetailView({
               <ComposedChart data={lapChart} margin={{ top: 8, right: hasLapHr ? 4 : 8, left: 4, bottom: 0 }}>
                 <defs>
                   <linearGradient id={`lapPaceGrad-${w.id ?? w.date}`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#BEF264" stopOpacity={0.28} />
-                    <stop offset="100%" stopColor="#BEF264" stopOpacity={0.02} />
+                    <stop offset="0%" stopColor="#C6F432" stopOpacity={0.28} />
+                    <stop offset="100%" stopColor="#C6F432" stopOpacity={0.02} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="rgba(255,255,255,0.06)" vertical={false} />
@@ -791,8 +795,8 @@ export function SessionDetailView({
                   yAxisId="pace"
                   reversed
                   domain={['auto', 'auto']}
-                  stroke="#BEF264"
-                  fontSize={10}
+                  stroke="#C6F432"
+                  fontSize={11}
                   tickLine={false}
                   axisLine={false}
                   width={46}
@@ -804,10 +808,10 @@ export function SessionDetailView({
                     orientation="right"
                     domain={[minHrY, maxHrY]}
                     stroke="#38BDF8"
-                    fontSize={10}
+                    fontSize={11}
                     tickLine={false}
                     axisLine={false}
-                    width={32}
+                    width={36}
                   />
                 )}
                 {hasLapCadence && showCadence && (
@@ -816,7 +820,7 @@ export function SessionDetailView({
                 <ReferenceLine
                   yAxisId="pace"
                   y={lapWeightedPaceSec}
-                  stroke="#BEF264"
+                  stroke="#C6F432"
                   strokeDasharray="4 4"
                   strokeOpacity={0.45}
                 />
@@ -825,10 +829,10 @@ export function SessionDetailView({
                   yAxisId="pace"
                   type="monotone"
                   dataKey="pace"
-                  stroke="#BEF264"
+                  stroke="#C6F432"
                   strokeWidth={2.2}
                   fill={`url(#lapPaceGrad-${w.id ?? w.date})`}
-                  dot={{ r: 3, fill: '#09090B', stroke: '#BEF264', strokeWidth: 1.5 }}
+                  dot={{ r: 3, fill: '#09090B', stroke: '#C6F432', strokeWidth: 1.5 }}
                 />
                 {hasLapHr && (
                   <Line
@@ -865,7 +869,7 @@ export function SessionDetailView({
           {filteredChecks.map((c, idx) => (
             <li
               key={`${c.key}-${idx}`}
-              className="flex items-start gap-2 rounded-2xl border border-white/[0.06] bg-[#18181D]/80 p-3 text-xs"
+              className="flex items-start gap-2 rounded-2xl border border-white/[0.08] bg-[#18181D]/80 p-3 text-xs"
             >
               <CheckIcon tone={c.tone} />
               <div className="min-w-0">
@@ -877,7 +881,7 @@ export function SessionDetailView({
         </ul>
       )}
 
-      <p className="px-1 text-[11px] leading-snug text-zinc-500">
+      <p className="px-1 text-[11px] leading-snug text-zinc-400">
         Fokus pola <span className="font-semibold text-zinc-400">{item.patternLabel}</span>: {item.patternProfile.suppressedNote}
       </p>
 
@@ -900,7 +904,7 @@ export function SessionDetailView({
             </span>
             <ChevronDown className="h-4 w-4 text-zinc-400 transition-transform group-open:rotate-180" aria-hidden />
           </summary>
-          <div className="overflow-x-auto border-t border-white/[0.06] px-3.5 py-2.5">
+          <div className="overflow-x-auto border-t border-white/[0.08] px-3.5 py-2.5">
             {runWalkSplitNote && <p className="mb-2 text-[11px] text-zinc-400">{runWalkSplitNote}</p>}
             <table className="w-full text-xs">
               <thead className="text-left text-[11px] font-semibold text-zinc-400">
@@ -920,7 +924,7 @@ export function SessionDetailView({
                         ? `KM ${l.km} (${(l.distM / 1000).toFixed(2).replace('.', ',')} km)`
                         : `KM ${l.km}`}
                     </td>
-                    <td className="py-1.5 pr-2 font-mono font-bold tabular-nums text-[#BEF264]">{fmtPaceSafe(l.paceSec)} /km</td>
+                    <td className="py-1.5 pr-2 font-mono font-bold tabular-nums text-accent">{fmtPaceSafe(l.paceSec)} /km</td>
                     <td className="py-1.5 pr-2 text-right font-mono tabular-nums text-sky-400">
                       {l.avgHr != null ? `${Math.round(l.avgHr)} bpm` : '–'}
                     </td>
@@ -954,7 +958,7 @@ export function SessionDetailView({
                 <button
                   type="button"
                   onClick={() => setGlossaryTermId('cadence')}
-                  className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-400/10 px-3.5 text-xs font-bold text-sky-300 transition hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-sky-400/35 bg-sky-400/10 px-3.5 text-xs font-bold text-sky-300 transition hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <span>Buka di Kamus</span>
                   <ChevronRight size={14} aria-hidden />
@@ -962,7 +966,7 @@ export function SessionDetailView({
                 <button
                   type="button"
                   onClick={() => setGlossaryTermId('stride_length')}
-                  className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-white/10 bg-[#18181D] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[42px] items-center gap-1 rounded-xl border border-white/15 bg-[#18181D] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <span>Panjang Langkah →</span>
                 </button>
@@ -970,7 +974,7 @@ export function SessionDetailView({
               <button
                 type="button"
                 onClick={() => setCadenceSheetOpen(false)}
-                className="min-h-[42px] rounded-xl bg-[#BEF264] px-4 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d2f88c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="min-h-[42px] rounded-xl bg-accent px-4 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d2f88c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Tutup
               </button>
@@ -978,7 +982,7 @@ export function SessionDetailView({
           }
         >
           <div className="space-y-4 text-xs">
-            <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#18181D]">
+            <div className="overflow-hidden rounded-2xl border border-white/15 bg-[#18181D]">
               <table className="w-full text-xs">
                 <thead className="border-b border-white/[0.08] bg-[#09090B]/70 text-left text-[11px] font-semibold text-zinc-400">
                   <tr>
@@ -999,8 +1003,8 @@ export function SessionDetailView({
                   </tr>
                   {!isWalkWorkout && (
                     <tr>
-                      <td className="px-3.5 py-2.5 font-sans font-semibold text-[#BEF264]">Lari</td>
-                      <td className="px-3 py-2.5 text-right font-bold text-[#BEF264]">
+                      <td className="px-3.5 py-2.5 font-sans font-semibold text-accent">Lari</td>
+                      <td className="px-3 py-2.5 text-right font-bold text-accent">
                         {runOnlyCadence != null ? `${runOnlyCadence} spm` : '–'}
                       </td>
                       <td className="px-3.5 py-2.5 text-right text-zinc-200">
@@ -1022,7 +1026,7 @@ export function SessionDetailView({
                 </tbody>
               </table>
               {(isRunWalk || isWalkWorkout) && walkOnlyCadence == null && walkOnlyStepM == null && (
-                <p className="border-t border-white/[0.06] px-3.5 py-2 text-[11px] text-zinc-400">
+                <p className="border-t border-white/[0.08] px-3.5 py-2 text-[11px] text-zinc-400">
                   Perlu impor ulang untuk data fase jalan.
                 </p>
               )}
@@ -1033,7 +1037,7 @@ export function SessionDetailView({
                 <strong className="text-white">Kadens Keseluruhan:</strong> rata-rata langkah per menit dari seluruh segmen aktif sesi (menggabungkan lari dan jalan bila ada).
               </p>
               <p>
-                <strong className="text-[#BEF264]">Kadens Lari:</strong> rata-rata berbobot waktu khusus segmen lari aktif (kecepatan ≥ 1,8 m/s atau kadens ≥ 135 spm).
+                <strong className="text-accent">Kadens Lari:</strong> rata-rata berbobot waktu khusus segmen lari aktif (kecepatan ≥ 1,8 m/s atau kadens ≥ 135 spm).
               </p>
               <p>
                 <strong className="text-sky-400">Kadens Jalan:</strong> rata-rata berbobot waktu khusus segmen jalan aktif selama bergerak (tidak menghitung jeda berhenti).
@@ -1066,27 +1070,27 @@ function SessionCard({ item, defaultOpen }: { item: SessionAnalysis; defaultOpen
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex w-full items-start justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+        className="flex w-full items-start justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400">
             <span className="font-display text-sm font-bold text-white">{fmtDate(w.date)}</span>
             <span aria-hidden>·</span>
             <span className="font-semibold text-zinc-300">{TYPE_LABEL[w.workoutType]}</span>
-            <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
+            <span className="rounded-md border border-sky-400/30 bg-sky-400/10 px-1.5 py-0.5 text-[11px] font-bold text-sky-300">
               {item.patternChipLabel}
             </span>
           </div>
 
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs tabular-nums text-zinc-300">
             <span className="font-bold text-sky-400">{w.distanceKm.toFixed(2)} km</span>
-            <span className="text-zinc-600" aria-hidden>·</span>
+            <span className="text-zinc-500" aria-hidden>·</span>
             <span>{fmtHms(w.durationSec)}</span>
-            <span className="text-zinc-600" aria-hidden>·</span>
-            <span className="font-bold text-[#BEF264]">{fmtPace(w.avgPaceSecPerKm)} /km</span>
+            <span className="text-zinc-500" aria-hidden>·</span>
+            <span className="font-bold text-accent">{fmtPace(w.avgPaceSecPerKm)} /km</span>
             {m.avgHr != null && (
               <>
-                <span className="text-zinc-600" aria-hidden>·</span>
+                <span className="text-zinc-500" aria-hidden>·</span>
                 <span>{Math.round(m.avgHr)} bpm</span>
               </>
             )}
@@ -1136,7 +1140,7 @@ export default function SessionAnalysisTab({ days, curriculum, items, summary }:
         <div className="mt-4 grid grid-cols-3 gap-2.5 text-center">
           <div className="sport-subcard p-3">
             <div className="text-xs font-medium text-zinc-400">Sesuai</div>
-            <div className="mt-1 font-mono text-xl font-extrabold tabular-nums text-[#BEF264]">
+            <div className="mt-1 font-mono text-xl font-extrabold tabular-nums text-accent">
               {summary.compliancePct != null ? `${summary.compliancePct}%` : '–'}
             </div>
           </div>
@@ -1163,10 +1167,10 @@ export default function SessionAnalysisTab({ days, curriculum, items, summary }:
               type="button"
               aria-pressed={filter === p.id}
               onClick={() => setFilter(p.id)}
-              className={`min-h-[40px] whitespace-nowrap rounded-2xl border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`min-h-[40px] whitespace-nowrap rounded-2xl border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 filter === p.id
-                  ? 'border-[#BEF264] bg-[#BEF264] text-[#09090B]'
-                  : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/20 hover:text-white'
+                  ? 'border-accent bg-accent text-[#09090B]'
+                  : 'border-white/15 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
               }`}
             >
               {p.label} ({countOf(p.id)})
@@ -1177,7 +1181,7 @@ export default function SessionAnalysisTab({ days, curriculum, items, summary }:
 
       {items.length === 0 ? (
         <div className="sport-card flex flex-col items-center justify-center px-4 py-12 text-center">
-          <Activity size={24} className="text-zinc-500" aria-hidden />
+          <Activity size={24} className="text-zinc-400" aria-hidden />
           <p className="mt-2.5 text-sm font-semibold text-zinc-200">Belum ada sesi pada periode {days} hari ini</p>
         </div>
       ) : filtered.length === 0 ? (

@@ -57,9 +57,9 @@ h1, h2, h3 {
   .race-hero-glow {
     @apply rounded-3xl;
     background:
-      radial-gradient(circle at top right, rgba(190, 242, 100, 0.2), transparent 56%),
+      radial-gradient(circle at top right, rgba(198, 244, 50, 0.2), transparent 56%),
       linear-gradient(160deg, #1d2316 0%, #161918 60%, #141716 100%);
-    border: 1px solid rgba(190, 242, 100, 0.35);
+    border: 1px solid rgba(198, 244, 50, 0.35);
   }
   .target-hero-card {
     @apply rounded-2xl;
@@ -72,7 +72,7 @@ h1, h2, h3 {
     @apply rounded-3xl;
     background:
       radial-gradient(circle at top right, rgba(251, 191, 36, 0.2), transparent 55%),
-      radial-gradient(circle at bottom left, rgba(190, 242, 100, 0.14), transparent 55%),
+      radial-gradient(circle at bottom left, rgba(198, 244, 50, 0.14), transparent 55%),
       linear-gradient(160deg, #232015 0%, #161918 60%, #141716 100%);
     border: 1px solid rgba(251, 191, 36, 0.38);
   }

@@ -153,16 +153,16 @@ export default function RaceDayView({
         headlineClass: 'text-emerald-400',
         subLabel: 'Zona Taper',
         subClass: 'text-emerald-400',
-        valueClass: 'text-[#BEF264]',
+        valueClass: 'text-accent',
       };
     }
     if (r > 0.95) {
       return {
         headline: 'Zona Aman · Siap',
-        headlineClass: 'text-[#BEF264]',
+        headlineClass: 'text-accent',
         subLabel: 'Optimal',
-        subClass: 'text-[#BEF264]',
-        valueClass: 'text-[#BEF264]',
+        subClass: 'text-accent',
+        valueClass: 'text-accent',
       };
     }
     return {
@@ -210,15 +210,15 @@ export default function RaceDayView({
             <div
               role="tablist"
               aria-label="Simulasi fase hari lomba"
-              className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-[#111312]/90 p-1"
+              className="grid grid-cols-2 gap-1 rounded-xl border border-white/15 bg-[#111312]/90 p-1"
             >
               <button
                 type="button"
                 role="tab"
                 aria-selected={phase === 'pre'}
                 onClick={() => onChangePhase('pre')}
-                className={`min-h-[36px] whitespace-nowrap rounded-lg px-3 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                  phase === 'pre' ? 'bg-[#BEF264] text-[#111312]' : 'text-zinc-400 hover:text-white'
+                className={`min-h-[36px] whitespace-nowrap rounded-lg px-3 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  phase === 'pre' ? 'bg-accent text-[#111312]' : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 Pra-Lomba
@@ -228,8 +228,8 @@ export default function RaceDayView({
                 role="tab"
                 aria-selected={phase === 'post'}
                 onClick={() => onChangePhase('post')}
-                className={`min-h-[36px] whitespace-nowrap rounded-lg px-3 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                  phase === 'post' ? 'bg-[#BEF264] text-[#111312]' : 'text-zinc-400 hover:text-white'
+                className={`min-h-[36px] whitespace-nowrap rounded-lg px-3 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  phase === 'post' ? 'bg-accent text-[#111312]' : 'text-zinc-400 hover:text-white'
                 }`}
               >
                 Pasca-Lomba
@@ -239,7 +239,7 @@ export default function RaceDayView({
               <button
                 type="button"
                 onClick={onExitView}
-                className="min-h-[44px] whitespace-nowrap rounded-xl border border-white/15 bg-[#1E2220] px-3.5 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="min-h-[44px] whitespace-nowrap rounded-xl border border-white/15 bg-[#1E2220] px-3.5 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Tutup
               </button>
@@ -265,15 +265,15 @@ export default function RaceDayView({
               type="button"
               aria-pressed={fireEnabled}
               onClick={onToggleFire}
-              className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border px-3 text-xs font-extrabold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border px-3 text-xs font-extrabold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 fireEnabled
                   ? 'border-amber-500/35 bg-[#131317]/95 text-amber-200 hover:border-amber-400/60'
-                  : 'border-white/10 bg-[#131317]/95 text-zinc-400 hover:text-white'
+                  : 'border-white/15 bg-[#131317]/95 text-zinc-400 hover:text-white'
               }`}
             >
               <Flame
                 size={13}
-                className={fireEnabled ? 'text-amber-300' : 'text-zinc-500'}
+                className={fireEnabled ? 'text-amber-300' : 'text-zinc-400'}
                 aria-hidden
               />
               <span>Api: {fireEnabled ? 'Ringan' : 'Mati'}</span>
@@ -284,7 +284,7 @@ export default function RaceDayView({
               type="button"
               onClick={onReplayIgnition}
               title="Putar ulang Pop-Up Sambutan Hari H"
-              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-amber-500/35 bg-[#131317]/95 px-3 text-xs font-extrabold text-amber-200 transition hover:border-amber-300 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-amber-500/35 bg-[#131317]/95 px-3 text-xs font-extrabold text-amber-200 transition hover:border-amber-300 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Flame size={14} className="text-amber-300" aria-hidden />
               <span>Pop-Up</span>
@@ -294,7 +294,7 @@ export default function RaceDayView({
             <button
               type="button"
               onClick={() => onChangePhase('pre')}
-              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/15 bg-[#131317]/95 px-3.5 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-2xl border border-white/15 bg-[#131317]/95 px-3.5 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <ArrowLeft size={14} aria-hidden />
               <span>Pra-Lomba</span>
@@ -304,7 +304,7 @@ export default function RaceDayView({
             <button
               type="button"
               onClick={() => onChangePhase('post')}
-              className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-2xl border border-amber-500/30 bg-[#131317]/95 px-3.5 text-xs font-bold text-amber-300 transition hover:border-amber-400/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-2xl border border-amber-500/30 bg-[#131317]/95 px-3.5 text-xs font-bold text-amber-300 transition hover:border-amber-400/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Lihat Hasil Lomba
             </button>
@@ -374,7 +374,7 @@ export default function RaceDayView({
             <dl className="relative z-10 grid grid-cols-2 gap-3 sm:max-w-xl">
               <div className="rounded-2xl border border-amber-500/20 bg-[#131317]/95 p-3.5 sm:p-4">
                 <dt className="text-[11px] font-medium text-zinc-300">Target Waktu Finish</dt>
-                <dd className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-[#BEF264] sm:text-3xl">
+                <dd className="mt-1 font-mono text-2xl font-extrabold tabular-nums text-accent sm:text-3xl">
                   {formatClockHms(plan.targetTimeSec)}
                 </dd>
               </div>
@@ -391,7 +391,7 @@ export default function RaceDayView({
               <button
                 type="button"
                 onClick={onOpenCatat}
-                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-[#BEF264] px-5 font-display text-sm font-extrabold text-[#111312] shadow-lg shadow-[#BEF264]/25 transition duration-150 hover:bg-[#d4f98a] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] focus-visible:ring-offset-2 focus-visible:ring-offset-[#111312] sm:w-auto"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-accent px-5 font-display text-sm font-extrabold text-[#111312] shadow-lg shadow-accent/25 transition duration-150 hover:bg-[#d4f98a] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-[#111312] sm:w-auto"
               >
                 <Upload size={16} strokeWidth={2.4} aria-hidden />
                 <span>Impor .FIT / Catat Hasil Lomba</span>
@@ -400,7 +400,7 @@ export default function RaceDayView({
                 <button
                   type="button"
                   onClick={onExitView}
-                  className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-2xl border border-white/10 bg-[#131317]/95 px-4 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-2xl border border-white/15 bg-[#131317]/95 px-4 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   Lihat tampilan harian
                 </button>
@@ -423,7 +423,7 @@ export default function RaceDayView({
             id="checklist-card"
             aria-label="Checklist hari H dan pemanasan"
             className={`sport-card space-y-3 p-5 transition-all duration-300 lg:col-span-6 ${
-              checklistHighlight ? 'ring-2 ring-[#BEF264] shadow-[0_0_28px_rgba(190,242,100,0.3)]' : ''
+              checklistHighlight ? 'ring-2 ring-accent shadow-[0_0_28px_rgba(198,244,50,0.3)]' : ''
             }`}
           >
             <div className="flex items-baseline justify-between gap-2">
@@ -435,7 +435,7 @@ export default function RaceDayView({
               </div>
               <span
                 aria-live="polite"
-                className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#BEF264]"
+                className="shrink-0 font-mono text-xs font-bold tabular-nums text-accent"
               >
                 {doneCount}/{checklistItems.length} Siap
               </span>
@@ -450,15 +450,15 @@ export default function RaceDayView({
                     type="button"
                     aria-pressed={done}
                     onClick={() => toggleCheck(item.id)}
-                    className={`sport-subcard flex min-h-[56px] w-full items-start gap-3 p-3.5 text-left transition duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                      done ? 'border-[#BEF264]/30 bg-[#BEF264]/[0.06]' : 'hover:border-white/15'
+                    className={`sport-subcard flex min-h-[56px] w-full items-start gap-3 p-3.5 text-left transition duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                      done ? 'border-accent/30 bg-accent/[0.06]' : 'hover:border-white/15'
                     }`}
                   >
                     <span
                       aria-hidden
                       className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
                         done
-                          ? 'border-[#BEF264] bg-[#BEF264] text-[#111312]'
+                          ? 'border-accent bg-accent text-[#111312]'
                           : 'border-zinc-500 bg-[#111312]'
                       }`}
                     >
@@ -591,14 +591,14 @@ export default function RaceDayView({
                   <p className="font-mono text-4xl font-extrabold tracking-tight tabular-nums text-white sm:text-5xl">
                     {formatClockHms(raceWorkout.durationSec)}
                   </p>
-                  <p className="font-mono text-sm font-bold tabular-nums text-[#BEF264] sm:text-base">
+                  <p className="font-mono text-sm font-bold tabular-nums text-accent sm:text-base">
                     {fmtPace(raceWorkout.avgPaceSecPerKm)} /km
                   </p>
                 </div>
               </div>
 
               <dl className="relative z-10 grid grid-cols-3 gap-2.5 pt-1 sm:max-w-xl">
-                <div className="rounded-2xl border border-white/10 bg-[#131317]/95 p-3">
+                <div className="rounded-2xl border border-white/15 bg-[#131317]/95 p-3">
                   <dt className="text-[11px] text-zinc-400">Rata-rata HR</dt>
                   <dd className="mt-1 font-mono text-base font-extrabold tabular-nums text-white">
                     {raceWorkout.avgHr != null ? (
@@ -612,8 +612,8 @@ export default function RaceDayView({
                   </dd>
                 </div>
 
-                <div className="rounded-2xl border border-white/10 bg-[#131317]/95 p-3">
-                  <dt className="text-[11px] text-zinc-400">Cadence</dt>
+                <div className="rounded-2xl border border-white/15 bg-[#131317]/95 p-3">
+                  <dt className="text-[11px] text-zinc-400">Kadens</dt>
                   <dd className="mt-1 font-mono text-base font-extrabold tabular-nums text-white">
                     {raceWorkout.avgCadence != null ? (
                       <>
@@ -626,7 +626,7 @@ export default function RaceDayView({
                   </dd>
                 </div>
 
-                <div className="rounded-2xl border border-white/10 bg-[#131317]/95 p-3">
+                <div className="rounded-2xl border border-white/15 bg-[#131317]/95 p-3">
                   <dt className="text-[11px] text-zinc-400">TRIMP Lomba</dt>
                   <dd className="mt-1 font-mono text-base font-extrabold tabular-nums text-amber-300">
                     {raceTrimp != null ? (
@@ -659,7 +659,7 @@ export default function RaceDayView({
                 {splitEvaluation && (
                   <span
                     className={`text-xs font-bold ${
-                      splitEvaluation.isNegativeSplit ? 'text-[#BEF264]' : 'text-zinc-300'
+                      splitEvaluation.isNegativeSplit ? 'text-accent' : 'text-zinc-300'
                     }`}
                   >
                     {splitEvaluation.splitSummaryLabel}
@@ -677,13 +677,13 @@ export default function RaceDayView({
                       <div className="flex items-center gap-3 tabular-nums">
                         <span className="w-12 font-mono font-bold text-zinc-400">{s.label}</span>
                         <span className="font-mono font-bold text-white">{s.actualPaceLabel}</span>
-                        <span className="font-mono text-[11px] text-zinc-500">
+                        <span className="font-mono text-[11px] text-zinc-400">
                           target {s.targetPaceLabel}
                         </span>
                       </div>
                       <span
                         className={`shrink-0 font-semibold ${
-                          s.onTarget ? 'text-[#BEF264]' : 'text-amber-300'
+                          s.onTarget ? 'text-accent' : 'text-amber-300'
                         }`}
                       >
                         {s.statusLabel}
@@ -695,7 +695,7 @@ export default function RaceDayView({
                 <div className="sport-subcard space-y-2 p-4 text-xs">
                   <div className="flex items-center justify-between tabular-nums">
                     <span className="text-zinc-400">Pace aktual rata-rata</span>
-                    <span className="font-mono font-bold text-[#BEF264]">
+                    <span className="font-mono font-bold text-accent">
                       {fmtPace(raceWorkout.avgPaceSecPerKm)} /km
                     </span>
                   </div>
@@ -737,7 +737,7 @@ export default function RaceDayView({
               {primaryShoe ? (
                 <div className="sport-subcard flex items-center justify-between gap-3 p-3.5">
                   <div className="flex min-w-0 items-start gap-2.5">
-                    <Footprints size={16} className="mt-0.5 shrink-0 text-[#BEF264]" aria-hidden />
+                    <Footprints size={16} className="mt-0.5 shrink-0 text-accent" aria-hidden />
                     <div className="min-w-0">
                       <p className="truncate text-xs font-bold text-white">{primaryShoe.shoe.name}</p>
                       <p className="mt-0.5 font-mono text-[11px] tabular-nums text-zinc-400">
@@ -745,7 +745,7 @@ export default function RaceDayView({
                       </p>
                     </div>
                   </div>
-                  <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-[#BEF264]">
+                  <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-accent">
                     {Math.round(primaryShoe.pct)}%
                   </span>
                 </div>
@@ -799,7 +799,7 @@ export default function RaceDayView({
                 <button
                   type="button"
                   onClick={onOpenCatat}
-                  className="inline-flex min-h-[46px] items-center gap-2 whitespace-nowrap rounded-2xl bg-[#BEF264] px-5 font-display text-sm font-extrabold text-[#111312] transition hover:bg-[#d4f98a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[46px] items-center gap-2 whitespace-nowrap rounded-2xl bg-accent px-5 font-display text-sm font-extrabold text-[#111312] transition hover:bg-[#d4f98a] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Upload size={16} strokeWidth={2.4} aria-hidden />
                   <span>Impor .FIT / Catat Hasil Lomba</span>
@@ -816,7 +816,7 @@ export default function RaceDayView({
           <button
             type="button"
             onClick={onOpenJadwal}
-            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-2xl border border-white/10 bg-[#171A18] px-4 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-2xl border border-white/15 bg-[#171A18] px-4 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Lihat Jadwal →
           </button>
@@ -825,7 +825,7 @@ export default function RaceDayView({
           <button
             type="button"
             onClick={onOpenRiwayat}
-            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-2xl border border-white/10 bg-[#171A18] px-4 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-2xl border border-white/15 bg-[#171A18] px-4 text-xs font-bold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Lihat Riwayat →
           </button>
@@ -834,7 +834,7 @@ export default function RaceDayView({
           <button
             type="button"
             onClick={onExitView}
-            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-2xl px-3 text-xs font-semibold text-zinc-400 transition hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="inline-flex min-h-[44px] items-center whitespace-nowrap rounded-2xl px-3 text-xs font-semibold text-zinc-400 transition hover:text-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Buka Ringkasan Harian
           </button>

@@ -63,7 +63,7 @@ export default function RaceDayIgnitionModal({
     if (ratio > 0.95) {
       return {
         text: `Zona Aman (ACWR ${rText})`,
-        cls: 'bg-[#BEF264]/15 text-[#BEF264]',
+        cls: 'bg-accent/15 text-accent',
       };
     }
     return {
@@ -131,7 +131,7 @@ export default function RaceDayIgnitionModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup sambutan Hari H"
-            className="absolute right-2.5 top-2.5 flex h-11 w-11 items-center justify-center rounded-full border border-orange-400/35 bg-black/60 text-zinc-200 transition hover:border-orange-300/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="absolute right-2.5 top-2.5 flex h-11 w-11 items-center justify-center rounded-full border border-orange-400/35 bg-black/60 text-zinc-200 transition hover:border-orange-300/60 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <X size={16} aria-hidden />
           </button>
@@ -158,15 +158,15 @@ export default function RaceDayIgnitionModal({
           {/* Target Waktu & Pace Kotak Fokus */}
           <dl className="grid grid-cols-2 gap-2.5 rounded-2xl border border-orange-500/35 bg-[#18181D] p-3">
             <div>
-              <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 Target Waktu
               </dt>
-              <dd className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-[#BEF264]">
+              <dd className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-accent">
                 {formatClockHms(state.plan.targetTimeSec)}
               </dd>
             </div>
-            <div className="border-l border-white/10 pl-2">
-              <dt className="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+            <div className="border-l border-white/15 pl-2">
+              <dt className="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
                 Target Pace
               </dt>
               <dd className="mt-0.5 font-mono text-xl font-extrabold tabular-nums text-amber-300">
@@ -203,14 +203,14 @@ export default function RaceDayIgnitionModal({
             <button
               type="button"
               onClick={onConfirmEnter}
-              className="min-h-[48px] w-full rounded-2xl bg-gradient-to-r from-orange-500 via-amber-400 to-[#BEF264] px-4 py-3 font-display text-sm font-extrabold text-zinc-950 shadow-lg shadow-orange-500/35 transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="min-h-[48px] w-full rounded-2xl bg-gradient-to-r from-orange-500 via-amber-400 to-accent px-4 py-3 font-display text-sm font-extrabold text-zinc-950 shadow-lg shadow-orange-500/35 transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Siap Gas! Masuk Layar Lomba
             </button>
             <button
               type="button"
               onClick={onCheckGear}
-              className="min-h-[44px] w-full rounded-2xl border border-orange-400/25 bg-white/5 px-4 py-2 text-xs font-bold text-zinc-200 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="min-h-[44px] w-full rounded-2xl border border-orange-400/25 bg-white/5 px-4 py-2 text-xs font-bold text-zinc-200 transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Cek Perlengkapan
             </button>

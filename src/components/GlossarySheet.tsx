@@ -94,7 +94,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
         aria-modal="true"
         aria-labelledby={titleId}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121215] shadow-2xl sm:rounded-3xl"
+        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl"
       >
         {/* Header & Kontrol Pencarian */}
         <div className="shrink-0 border-b border-white/[0.08] px-5 pb-3.5 pt-3 sm:pt-5">
@@ -113,7 +113,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
               type="button"
               onClick={onClose}
               aria-label="Tutup kamus istilah"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X size={20} aria-hidden />
             </button>
@@ -134,14 +134,14 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Cari istilah, mis. pace, zona 2, ACWR, kadens..."
-              className="block min-h-[44px] w-full rounded-2xl border border-white/10 bg-[#171A18] py-2 pl-10 pr-11 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-[#BEF264] focus:outline-none focus:ring-2 focus:ring-[#BEF264]/30"
+              className="block min-h-[44px] w-full rounded-2xl border border-white/15 bg-[#171A18] py-2 pl-10 pr-11 text-sm text-zinc-100 placeholder:text-zinc-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery('')}
                 aria-label="Hapus kata pencarian"
-                className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl text-zinc-400 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="absolute right-1 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl text-zinc-400 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <X size={16} aria-hidden />
               </button>
@@ -157,10 +157,10 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
               type="button"
               aria-pressed={group === 'all'}
               onClick={() => setGroup('all')}
-              className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 group === 'all'
-                  ? 'border-[#BEF264] bg-[#BEF264] text-[#09090B]'
-                  : 'border-white/10 bg-[#171A18] text-zinc-300 hover:border-white/20 hover:text-white'
+                  ? 'border-accent bg-accent text-[#09090B]'
+                  : 'border-white/15 bg-[#171A18] text-zinc-300 hover:border-white/25 hover:text-white'
               }`}
             >
               Semua ({GLOSSARY_TERMS.length})
@@ -173,10 +173,10 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
                   type="button"
                   aria-pressed={active}
                   onClick={() => setGroup(g.id)}
-                  className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  className={`min-h-[44px] shrink-0 whitespace-nowrap rounded-xl border px-3.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     active
-                      ? 'border-[#BEF264] bg-[#BEF264] text-[#09090B]'
-                      : 'border-white/10 bg-[#171A18] text-zinc-300 hover:border-white/20 hover:text-white'
+                      ? 'border-accent bg-accent text-[#09090B]'
+                      : 'border-white/15 bg-[#171A18] text-zinc-300 hover:border-white/25 hover:text-white'
                   }`}
                 >
                   {g.label} ({GLOSSARY_BY_GROUP[g.id].length})
@@ -189,7 +189,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
         {/* Daftar Accordion Istilah */}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3">
           {results.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/10 bg-[#171A18] px-4 py-12 text-center">
+            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-white/15 bg-[#171A18] px-4 py-12 text-center">
               <p className="text-sm font-semibold text-zinc-200">Istilah tidak ditemukan</p>
               <p className="mt-1 max-w-xs text-xs text-zinc-400">
                 Coba kata kunci lain atau tampilkan semua kategori untuk menjelajahi seluruh istilah lari.
@@ -200,7 +200,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
                   setQuery('');
                   setGroup('all');
                 }}
-                className="mt-4 min-h-[44px] whitespace-nowrap rounded-xl border border-white/15 bg-[#1E2220] px-4 text-xs font-bold text-zinc-100 transition hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="mt-4 min-h-[44px] whitespace-nowrap rounded-xl border border-white/15 bg-[#1E2220] px-4 text-xs font-bold text-zinc-100 transition hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Tampilkan semua istilah
               </button>
@@ -222,7 +222,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
                         itemRefs.current[item.id] = el;
                       }}
                       className={`transition-colors first:rounded-t-2xl last:rounded-b-2xl ${
-                        isHighlighted ? 'bg-[#BEF264]/[0.07] ring-1 ring-inset ring-[#BEF264]/45' : ''
+                        isHighlighted ? 'bg-accent/[0.07] ring-1 ring-inset ring-accent/45' : ''
                       }`}
                     >
                       <button
@@ -230,7 +230,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
                         aria-expanded={isOpen}
                         aria-controls={panelId}
                         onClick={() => setExpandedId(isOpen ? null : item.id)}
-                        className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#BEF264]"
+                        className="flex min-h-[60px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -241,26 +241,26 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
                           </div>
                           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-zinc-400">
                             <span>{item.plainLabel}</span>
-                            <span aria-hidden className="text-zinc-600">·</span>
-                            <span className="text-zinc-500">{GROUP_LABEL[item.group]}</span>
+                            <span aria-hidden className="text-zinc-500">·</span>
+                            <span className="text-zinc-400">{GROUP_LABEL[item.group]}</span>
                           </div>
                         </div>
                         <ChevronDown
                           size={18}
                           aria-hidden
                           className={`shrink-0 text-zinc-400 transition-transform duration-150 ${
-                            isOpen ? 'rotate-180 text-[#BEF264]' : ''
+                            isOpen ? 'rotate-180 text-accent' : ''
                           }`}
                         />
                       </button>
 
                       {isOpen && (
-                        <div id={panelId} className="space-y-3 border-t border-white/[0.06] px-4 pb-4 pt-3 text-xs leading-relaxed">
+                        <div id={panelId} className="space-y-3 border-t border-white/[0.08] px-4 pb-4 pt-3 text-xs leading-relaxed">
                           <p className="font-medium text-zinc-100">{item.summary}</p>
                           <p className="text-zinc-300">{item.detail}</p>
 
                           <div className="rounded-xl border border-white/[0.08] bg-[#1E2220] px-3.5 py-2.5">
-                            <div className="font-semibold text-[#BEF264]">Tips praktis</div>
+                            <div className="font-semibold text-accent">Tips praktis</div>
                             <p className="mt-0.5 text-zinc-200">{item.tip}</p>
                           </div>
 
@@ -272,7 +272,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
 
                           {item.relatedIds && item.relatedIds.length > 0 && (
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1">
-                              <span className="text-[11px] font-medium text-zinc-500">Lihat juga:</span>
+                              <span className="text-[11px] font-medium text-zinc-400">Lihat juga:</span>
                               {item.relatedIds.map((relId) => {
                                 const rel = GLOSSARY_BY_ID[relId];
                                 if (!rel) return null;
@@ -281,7 +281,7 @@ export default function GlossarySheet({ open, initialTermId = null, onClose, z =
                                     key={relId}
                                     type="button"
                                     onClick={() => jumpToTerm(relId)}
-                                    className="min-h-[36px] whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-sky-400 underline-offset-4 transition hover:text-sky-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                                    className="min-h-[36px] whitespace-nowrap rounded-lg px-2 text-xs font-semibold text-sky-400 underline-offset-4 transition hover:text-sky-300 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                                   >
                                     {rel.term}
                                   </button>

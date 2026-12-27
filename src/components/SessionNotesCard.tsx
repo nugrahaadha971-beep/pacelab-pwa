@@ -21,7 +21,7 @@ export default function SessionNotesCard({ notes, className = '' }: SessionNotes
       className={`rounded-xl border border-zinc-800 bg-zinc-900/90 p-3.5 text-xs leading-relaxed ${className}`}
     >
       <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
-        <FileText size={12} className="shrink-0 text-[#A3E635]" aria-hidden />
+        <FileText size={12} className="shrink-0 text-accent" aria-hidden />
         <span>Panduan Sesi</span>
       </div>
 
@@ -36,7 +36,7 @@ export default function SessionNotesCard({ notes, className = '' }: SessionNotes
             {item.label && (
               <span
                 className={`mr-1.5 font-bold ${
-                  item.tone === 'sky' ? 'text-sky-400' : 'text-[#A3E635]'
+                  item.tone === 'sky' ? 'text-sky-400' : 'text-accent'
                 }`}
               >
                 {item.label}
@@ -55,7 +55,7 @@ export default function SessionNotesCard({ notes, className = '' }: SessionNotes
             setExpanded((prev) => !prev);
           }}
           aria-expanded={expanded}
-          className="mt-2.5 inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-800/70 px-2.5 py-1 text-[11px] font-semibold text-[#A3E635] transition hover:border-[#A3E635]/40 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635]"
+          className="mt-2.5 inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-zinc-700/80 bg-zinc-800/70 px-2.5 py-1 text-[11px] font-semibold text-accent transition hover:border-accent/40 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <span>{expanded ? 'Sembunyikan' : 'Lihat Panduan & Teknik Napas'}</span>
           {expanded ? <ChevronUp size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}

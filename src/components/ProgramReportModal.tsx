@@ -80,7 +80,7 @@ export default function ProgramReportModal({
 
   const statusColorClass =
     report.targetStatus === 'tercapai'
-      ? 'text-[#C6F432]'
+      ? 'text-accent'
       : report.targetStatus === 'hampir'
         ? 'text-amber-300'
         : report.targetStatus === 'belum_tercapai'
@@ -161,7 +161,7 @@ export default function ProgramReportModal({
             type="button"
             onClick={handleClose}
             aria-label="Tutup laporan program"
-            className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="inline-flex h-[44px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <X size={18} strokeWidth={1.75} aria-hidden />
           </button>
@@ -254,7 +254,7 @@ export default function ProgramReportModal({
                     </td>
                   </tr>
                   <tr>
-                    <td className="py-2.5 text-zinc-300">Avg HR Z2</td>
+                    <td className="py-2.5 text-zinc-300">Rata-rata HR Z2</td>
                     <td className="py-2.5 text-right font-mono text-zinc-200">
                       {report.aerobicComparison.early.avgHr != null
                         ? `${report.aerobicComparison.early.avgHr}`
@@ -384,7 +384,7 @@ export default function ProgramReportModal({
                 <h3 className="font-display text-sm font-semibold text-white">
                   Rekomendasi Selanjutnya
                 </h3>
-                <span className="text-xs font-medium text-[#C6F432]">
+                <span className="text-xs font-medium text-accent">
                   {branchLabel(report.recommendedBranch)}
                 </span>
               </div>
@@ -411,7 +411,7 @@ export default function ProgramReportModal({
                 <div>
                   <dt className="text-zinc-400">Durasi & Sesi</dt>
                   <dd className="mt-0.5 font-mono text-zinc-100">
-                    {draft.totalWeeks} mgg · {draft.importedSessions?.length ?? 0} sesi
+                    {draft.totalWeeks} minggu · {draft.importedSessions?.length ?? 0} sesi
                   </dd>
                 </div>
                 <div>
@@ -455,11 +455,11 @@ export default function ProgramReportModal({
               <button
                 type="button"
                 onClick={() => void handleCopy()}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.12] bg-[#0C0C0E] px-4 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#0C0C0E] px-4 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {copied ? (
                   <>
-                    <Check size={14} strokeWidth={2} className="text-[#C6F432]" aria-hidden />
+                    <Check size={14} strokeWidth={2} className="text-accent" aria-hidden />
                     <span>Tersalin</span>
                   </>
                 ) : (
@@ -472,7 +472,7 @@ export default function ProgramReportModal({
               <button
                 type="button"
                 onClick={handleCreateDraft}
-                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#C6F432] px-4 text-xs font-bold text-[#0C0C0E] transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 text-xs font-bold text-[#0C0C0E] transition hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               >
                 <Sparkles size={14} strokeWidth={1.75} aria-hidden />
                 <span>Buat Program Berikutnya</span>
@@ -484,7 +484,7 @@ export default function ProgramReportModal({
                 type="button"
                 onClick={() => setDraft(null)}
                 disabled={applying}
-                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.12] bg-[#0C0C0E] px-4 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white disabled:opacity-50"
+                className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#0C0C0E] px-4 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white disabled:opacity-50"
               >
                 <ArrowLeft size={14} strokeWidth={1.75} aria-hidden />
                 <span>Kembali</span>
@@ -493,9 +493,9 @@ export default function ProgramReportModal({
                 type="button"
                 onClick={() => void handleConfirmApply()}
                 disabled={applying}
-                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#C6F432] px-4 text-xs font-bold text-[#0C0C0E] transition hover:brightness-105 disabled:opacity-60"
+                className="inline-flex min-h-[44px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 text-xs font-bold text-[#0C0C0E] transition hover:brightness-105 disabled:opacity-60"
               >
-                <span>{applying ? 'Menerapkan...' : 'Terapkan Program Baru'}</span>
+                <span>{applying ? 'Menerapkan…' : 'Terapkan Program Baru'}</span>
               </button>
             </>
           )}

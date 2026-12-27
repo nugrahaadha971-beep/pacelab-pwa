@@ -32,7 +32,12 @@ import {
   zoneRestingHr,
 } from '../core/hrZones.ts';
 import { addDays, dayNum, isoFromLocal, isValidIso, type IsoDate } from '../dates.ts';
-import { deleteSleepHistoryEntry, setSleepHistoryEntry, type ScheduleState } from './scheduleMutations.ts';
+import {
+  deleteSleepHistoryEntry,
+  isSessionContentLocked,
+  setSleepHistoryEntry,
+  type ScheduleState,
+} from './scheduleMutations.ts';
 import {
   buildPatternGuidance,
   DEFAULT_BASE_CADENCE_SPM,
@@ -651,7 +656,7 @@ export function isSessionProtectedFromSleepAdaptation(
   ) {
     return true;
   }
-  if (session.manualLocked === true) return true;
+  if (isSessionContentLocked(session)) return true;
   if (session.kind === 'race') return true;
   if (session.checkpointId) return true;
   if (
@@ -1905,7 +1910,7 @@ function isSessionBlockedFromRevert(
   workouts: ReadonlyArray<Workout>,
   doneMap?: Readonly<Record<string, true>>,
 ): boolean {
-  if (s.manualLocked === true) return true;
+  if (isSessionContentLocked(s)) return true;
   if (isSessionCompletedOrSkipped(s, doneMap, s.id)) return true;
   return workouts.some(
     (w) =>
@@ -2538,7 +2543,7 @@ export function inspectAdaptiveSleepContext(input: {
   let blockedReason: AdaptiveSleepApplyResult['blockedByGuard'] = null;
   if (targetSession.kind === 'race') {
     blockedReason = 'race';
-  } else if (targetSession.manualLocked) {
+  } else if (isSessionContentLocked(targetSession)) {
     blockedReason = 'manual_locked';
   } else if (isSessionProtectedFromSleepAdaptation(targetSession, input.workouts, input.state.done)) {
     blockedReason = 'completed_or_workout';
@@ -2708,7 +2713,7 @@ export function applyAdaptiveSleepSchedule(input: {
     };
   }
 
-  if (targetSession.manualLocked) {
+  if (isSessionContentLocked(targetSession)) {
     return {
       state: workingState,
       changed: workingState !== input.state,

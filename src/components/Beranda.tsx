@@ -38,6 +38,7 @@ import {
   inspectAdaptiveSleepContext,
   isoFromLocal,
   isoFromRaceTs,
+  isSessionContentLocked,
   isTodaySessionDone,
   projectAcwrForAdaptiveMode,
   remaining,
@@ -46,6 +47,8 @@ import {
   SLEEP_CONDITION_OPTIONS,
   stripMarkdown,
   syncMissedSchedules,
+  WEEKDAY_LONG,
+  weekdayOf,
   ZONE_LABEL,
   zoneRestingHr,
 } from '../engine/index';
@@ -62,6 +65,7 @@ import {
   overrideSleepAdaptationModeState,
   syncMissedScheduleInStore,
   undoSleepAdaptationState,
+  unlockSessionContentState,
 } from '../storage/scheduleStore';
 import { loadShoes } from '../storage/shoeStore';
 import { fmtHms, todayStr } from './format';
@@ -98,7 +102,7 @@ const PROJECTION_ZONE_PILL: Record<
 > = {
   sweet_spot: {
     shortLabel: 'Optimal',
-    className: 'border-[#BEF264]/35 bg-[#BEF264]/10 text-[#BEF264]',
+    className: 'border-accent/35 bg-accent/10 text-accent',
   },
   undertraining: {
     shortLabel: 'Beban Ringan',
@@ -310,11 +314,32 @@ export default function Beranda({
     });
     setLocalScheduleTick((t) => t + 1);
     onScheduleChanged?.();
-    if (res.blockedByGuard === 'manual_locked' || res.blockedByGuard === 'completed_or_workout') {
+    if (res.blockedByGuard === 'completed_or_workout') {
       setDowngradeNotice(res.reason);
     } else {
       setDowngradeNotice(null);
     }
+  };
+
+  const handleUnlockContent = () => {
+    const target = adaptiveContext.targetSession;
+    if (!target) return;
+    const current = loadScheduleState();
+    const unlocked = unlockSessionContentState(current, target.id);
+    if (sleepCondition != null && sleepCondition !== 'cukup') {
+      applyAdaptiveSleepScheduleState({
+        current: unlocked,
+        todayIso,
+        sleepStatus: sleepCondition,
+        profile,
+        workouts,
+        nextActiveSession: next?.session ?? null,
+        now,
+      });
+    }
+    setLocalScheduleTick((t) => t + 1);
+    onScheduleChanged?.();
+    setDowngradeNotice(null);
   };
 
   const handleOverrideMode = (mode: SleepAdaptationMode) => {
@@ -427,6 +452,10 @@ export default function Beranda({
           ? `Besok · ${formatDateId(s.date)}`
           : formatDateId(s.date)
       : '';
+  const shiftedFromDate = s ? (s.originalDate ?? s.rescheduledFromDate ?? null) : null;
+  const showRescheduledCaption = Boolean(
+    s && shiftedFromDate && shiftedFromDate !== s.date && !isSessionContentLocked(s),
+  );
 
   const displayDurationMin = s?.adjDurationMin ?? s?.durationMin ?? effectiveNext?.durationMin ?? null;
   const targetDistanceOrDuration =
@@ -494,7 +523,7 @@ export default function Beranda({
           : 'Perbarui target';
 
   return (
-    <div className="space-y-4 pb-28 md:pb-6">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 flex-1">
           <ScreenHeader
@@ -510,7 +539,7 @@ export default function Beranda({
         <button
           type="button"
           onClick={onOpenCatat}
-          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#151518] px-3.5 text-xs font-semibold text-zinc-100 transition hover:border-white/20 hover:bg-white/[0.04] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+          className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#151518] px-3.5 text-xs font-semibold text-zinc-100 transition hover:border-white/25 hover:bg-white/[0.04] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <Upload size={15} strokeWidth={1.75} aria-hidden />
           <span>Impor .FIT</span>
@@ -520,7 +549,7 @@ export default function Beranda({
       {isActualRaceDay && (
         <section
           aria-label="Kembali ke Mode Lomba"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C6F432]/30 bg-[#151518] px-4 py-3"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/30 bg-[#151518] px-4 py-3"
         >
           <p className="text-xs font-medium text-zinc-200 sm:text-sm">
             Hari ini adalah hari lomba target <strong className="font-bold text-white">{profile.targetDistance}</strong>.
@@ -528,7 +557,7 @@ export default function Beranda({
           <button
             type="button"
             onClick={onEnterRaceView}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#C6F432]/40 bg-[#C6F432]/10 px-3.5 text-xs font-bold text-[#C6F432] transition hover:bg-[#C6F432]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-accent/40 bg-accent/10 px-3.5 text-xs font-bold text-accent transition hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <Flag size={14} strokeWidth={1.75} aria-hidden />
             <span>Mode Lomba</span>
@@ -547,7 +576,7 @@ export default function Beranda({
           <button
             type="button"
             onClick={() => onNavigate('profil')}
-            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.08] px-3 text-xs font-semibold text-sky-300 transition hover:border-sky-400/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-xl border border-white/[0.08] px-3 text-xs font-semibold text-sky-300 transition hover:border-sky-400/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <span>Buka Profil</span>
             <ArrowRight size={13} strokeWidth={1.75} aria-hidden />
@@ -564,7 +593,7 @@ export default function Beranda({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {s ? (
-              <span className="inline-flex shrink-0 items-center rounded-md border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-200">
+              <span className="inline-flex shrink-0 items-center rounded-md border border-white/15 bg-white/[0.04] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-200">
                 {KIND_LABEL[s.kind]}
               </span>
             ) : (
@@ -592,6 +621,12 @@ export default function Beranda({
             Kesiapan <span className="font-mono">{dailyReadiness.readinessScorePct}%</span>
           </span>
         </div>
+
+        {showRescheduledCaption && shiftedFromDate && (
+          <p className="mt-1.5 text-[11px] font-medium text-zinc-400">
+            Digeser dari {WEEKDAY_LONG[weekdayOf(shiftedFromDate)]}
+          </p>
+        )}
 
         {/* Status selesai jika hari ini sudah dituntaskan */}
         {isTodaySessionCompleted && todayScheduledSession && (
@@ -690,7 +725,7 @@ export default function Beranda({
               <Moon size={13} strokeWidth={1.75} className="text-zinc-400" aria-hidden />
               <span>Tidur</span>
             </span>
-            <span className="truncate font-mono text-[11px] tabular-nums text-zinc-500">
+            <span className="truncate font-mono text-[11px] tabular-nums text-zinc-400">
               {sleepTargetLabel}
             </span>
           </div>
@@ -709,14 +744,14 @@ export default function Beranda({
                   role="radio"
                   aria-checked={selected}
                   onClick={() => handleSelectSleep(opt.id)}
-                  className={`min-h-[44px] rounded-xl border px-2 text-center text-[11px] font-semibold leading-tight transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                  className={`min-h-[44px] rounded-xl border px-2 text-center text-[11px] font-semibold leading-tight transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     selected
                       ? opt.id === 'pendek'
                         ? 'border-rose-400/55 bg-rose-500/10 text-rose-200'
                         : opt.id === 'kurang'
                           ? 'border-amber-400/55 bg-amber-400/10 text-amber-200'
-                          : 'border-[#C6F432]/60 bg-[#C6F432]/10 text-[#C6F432]'
-                      : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                          : 'border-accent/60 bg-accent/10 text-accent'
+                      : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
                   }`}
                 >
                   {opt.label}
@@ -803,14 +838,26 @@ export default function Beranda({
               return (
                 <div className="space-y-2 border-t border-white/[0.08] pt-2.5 text-xs">
                   {reasonText && (
-                    <p className="line-clamp-2 text-[11px] leading-relaxed text-zinc-400">
-                      {activeMeta?.swappedWithDate && (
-                        <span className="mr-1.5 font-mono font-semibold text-sky-300">
-                          Swap → {formatDateId(activeMeta.swappedWithDate)} ·
-                        </span>
-                      )}
-                      {reasonText}
-                    </p>
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                      <p className="min-w-0 flex-1 text-[11px] leading-relaxed text-zinc-400">
+                        {activeMeta?.swappedWithDate && (
+                          <span className="mr-1.5 font-mono font-semibold text-sky-300">
+                            Swap → {formatDateId(activeMeta.swappedWithDate)} ·
+                          </span>
+                        )}
+                        {reasonText}
+                      </p>
+                      {adaptiveContext.blockedReason === 'manual_locked' &&
+                        adaptiveContext.targetSession != null && (
+                          <button
+                            type="button"
+                            onClick={handleUnlockContent}
+                            className="inline-flex min-h-[44px] shrink-0 items-center text-[11px] font-semibold text-accent transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+                          >
+                            Buka kunci
+                          </button>
+                        )}
+                    </div>
                   )}
 
                   <div className="flex flex-wrap items-center gap-1.5">
@@ -823,14 +870,14 @@ export default function Beranda({
                             type="button"
                             aria-pressed={active}
                             onClick={() => handleOverrideMode(pill.id)}
-                            className={`min-h-[44px] flex-1 rounded-xl border px-2.5 text-xs font-semibold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                            className={`min-h-[44px] flex-1 rounded-xl border px-2.5 text-xs font-semibold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                               active
                                 ? pill.id === 'rest'
                                   ? 'border-sky-400/55 bg-sky-500/10 text-sky-200'
                                   : pill.id === 'light'
                                     ? 'border-amber-400/55 bg-amber-400/10 text-amber-200'
-                                    : 'border-[#C6F432]/60 bg-[#C6F432]/10 text-[#C6F432]'
-                                : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-400 hover:border-white/20 hover:text-zinc-200'
+                                    : 'border-accent/60 bg-accent/10 text-accent'
+                                : 'border-white/[0.08] bg-[#0C0C0E] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
                             }`}
                           >
                             {pill.label}
@@ -843,7 +890,7 @@ export default function Beranda({
                         type="button"
                         onClick={handleUndoAdaptation}
                         aria-label="Urungkan adaptasi jadwal"
-                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                        className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                       >
                         <RotateCcw size={13} strokeWidth={1.75} aria-hidden />
                         <span>Urungkan</span>
@@ -871,7 +918,7 @@ export default function Beranda({
                       {recal.detailMetric && (
                         <p
                           title={recal.detailMetric}
-                          className="text-[10px] tabular-nums text-zinc-500"
+                          className="text-[11px] tabular-nums text-zinc-400"
                         >
                           {recal.detailMetric}
                         </p>
@@ -880,14 +927,14 @@ export default function Beranda({
                         <button
                           type="button"
                           onClick={() => onNavigate('program')}
-                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-amber-300/40 bg-amber-400/10 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-amber-300/40 bg-amber-400/10 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
                           Atur di Jadwal
                         </button>
                         <button
                           type="button"
                           onClick={handleDismissRecalibration}
-                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
                           Lanjut Sesuai Jadwal
                         </button>
@@ -920,7 +967,7 @@ export default function Beranda({
                 <button
                   type="button"
                   onClick={handleDowngradeToday}
-                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-[#C6F432]/45 bg-[#C6F432]/10 px-3 text-xs font-bold text-[#C6F432] transition hover:bg-[#C6F432]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] sm:w-auto"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl border border-accent/45 bg-accent/10 px-3 text-xs font-bold text-accent transition hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-auto"
                 >
                   <Sparkles size={14} strokeWidth={1.75} aria-hidden />
                   <span>Turunkan ke Recovery ({dailyReadiness.recommendedEasyMinutes} mnt)</span>
@@ -929,7 +976,7 @@ export default function Beranda({
             )}
 
           {downgradeNotice && (
-            <p role="status" className="text-[11px] font-medium text-[#C6F432]">
+            <p role="status" className="text-[11px] font-medium text-accent">
               {downgradeNotice}
             </p>
           )}
@@ -940,7 +987,7 @@ export default function Beranda({
           type="button"
           onClick={() => onNavigate('program')}
           aria-label="Buka progres dan peta minggu program di tab Jadwal"
-          className="mt-4 block w-full border-t border-white/[0.08] pt-3.5 text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+          className="mt-4 block w-full border-t border-white/[0.08] pt-3.5 text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
             <span className="font-medium text-zinc-400">
@@ -950,7 +997,7 @@ export default function Beranda({
                   <strong className="font-mono font-bold tabular-nums text-white">
                     {programSummary.overallProgressPct}%
                   </strong>{' '}
-                  <span className="font-mono tabular-nums text-zinc-500">
+                  <span className="font-mono tabular-nums text-zinc-400">
                     ({Number.isInteger(programSummary.completedTotal)
                       ? programSummary.completedTotal
                       : programSummary.completedTotal.toFixed(1).replace('.', ',')}
@@ -967,7 +1014,7 @@ export default function Beranda({
                 <span
                   className={
                     programSummary.dueSessionsCount === 0 || programSummary.adherencePct >= 80
-                      ? 'text-[#C6F432]'
+                      ? 'text-accent'
                       : programSummary.adherencePct >= 60
                         ? 'text-amber-300'
                         : 'text-rose-400'
@@ -976,7 +1023,7 @@ export default function Beranda({
                   Patuh {programSummary.adherencePct}%
                 </span>
               )}
-              <ChevronRight size={14} strokeWidth={1.75} className="text-zinc-500" aria-hidden />
+              <ChevronRight size={14} strokeWidth={1.75} className="text-zinc-400" aria-hidden />
             </span>
           </div>
 
@@ -985,7 +1032,7 @@ export default function Beranda({
               <>
                 {programSummary.completedCount > 0 && (
                   <div
-                    className="h-full bg-[#C6F432] transition-all duration-300"
+                    className="h-full bg-accent transition-all duration-300"
                     style={{
                       width: `${(programSummary.completedCount / programSummary.totalProgramSessions) * 100}%`,
                     }}
@@ -1019,7 +1066,7 @@ export default function Beranda({
           <h2 className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
             Target &amp; Progres 7 Hari
           </h2>
-          <span className="font-mono text-[11px] tabular-nums text-zinc-500">
+          <span className="font-mono text-[11px] tabular-nums text-zinc-400">
             {last7Runs.length} sesi
           </span>
         </div>
@@ -1029,7 +1076,7 @@ export default function Beranda({
             type="button"
             onClick={() => onNavigate('target')}
             aria-label="Buka tab Target Lomba dan simulasi"
-            className="group min-w-0 pr-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="group min-w-0 pr-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <div className="flex items-center gap-0.5 text-[11px] font-medium text-zinc-400">
               <span className="truncate">Target</span>
@@ -1037,7 +1084,7 @@ export default function Beranda({
                 size={12}
                 strokeWidth={1.75}
                 aria-hidden
-                className="shrink-0 text-zinc-500 transition-transform group-hover:translate-x-0.5 group-hover:text-[#C6F432]"
+                className="shrink-0 text-zinc-400 transition-transform group-hover:translate-x-0.5 group-hover:text-accent"
               />
             </div>
             <div className="mt-1 font-mono text-lg font-extrabold tabular-nums text-white sm:text-xl">
@@ -1080,24 +1127,24 @@ export default function Beranda({
           <button
             type="button"
             onClick={() => onOpenStatistik('analitik')}
-            className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/20 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <span>Analitik</span>
-            <ChevronRight size={13} strokeWidth={1.75} className="text-zinc-500" aria-hidden />
+            <ChevronRight size={13} strokeWidth={1.75} className="text-zinc-400" aria-hidden />
           </button>
           <button
             type="button"
             onClick={() => onOpenStatistik('riwayat')}
-            className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/20 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <span>Riwayat</span>
-            <ChevronRight size={13} strokeWidth={1.75} className="text-zinc-500" aria-hidden />
+            <ChevronRight size={13} strokeWidth={1.75} className="text-zinc-400" aria-hidden />
           </button>
           {!isActualRaceDay && (
             <button
               type="button"
               onClick={onStartRacePreview}
-              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-[#C6F432]/40 hover:text-[#C6F432] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+              className="inline-flex min-h-[44px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-accent/40 hover:text-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Flag size={13} strokeWidth={1.75} aria-hidden />
               <span>Mode Lomba</span>
@@ -1140,7 +1187,7 @@ export default function Beranda({
           <button
             type="button"
             onClick={() => onNavigate('program')}
-            className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-zinc-300 transition hover:text-[#C6F432] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-zinc-300 transition hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <span>Susun Program</span>
             <ChevronRight size={13} strokeWidth={1.75} aria-hidden />
@@ -1185,7 +1232,7 @@ export default function Beranda({
             <button
               type="button"
               onClick={() => onNavigate('profil')}
-              className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-zinc-300 hover:text-[#C6F432] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+              className="inline-flex min-h-[44px] items-center gap-1 text-xs font-semibold text-zinc-300 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <span>Kelola</span>
               <ArrowRight size={13} strokeWidth={1.75} aria-hidden />

@@ -240,7 +240,7 @@ export default function App() {
         <button
           type="button"
           onClick={() => void reload()}
-          className="min-h-[44px] rounded-2xl bg-[#C6FF00] px-5 font-display text-sm font-extrabold text-[#09090B] transition active:scale-[0.97]"
+          className="min-h-[44px] rounded-2xl bg-accent px-5 font-display text-sm font-extrabold text-[#09090B] transition active:scale-[0.97]"
         >
           Coba lagi
         </button>
@@ -281,7 +281,7 @@ export default function App() {
         className={`hidden md:fixed md:inset-y-0 md:left-0 md:z-30 md:flex md:w-60 md:flex-col md:border-r lg:w-64 ${
           isInfernoActive
             ? 'md:border-amber-500/20 md:bg-[#121216]/95'
-            : 'md:border-white/10 md:bg-[#121216]/95 md:backdrop-blur-md'
+            : 'md:border-white/15 md:bg-[#121216]/95 md:backdrop-blur-md'
         }`}
       >
         <div className="flex h-16 items-center px-5">
@@ -289,7 +289,7 @@ export default function App() {
             type="button"
             onClick={() => setTab('beranda')}
             aria-label="LAJU Beranda"
-            className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
+            className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <BrandLogo size={32} showText />
           </button>
@@ -299,7 +299,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => setCatatOpen(true)}
-            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C6FF00] px-4 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_24px_rgba(198,255,0,0.2)] transition duration-150 hover:bg-[#d4ff33] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]"
+            className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-accent px-4 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_24px_rgba(198,244,50,0.2)] transition duration-150 hover:bg-accent/90 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]"
           >
             <Plus size={18} strokeWidth={2.6} aria-hidden />
             <span className="whitespace-nowrap">Upload .FIT / Catat Lari</span>
@@ -315,9 +315,9 @@ export default function App() {
                 type="button"
                 onClick={() => setTab(id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex min-h-[44px] w-full items-center gap-3 rounded-2xl border px-3.5 text-sm font-semibold transition duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
+                className={`flex min-h-[44px] w-full items-center gap-3 rounded-2xl border px-3.5 text-sm font-semibold transition duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   active
-                    ? 'border-[#C6FF00]/25 bg-[#C6FF00]/10 text-[#C6FF00]'
+                    ? 'border-accent/25 bg-accent/10 text-accent'
                     : 'border-transparent text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100'
                 }`}
               >
@@ -328,15 +328,15 @@ export default function App() {
           })}
         </nav>
 
-        <div className="border-t border-white/10 p-4">
+        <div className="border-t border-white/15 p-4">
           <button
             type="button"
             onClick={() => setTab('target')}
-            className="w-full rounded-2xl border border-white/10 bg-[#09090B] px-3.5 py-3 text-left text-xs transition hover:border-[#C6FF00]/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
+            className="w-full rounded-2xl border border-white/15 bg-[#09090B] px-3.5 py-3 text-left text-xs transition hover:border-accent/35 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <div className="text-[11px] font-medium text-zinc-400">Target Lomba</div>
             <div className="mt-1 flex items-baseline justify-between gap-2 tabular-nums">
-              <span className="font-mono text-sm font-bold text-[#C6FF00]">{profile.targetDistance}</span>
+              <span className="font-mono text-sm font-bold text-accent">{profile.targetDistance}</span>
               <span className="font-mono text-zinc-200">{fmtHms(profile.targetTimeSec)}</span>
             </div>
           </button>
@@ -348,7 +348,7 @@ export default function App() {
         className={`sticky top-0 z-30 border-b md:hidden ${
           isInfernoActive
             ? 'border-amber-500/20 bg-[#09090B]/95'
-            : 'border-white/10 bg-[#09090B]/90 backdrop-blur-md'
+            : 'border-white/15 bg-[#09090B]/90 backdrop-blur-md'
         }`}
       >
         <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4">
@@ -356,7 +356,7 @@ export default function App() {
             type="button"
             onClick={() => setTab('beranda')}
             aria-label="LAJU Beranda"
-            className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
+            className="rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <BrandLogo size={30} showText />
           </button>
@@ -366,7 +366,7 @@ export default function App() {
                 type="button"
                 onClick={() => setIgnitionOpen(true)}
                 aria-label="Putar ulang Pop-Up Hari H"
-                className="inline-flex h-11 items-center gap-1 rounded-full border border-orange-400/50 bg-orange-500/20 px-3 text-xs font-extrabold text-amber-200 transition hover:bg-orange-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="inline-flex h-11 items-center gap-1 rounded-full border border-orange-400/50 bg-orange-500/20 px-3 text-xs font-extrabold text-amber-200 transition hover:bg-orange-500/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Flame size={14} className="text-amber-300" aria-hidden />
                 <span>Hari H</span>
@@ -378,10 +378,10 @@ export default function App() {
               onClick={() => setTab('profil')}
               aria-label="Profil"
               aria-current={tab === 'profil' ? 'page' : undefined}
-              className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-full border transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 tab === 'profil'
-                  ? 'border-[#C6FF00]/45 bg-[#C6FF00]/15 text-[#C6FF00]'
-                  : 'border-white/10 bg-[#121216] text-zinc-300 hover:border-white/20 hover:text-white'
+                  ? 'border-accent/45 bg-accent/15 text-accent'
+                  : 'border-white/15 bg-[#121216] text-zinc-300 hover:border-white/25 hover:text-white'
               }`}
             >
               <User size={18} aria-hidden />
@@ -397,14 +397,14 @@ export default function App() {
           className={`sticky top-0 z-20 hidden h-14 items-center justify-end gap-2.5 border-b px-6 md:flex lg:px-8 ${
             isInfernoActive
               ? 'border-amber-500/20 bg-[#09090B]/95'
-              : 'border-white/10 bg-[#09090B]/90 backdrop-blur-md'
+              : 'border-white/15 bg-[#09090B]/90 backdrop-blur-md'
           }`}
         >
           {isInfernoActive && (
             <button
               type="button"
               onClick={() => setIgnitionOpen(true)}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-orange-400/50 bg-orange-500/20 px-3.5 text-xs font-extrabold text-amber-200 transition hover:bg-orange-500/30 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-orange-400/50 bg-orange-500/20 px-3.5 text-xs font-extrabold text-amber-200 transition hover:bg-orange-500/30 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <Flame size={14} className="text-amber-300" aria-hidden />
               <span>Pop-Up Hari H</span>
@@ -416,10 +416,10 @@ export default function App() {
             onClick={() => setTab('profil')}
             aria-label="Profil & Pengaturan"
             aria-current={tab === 'profil' ? 'page' : undefined}
-            className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-3.5 text-xs font-bold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
+            className={`inline-flex min-h-[40px] items-center gap-2 rounded-full border px-3.5 text-xs font-bold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               tab === 'profil'
-                ? 'border-[#C6FF00]/45 bg-[#C6FF00]/15 text-[#C6FF00]'
-                : 'border-white/10 bg-[#121216] text-zinc-300 hover:border-white/20 hover:text-white'
+                ? 'border-accent/45 bg-accent/15 text-accent'
+                : 'border-white/15 bg-[#121216] text-zinc-300 hover:border-white/25 hover:text-white'
             }`}
           >
             <User size={15} aria-hidden />
@@ -427,7 +427,7 @@ export default function App() {
           </button>
         </header>
 
-        <main className="pb-28 pb-nav-safe mx-auto w-full max-w-7xl flex-1 px-4 pt-5 sm:px-6 md:pb-12 md:pt-6 lg:px-8">
+        <main className="pb-nav-safe mx-auto w-full max-w-7xl flex-1 px-4 pt-5 sm:px-6 md:pb-12 md:pt-6 lg:px-8">
           {tab === 'beranda' && (
             <Beranda
               profile={profile}
@@ -490,6 +490,7 @@ export default function App() {
               subTab={statistikTab}
               onSubTabChange={setStatistikTab}
               onNavigateToTarget={() => setTab('target')}
+              onNavigateToProfil={() => setTab('profil')}
             />
           )}
           {tab === 'profil' && (
@@ -534,7 +535,7 @@ export default function App() {
         className={`pointer-events-none fixed inset-x-0 bottom-0 z-40 border-t md:hidden ${
           isInfernoActive
             ? 'border-amber-500/20 bg-[#09090B]/95'
-            : 'border-white/10 bg-[#09090B]/95 backdrop-blur-md'
+            : 'border-white/15 bg-[#09090B]/95 backdrop-blur-md'
         }`}
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
@@ -551,12 +552,12 @@ export default function App() {
                 onClick={() => setTab(id)}
                 aria-label={label}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-semibold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00] ${
-                  active ? 'text-[#C6FF00]' : 'text-zinc-400 hover:text-zinc-200'
+                className={`relative flex min-h-[44px] flex-col items-center justify-center gap-0.5 rounded-2xl text-[11px] font-semibold transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  active ? 'text-accent' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
                 {active && (
-                  <span aria-hidden className="absolute top-0.5 h-0.5 w-6 rounded-full bg-[#C6FF00]" />
+                  <span aria-hidden className="absolute top-0.5 h-0.5 w-6 rounded-full bg-accent" />
                 )}
                 <Icon size={20} strokeWidth={active ? 2.4 : 1.9} aria-hidden />
                 <span className="whitespace-nowrap">{mobileLabel}</span>
@@ -570,14 +571,14 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-md flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#C6FF00]/40 bg-[#171A18]/95 px-4 py-3 text-xs text-zinc-100 shadow-2xl backdrop-blur-md md:bottom-5 md:left-auto md:right-6"
+          className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-md flex-wrap items-center justify-between gap-2 rounded-2xl border border-accent/40 bg-[#171A18]/95 px-4 py-3 text-xs text-zinc-100 shadow-2xl backdrop-blur-md md:bottom-5 md:left-auto md:right-6"
         >
           <span className="font-semibold">Versi baru LAJU tersedia.</span>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => clearSwUpdate()}
-              className="min-h-[44px] rounded-xl border border-white/10 bg-[#1E2220] px-3 font-semibold text-zinc-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
+              className="min-h-[44px] rounded-xl border border-white/15 bg-[#1E2220] px-3 font-semibold text-zinc-300 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Nanti
             </button>
@@ -588,7 +589,7 @@ export default function App() {
                 clearSwUpdate();
                 fn();
               }}
-              className="min-h-[44px] rounded-xl bg-[#C6FF00] px-3.5 font-display font-extrabold text-[#111312] hover:bg-[#d4ff33] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
+              className="min-h-[44px] rounded-xl bg-accent px-3.5 font-display font-extrabold text-[#111312] hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Muat ulang
             </button>

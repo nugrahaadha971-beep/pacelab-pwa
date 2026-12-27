@@ -40,7 +40,7 @@ interface Errs { age?: string; restingHr?: string; maxHr?: string }
 
 function Notice({ msg }: { msg: Msg }) {
   return msg.ok ? (
-    <p role="status" className="flex items-center gap-2 rounded-xl border border-[#C6F432]/25 bg-[#C6F432]/10 px-3 py-2 text-sm font-semibold text-[#C6F432]">
+    <p role="status" className="flex items-center gap-2 rounded-xl border border-accent/25 bg-accent/10 px-3 py-2 text-sm font-semibold text-accent">
       <Check size={15} strokeWidth={1.75} className="shrink-0" aria-hidden />
       <span>{msg.text}</span>
     </p>
@@ -52,7 +52,7 @@ function Notice({ msg }: { msg: Msg }) {
 }
 
 const SHOE_BAR_STYLE: Record<ShoeStatus, { bar: string; badgeText: string }> = {
-  good: { bar: 'bg-[#BEF264]', badgeText: 'Masih nyaman' },
+  good: { bar: 'bg-accent', badgeText: 'Masih nyaman' },
   warn: { bar: 'bg-amber-400', badgeText: 'Hampir habis' },
   replace: { bar: 'bg-rose-500', badgeText: 'Perlu ganti' },
 };
@@ -364,7 +364,7 @@ export default function Profil({
                     <div className="flex min-w-0 items-center gap-2">
                       <span className="truncate font-display text-sm font-bold text-white">{entry.shoe.name}</span>
                       {entry.shoe.isDefault && (
-                        <span className="shrink-0 rounded-full bg-[#C6F432]/15 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#C6F432]">
+                        <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider text-accent">
                           Utama
                         </span>
                       )}
@@ -489,7 +489,7 @@ export default function Profil({
             <Button variant="secondary" onClick={() => void exportJson()} disabled={exporting} aria-busy={exporting}>
               {exporting ? 'Menyimpan…' : 'Ekspor cadangan (.json)'}
             </Button>
-            <label className="flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-xl border border-dashed border-white/15 px-4 py-2 text-sm font-semibold text-zinc-300 transition hover:border-white/25 focus-within:ring-2 focus-within:ring-[#C6F432]">
+            <label className="flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-xl border border-dashed border-white/15 px-4 py-2 text-sm font-semibold text-zinc-300 transition hover:border-white/25 focus-within:ring-2 focus-within:ring-accent">
               Pulihkan dari cadangan (.json)
               <input type="file" accept=".json" onChange={pickImport} className="sr-only" />
             </label>
@@ -514,7 +514,7 @@ export default function Profil({
                 name="import-mode"
                 checked={importMode === 'merge'}
                 onChange={() => setImportMode('merge')}
-                className="mt-0.5 h-4 w-4 accent-[#C6F432] [color-scheme:dark]"
+                className="mt-0.5 h-4 w-4 accent-accent [color-scheme:dark]"
               />
               <span><strong>Gabung</strong> — tambahkan sesi baru, lewati duplikat.</span>
             </label>
@@ -524,7 +524,7 @@ export default function Profil({
                 name="import-mode"
                 checked={importMode === 'replace'}
                 onChange={() => setImportMode('replace')}
-                className="mt-0.5 h-4 w-4 accent-[#C6F432] [color-scheme:dark]"
+                className="mt-0.5 h-4 w-4 accent-accent [color-scheme:dark]"
               />
               <span><strong>Ganti semua</strong> — hapus sesi saat ini (salinan pengaman diunduh otomatis).</span>
             </label>

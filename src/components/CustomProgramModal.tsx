@@ -506,7 +506,7 @@ export default function CustomProgramModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup builder program"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#18181D] text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-white/15 bg-[#18181D] text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <X size={18} aria-hidden />
           </button>
@@ -536,7 +536,7 @@ export default function CustomProgramModal({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Contoh: Persiapan 10K 80:20"
-                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#18181D] px-3 text-sm font-medium text-white placeholder:text-zinc-500 focus:border-[#BEF264] focus:outline-none"
+                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#18181D] px-3 text-sm font-medium text-white placeholder:text-zinc-400 focus:border-accent focus:outline-none"
                 />
               </div>
 
@@ -548,7 +548,7 @@ export default function CustomProgramModal({
                   id="cp-level"
                   value={level}
                   onChange={(e) => setLevel(e.target.value as CustomProgramLevel)}
-                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#18181D] px-3 text-sm text-white focus:border-[#BEF264] focus:outline-none"
+                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#18181D] px-3 text-sm text-white focus:border-accent focus:outline-none"
                 >
                   {LEVEL_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -566,7 +566,7 @@ export default function CustomProgramModal({
                   id="cp-goal"
                   value={goalType}
                   onChange={(e) => setGoalType(e.target.value as CustomProgramGoalType)}
-                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#18181D] px-3 text-sm text-white focus:border-[#BEF264] focus:outline-none"
+                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#18181D] px-3 text-sm text-white focus:border-accent focus:outline-none"
                 >
                   {GOAL_OPTIONS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -596,7 +596,7 @@ export default function CustomProgramModal({
                       resizeWeeks(n);
                     }
                   }}
-                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#18181D] px-3 font-mono text-sm font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#18181D] px-3 font-mono text-sm font-bold tabular-nums text-white focus:border-accent focus:outline-none"
                 />
               </div>
 
@@ -609,7 +609,7 @@ export default function CustomProgramModal({
                   type="date"
                   value={startDate}
                   onChange={(e) => setStartDate(e.target.value)}
-                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#18181D] px-3 font-mono text-sm text-white focus:border-[#BEF264] focus:outline-none"
+                  className="mt-1 h-11 w-full rounded-xl border border-white/15 bg-[#18181D] px-3 font-mono text-sm text-white focus:border-accent focus:outline-none"
                 />
               </div>
             </div>
@@ -628,10 +628,10 @@ export default function CustomProgramModal({
                       type="button"
                       onClick={() => toggleRestDay(dow)}
                       aria-pressed={isRest}
-                      className={`min-h-[40px] rounded-xl border px-3 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                      className={`min-h-[40px] rounded-xl border px-3 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         isRest
                           ? 'border-amber-400/45 bg-amber-400/15 text-amber-300'
-                          : 'border-white/10 bg-[#18181D] text-zinc-400 hover:text-white'
+                          : 'border-white/15 bg-[#18181D] text-zinc-400 hover:text-white'
                       }`}
                     >
                       {DAY_SHORT[dow]} {isRest ? '· Libur' : ''}
@@ -652,8 +652,8 @@ export default function CustomProgramModal({
                       onClick={() => setActiveWeekIdx(idx)}
                       className={`min-h-[38px] rounded-xl border px-3 font-mono text-xs font-bold tabular-nums transition ${
                         idx === activeWeekIdx
-                          ? 'border-[#BEF264]/50 bg-[#BEF264]/15 text-[#BEF264]'
-                          : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/25'
+                          ? 'border-accent/50 bg-accent/15 text-accent'
+                          : 'border-white/15 bg-[#18181D] text-zinc-300 hover:border-white/25'
                       }`}
                     >
                       M{w.weekNumber}
@@ -672,7 +672,7 @@ export default function CustomProgramModal({
                   type="button"
                   disabled={activeWeekIdx === 0}
                   onClick={handleCopyPreviousWeek}
-                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-3 text-xs font-bold text-zinc-200 transition hover:border-white/30 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-3 text-xs font-bold text-zinc-200 transition hover:border-white/25 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <Copy size={13} aria-hidden />
                   <span>Salin Minggu Sebelumnya</span>
@@ -703,7 +703,7 @@ export default function CustomProgramModal({
                   return (
                     <div
                       key={day.dayOfWeek}
-                      className="rounded-2xl border border-white/10 bg-[#18181D] p-3"
+                      className="rounded-2xl border border-white/15 bg-[#18181D] p-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="text-xs font-extrabold text-white">
@@ -721,7 +721,7 @@ export default function CustomProgramModal({
                                 : makeDefaultActiveDay(day.dayOfWeek, nextType),
                             );
                           }}
-                          className="h-10 rounded-xl border border-white/15 bg-[#121215] px-2.5 text-xs font-bold text-white focus:border-[#BEF264] focus:outline-none"
+                          className="h-10 rounded-xl border border-white/15 bg-[#121215] px-2.5 text-xs font-bold text-white focus:border-accent focus:outline-none"
                         >
                           {SESSION_TYPE_OPTIONS.map((opt) => (
                             <option key={opt.value} value={opt.value}>
@@ -741,7 +741,7 @@ export default function CustomProgramModal({
                               updateDay(day.dayOfWeek, (d) => ({ ...d, title: e.target.value }))
                             }
                             placeholder="Nama sesi latihan"
-                            className="h-10 w-full rounded-xl border border-white/10 bg-[#121215] px-3 text-xs font-semibold text-white focus:border-[#BEF264] focus:outline-none"
+                            className="h-10 w-full rounded-xl border border-white/15 bg-[#121215] px-3 text-xs font-semibold text-white focus:border-accent focus:outline-none"
                           />
 
                           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -760,7 +760,7 @@ export default function CustomProgramModal({
                                 }
                                 onChange={(e) => setDraftField(day.dayOfWeek, 'durationMin', e.target.value)}
                                 onBlur={(e) => commitDayNumberOnBlur(day, 'durationMin', e.target.value)}
-                                className="mt-0.5 h-10 w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                                className="mt-0.5 h-10 w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-accent focus:outline-none"
                               />
                             </div>
 
@@ -780,7 +780,7 @@ export default function CustomProgramModal({
                                 }
                                 onChange={(e) => setDraftField(day.dayOfWeek, 'distanceKm', e.target.value)}
                                 onBlur={(e) => commitDayNumberOnBlur(day, 'distanceKm', e.target.value)}
-                                className="mt-0.5 h-10 w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                                className="mt-0.5 h-10 w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-accent focus:outline-none"
                               />
                             </div>
 
@@ -799,7 +799,7 @@ export default function CustomProgramModal({
                                 }
                                 onChange={(e) => setDraftField(day.dayOfWeek, 'hrMin', e.target.value)}
                                 onBlur={(e) => commitDayNumberOnBlur(day, 'hrMin', e.target.value)}
-                                className="mt-0.5 h-10 w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                                className="mt-0.5 h-10 w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-accent focus:outline-none"
                               />
                             </div>
 
@@ -818,7 +818,7 @@ export default function CustomProgramModal({
                                 }
                                 onChange={(e) => setDraftField(day.dayOfWeek, 'hrMax', e.target.value)}
                                 onBlur={(e) => commitDayNumberOnBlur(day, 'hrMax', e.target.value)}
-                                className="mt-0.5 h-10 w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                                className="mt-0.5 h-10 w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-accent focus:outline-none"
                               />
                             </div>
 
@@ -834,7 +834,7 @@ export default function CustomProgramModal({
                                 }
                                 onChange={(e) => setDraftField(day.dayOfWeek, 'paceMin', e.target.value)}
                                 onBlur={(e) => commitDayPaceOnBlur(day, 'paceMin', e.target.value)}
-                                className="mt-0.5 h-10 w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                                className="mt-0.5 h-10 w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-accent focus:outline-none"
                               />
                             </div>
 
@@ -850,7 +850,7 @@ export default function CustomProgramModal({
                                 }
                                 onChange={(e) => setDraftField(day.dayOfWeek, 'paceMax', e.target.value)}
                                 onBlur={(e) => commitDayPaceOnBlur(day, 'paceMax', e.target.value)}
-                                className="mt-0.5 h-10 w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                                className="mt-0.5 h-10 w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-accent focus:outline-none"
                               />
                             </div>
 
@@ -870,7 +870,7 @@ export default function CustomProgramModal({
                                   }
                                   onChange={(e) => setDraftField(day.dayOfWeek, 'repeatCount', e.target.value)}
                                   onBlur={(e) => commitDayNumberOnBlur(day, 'repeatCount', e.target.value)}
-                                  className="mt-0.5 h-10 w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                                  className="mt-0.5 h-10 w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono text-xs tabular-nums text-white focus:border-accent focus:outline-none"
                                 />
                               </div>
                             )}
@@ -896,7 +896,7 @@ export default function CustomProgramModal({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-[#BEF264] px-5 text-xs font-extrabold text-[#09090B] transition hover:bg-[#d4fc82] disabled:opacity-60"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-accent px-5 text-xs font-extrabold text-[#09090B] transition hover:bg-accent/90 disabled:opacity-60"
             >
               <ShieldCheck size={15} aria-hidden />
               <span>{saving ? 'Menyimpan…' : 'Simpan & Aktifkan Program'}</span>

@@ -25,7 +25,7 @@ interface AdherenceProgressBarProps {
 }
 
 const SESSION_DOT_COLOR: Record<ScheduleStatus, string> = {
-  completed: 'bg-[#BEF264]',
+  completed: 'bg-accent',
   rescheduled: 'bg-amber-400',
   missed: 'bg-rose-500',
   skipped_safe: 'bg-zinc-500',
@@ -33,20 +33,20 @@ const SESSION_DOT_COLOR: Record<ScheduleStatus, string> = {
 };
 
 const ADVICE_CONTAINER_TONE: Record<MissedScheduleAdvice['tone'], string> = {
-  good: 'border-[#BEF264]/30 bg-[#BEF264]/[0.06]',
+  good: 'border-accent/30 bg-accent/[0.06]',
   warn: 'border-amber-400/35 bg-amber-400/[0.07]',
   bad: 'border-rose-500/35 bg-rose-500/[0.08]',
 };
 
 const ADVICE_CTA_TONE: Record<MissedScheduleAdvice['tone'], string> = {
-  good: 'bg-[#BEF264] text-[#09090B] hover:bg-[#d4fc82]',
+  good: 'bg-accent text-[#09090B] hover:bg-accent/90',
   warn: 'bg-amber-400 text-[#09090B] hover:bg-amber-300',
   bad: 'bg-rose-500 text-white hover:bg-rose-400',
 };
 
 function adherenceBadgeTone(pct: number, dueCount: number): string {
   if (dueCount === 0 || pct >= 80) {
-    return 'border-[#BEF264]/35 bg-[#BEF264]/10 text-[#BEF264]';
+    return 'border-accent/35 bg-accent/10 text-accent';
   }
   if (pct >= 60) {
     return 'border-amber-400/35 bg-amber-400/10 text-amber-300';
@@ -186,7 +186,7 @@ export default function AdherenceProgressBar({
         >
           {completedPct > 0 && (
             <div
-              className="h-full bg-[#C6F432] transition-all duration-300"
+              className="h-full bg-accent transition-all duration-300"
               style={{ width: `${completedPct}%` }}
               title={`Selesai: ${summary.completedCount} sesi`}
             />
@@ -239,7 +239,7 @@ export default function AdherenceProgressBar({
                   <button
                     type="button"
                     onClick={() => scrollToCurrentWeek(true)}
-                    className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-[#C6F432]/40 bg-[#C6F432]/10 px-2.5 text-[11px] font-semibold text-[#C6F432] transition hover:bg-[#C6F432]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-xl border border-accent/40 bg-accent/10 px-2.5 text-[11px] font-semibold text-accent transition hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <Crosshair size={13} strokeWidth={1.75} aria-hidden />
                     <span>Minggu Ini</span>
@@ -249,7 +249,7 @@ export default function AdherenceProgressBar({
                   type="button"
                   onClick={() => shiftCarousel(-1)}
                   aria-label="Geser peta minggu ke kiri"
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <ChevronLeft size={16} strokeWidth={1.75} aria-hidden />
                 </button>
@@ -257,7 +257,7 @@ export default function AdherenceProgressBar({
                   type="button"
                   onClick={() => shiftCarousel(1)}
                   aria-label="Geser peta minggu ke kanan"
-                  className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                  className="inline-flex h-11 w-11 items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <ChevronRight size={16} strokeWidth={1.75} aria-hidden />
                 </button>
@@ -281,18 +281,18 @@ export default function AdherenceProgressBar({
                     onClick={() => onSelectWeek?.(week.startDate)}
                     aria-pressed={isSelected}
                     aria-label={`Minggu ${week.weekNumber} (${week.phaseLabel}), ${week.completedCount} dari ${week.totalCount} sesi selesai`}
-                    className={`min-w-[112px] shrink-0 snap-center rounded-xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                    className={`min-w-[112px] shrink-0 snap-center rounded-xl border p-2.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       week.isCurrentWeek
-                        ? 'border-[#C6F432] bg-[#C6F432]/[0.08]'
+                        ? 'border-accent bg-accent/[0.08]'
                         : isSelected
-                          ? 'border-white/30 bg-white/[0.04]'
-                          : 'border-white/[0.08] bg-[#0C0C0E] hover:border-white/20'
+                          ? 'border-white/25 bg-white/[0.04]'
+                          : 'border-white/[0.08] bg-[#0C0C0E] hover:border-white/25'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
                       <span
                         className={`font-mono text-xs font-bold tabular-nums ${
-                          week.isCurrentWeek ? 'text-[#C6F432]' : 'text-white'
+                          week.isCurrentWeek ? 'text-accent' : 'text-white'
                         }`}
                       >
                         M{week.weekNumber}
@@ -330,7 +330,7 @@ export default function AdherenceProgressBar({
         {/* Legenda Status Eksplisit */}
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-white/[0.08] pt-2.5 text-[11px] font-medium text-zinc-400">
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="h-2 w-2 rounded-full bg-[#C6F432]" />
+            <span aria-hidden className="h-2 w-2 rounded-full bg-accent" />
             <span>Selesai</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -342,7 +342,7 @@ export default function AdherenceProgressBar({
             <span>Terlewat</span>
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden className="h-2 w-2 rounded-full border border-white/20 bg-[#27272E]" />
+            <span aria-hidden className="h-2 w-2 rounded-full border border-white/25 bg-[#27272E]" />
             <span>Mendatang</span>
           </span>
         </div>
@@ -358,7 +358,7 @@ export default function AdherenceProgressBar({
             <div className="min-w-0 flex-1 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2 text-[11px] font-bold">
                 {advice.tone === 'good' ? (
-                  <CheckCircle2 size={14} strokeWidth={1.75} className="text-[#C6F432]" aria-hidden />
+                  <CheckCircle2 size={14} strokeWidth={1.75} className="text-accent" aria-hidden />
                 ) : (
                   <AlertTriangle
                     size={14}
@@ -388,7 +388,7 @@ export default function AdherenceProgressBar({
             <button
               type="button"
               onClick={() => onApplyAdvice(advice)}
-              className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 font-display text-xs font-extrabold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] sm:w-auto ${ADVICE_CTA_TONE[advice.tone]}`}
+              className={`inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-4 font-display text-xs font-extrabold transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-auto ${ADVICE_CTA_TONE[advice.tone]}`}
             >
               <Sparkles size={14} strokeWidth={1.75} aria-hidden />
               <span>{advice.actionLabel}</span>

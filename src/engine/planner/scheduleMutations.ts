@@ -176,7 +176,9 @@ function normalizeSessionMetaEntry(raw: unknown): ScheduleSessionMeta | null {
       ? Math.round(r.completedAt)
       : undefined;
   const rescheduledFromDate = isValidIso(r.rescheduledFromDate) ? r.rescheduledFromDate : undefined;
+  const originalDate = isValidIso(r.originalDate) ? r.originalDate : undefined;
   const manualLocked = r.manualLocked === true ? true : undefined;
+  const contentLocked = typeof r.contentLocked === 'boolean' ? r.contentLocked : undefined;
   const manualUnchecked = r.manualUnchecked === true ? true : undefined;
   const sleepAdaptation = normalizeSleepAdaptationMeta(r.sleepAdaptation) ?? undefined;
 
@@ -185,7 +187,9 @@ function normalizeSessionMetaEntry(raw: unknown): ScheduleSessionMeta | null {
     !completedWorkoutId &&
     !completedAt &&
     !rescheduledFromDate &&
+    !originalDate &&
     !manualLocked &&
+    contentLocked === undefined &&
     !manualUnchecked &&
     !sleepAdaptation
   ) {
@@ -196,7 +200,9 @@ function normalizeSessionMetaEntry(raw: unknown): ScheduleSessionMeta | null {
     ...(completedWorkoutId ? { completedWorkoutId } : {}),
     ...(completedAt ? { completedAt } : {}),
     ...(rescheduledFromDate ? { rescheduledFromDate } : {}),
+    ...(originalDate ? { originalDate } : {}),
     ...(manualLocked ? { manualLocked } : {}),
+    ...(contentLocked !== undefined ? { contentLocked } : {}),
     ...(manualUnchecked ? { manualUnchecked } : {}),
     ...(sleepAdaptation ? { sleepAdaptation } : {}),
   };
@@ -815,14 +821,54 @@ export function updateCustomSession(
   if (!target) return state;
 
   const nextDate = patch.date && isValidIso(patch.date) ? patch.date : target.date;
-  const nextManualLocked =
-    patch.manualLocked !== undefined ? patch.manualLocked : target.manualLocked;
+  const isExplicitLock =
+    patch.contentLocked === true ||
+    (patch.contentLocked === undefined && patch.manualLocked === true);
+  const isExplicitUnlock =
+    patch.contentLocked === false ||
+    (patch.contentLocked === undefined && patch.manualLocked === false);
+  const nextContentLocked = isExplicitLock
+    ? true
+    : isExplicitUnlock
+      ? false
+      : target.contentLocked;
+  const nextManualLocked = isExplicitLock
+    ? true
+    : isExplicitUnlock
+      ? undefined
+      : target.manualLocked;
   const nextSleepAdaptation =
     patch.sleepAdaptation !== undefined
       ? patch.sleepAdaptation
-      : patch.manualLocked === true
+      : isExplicitLock
         ? undefined
         : target.sleepAdaptation;
+
+  const dateChanged = nextDate !== target.date;
+  const candidateOrigin =
+    patch.originalDate ??
+    target.originalDate ??
+    target.rescheduledFromDate ??
+    (dateChanged ? target.date : undefined);
+  const nextOriginalDate =
+    candidateOrigin && candidateOrigin !== nextDate ? candidateOrigin : undefined;
+  const nextRescheduledFromDate =
+    patch.rescheduledFromDate !== undefined
+      ? patch.rescheduledFromDate !== nextDate
+        ? patch.rescheduledFromDate
+        : undefined
+      : nextOriginalDate;
+  const nextStatus =
+    patch.status !== undefined
+      ? patch.status
+      : target.status === 'completed'
+        ? 'completed'
+        : nextOriginalDate
+          ? 'rescheduled'
+          : target.status === 'rescheduled'
+            ? 'upcoming'
+            : target.status;
+
   const updated = buildCustomSessionRecord(
     {
       id: target.id,
@@ -837,7 +883,11 @@ export function updateCustomSession(
       structuredSteps:
         patch.structuredSteps !== undefined ? patch.structuredSteps : target.structuredSteps,
       note: patch.note !== undefined ? patch.note : target.note,
+      status: nextStatus,
+      rescheduledFromDate: nextRescheduledFromDate,
+      originalDate: nextOriginalDate,
       manualLocked: nextManualLocked,
+      contentLocked: nextContentLocked,
       sleepAdaptation: nextSleepAdaptation,
       checkpointRole: patch.checkpointRole !== undefined ? patch.checkpointRole : target.checkpointRole,
       checkpointContinuous:
@@ -861,16 +911,27 @@ export function updateCustomSession(
   let sessionMeta = state.sessionMeta ? { ...state.sessionMeta } : undefined;
   if (sessionMeta?.[id]) {
     const prevMeta = { ...sessionMeta[id] };
-    if (patch.manualLocked === true) {
+    if (isExplicitLock) {
       prevMeta.manualLocked = true;
+      prevMeta.contentLocked = true;
       delete prevMeta.sleepAdaptation;
+    } else if (isExplicitUnlock) {
+      delete prevMeta.manualLocked;
+      prevMeta.contentLocked = false;
+    }
+    if (dateChanged || patch.originalDate !== undefined || patch.rescheduledFromDate !== undefined) {
+      if (nextOriginalDate) prevMeta.originalDate = nextOriginalDate;
+      else delete prevMeta.originalDate;
+      if (nextRescheduledFromDate) prevMeta.rescheduledFromDate = nextRescheduledFromDate;
+      else delete prevMeta.rescheduledFromDate;
+      if (nextStatus && prevMeta.status !== 'completed') prevMeta.status = nextStatus;
     }
     if (Object.keys(prevMeta).length > 0) sessionMeta[id] = prevMeta;
     else delete sessionMeta[id];
   }
 
   const partnerIdsToClean = new Set<string>();
-  if (patch.manualLocked === true && patch.sleepAdaptation === undefined) {
+  if (isExplicitLock && patch.sleepAdaptation === undefined) {
     if (target.sleepAdaptation?.swappedSessionId) {
       partnerIdsToClean.add(target.sleepAdaptation.swappedSessionId);
     }
@@ -886,7 +947,7 @@ export function updateCustomSession(
       if (s.id === id) return updated;
       if (
         partnerIdsToClean.has(s.id) &&
-        !s.manualLocked &&
+        !isSessionContentLocked(s) &&
         s.status !== 'completed' &&
         !s.completedWorkoutId &&
         !state.done[s.id] &&
@@ -932,6 +993,41 @@ export function updateCustomSession(
     customSessions,
     ...(sessionMeta && Object.keys(sessionMeta).length > 0 ? { sessionMeta } : {}),
     ...(sleepBaselines ? { sleepBaselines } : {}),
+  };
+}
+
+/**
+ * Menentukan apakah isi sesi benar-benar dikunci manual.
+ * `contentLocked: false` eksplisit selalu menang (memungkinkan buka kunci backup lama yang membawa `manualLocked: true`).
+ * Untuk backup lama tanpa `contentLocked`, fallback ke `manualLocked === true`.
+ */
+export function isSessionContentLocked(
+  session: Pick<PlanSession, 'contentLocked' | 'manualLocked'>,
+): boolean {
+  if (session.contentLocked === false) return false;
+  return session.contentLocked === true || session.manualLocked === true;
+}
+
+/** Membuka kunci isi sesi agar adaptasi tidur kembali aktif (kompatibel sesi kustom maupun bawaan). */
+export function unlockSessionContent(
+  state: ScheduleState,
+  sessionId: string,
+): ScheduleState {
+  if ((state.customSessions ?? []).some((s) => s.id === sessionId)) {
+    return updateCustomSession(state, sessionId, {
+      contentLocked: false,
+      manualLocked: false,
+    });
+  }
+  const prevMeta = state.sessionMeta?.[sessionId];
+  if (!prevMeta) return state;
+  const { manualLocked: _ml, ...restMeta } = prevMeta;
+  const nextSessionMeta = { ...(state.sessionMeta ?? {}) };
+  nextSessionMeta[sessionId] = { ...restMeta, contentLocked: false };
+  const { sessionMeta: _oldSm, ...rest } = state;
+  return {
+    ...rest,
+    sessionMeta: nextSessionMeta,
   };
 }
 

@@ -24,11 +24,11 @@ interface Props {
 }
 
 const BADGE_STYLE: Record<ActivityInsightBadge['tone'], string> = {
-  good: 'border-[#BEF264]/35 bg-[#BEF264]/10 text-[#BEF264]',
+  good: 'border-accent/35 bg-accent/10 text-accent',
   warn: 'border-amber-400/35 bg-amber-400/10 text-amber-300',
   bad: 'border-rose-500/35 bg-rose-500/10 text-rose-400',
   info: 'border-sky-400/35 bg-sky-400/10 text-sky-300',
-  neutral: 'border-white/10 bg-white/[0.04] text-zinc-300',
+  neutral: 'border-white/15 bg-white/[0.04] text-zinc-300',
 };
 
 interface PaceTooltipProps {
@@ -50,7 +50,7 @@ function PaceChartTooltip({ active, payload }: PaceTooltipProps) {
       <div className="mt-1.5 space-y-1 tabular-nums">
         <div className="flex items-center justify-between gap-3">
           <span className="text-zinc-400">Pace</span>
-          <span className="font-mono font-bold text-[#BEF264]">
+          <span className="font-mono font-bold text-accent">
             {pt.paceSecPerKm != null && Number.isFinite(pt.paceSecPerKm) ? `${fmtPace(pt.paceSecPerKm)} /km` : '–'}
           </span>
         </div>
@@ -138,7 +138,7 @@ export default function ActivityInsightsCard({
   return (
     <section
       aria-label="Analisis Sesi Impor"
-      className={`space-y-3 rounded-2xl border border-white/10 bg-[#18181D] p-4 ${className}`}
+      className={`space-y-3 rounded-2xl border border-white/15 bg-[#18181D] p-4 ${className}`}
     >
       {/* Header & Badges */}
       <div className="space-y-2">
@@ -153,8 +153,8 @@ export default function ActivityInsightsCard({
               </p>
             )}
           </div>
-          <span className="rounded-lg border border-white/10 bg-[#121215] px-2 py-0.5 font-mono text-[10px] font-bold uppercase text-zinc-300">
-            {splits.length} Split
+          <span className="rounded-lg border border-white/15 bg-[#121215] px-2 py-0.5 font-sans text-[11px] font-bold uppercase text-zinc-300">
+            <span className="font-mono tabular-nums">{splits.length}</span> Split
           </span>
         </div>
 
@@ -174,7 +174,7 @@ export default function ActivityInsightsCard({
 
       {/* Ringkasan Bahasa Indonesia */}
       {insights.summary && (
-        <p className="rounded-xl border border-white/[0.07] bg-[#121215] px-3 py-2.5 text-xs leading-relaxed text-zinc-200">
+        <p className="rounded-xl border border-white/[0.08] bg-[#121215] px-3 py-2.5 text-xs leading-relaxed text-zinc-200">
           {insights.summary}
         </p>
       )}
@@ -182,18 +182,18 @@ export default function ActivityInsightsCard({
       {/* Ringkasan Metrik Utama */}
       {!hideRedundantMetrics ? (
         <div className="grid grid-cols-2 gap-2 tabular-nums sm:grid-cols-3">
-          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-            <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
+          <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-2.5">
+            <div className="flex items-center gap-1 text-[11px] font-medium text-zinc-400">
               <Route size={11} aria-hidden />
               Jarak
             </div>
             <div className="mt-1 font-mono text-sm font-extrabold text-white">
               {Number.isFinite(insights.distanceKm) ? insights.distanceKm.toFixed(2) : '–'}{' '}
-              <span className="text-[10px] font-semibold text-zinc-400">km</span>
+              <span className="text-[11px] font-semibold text-zinc-400">km</span>
             </div>
           </div>
-          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-            <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
+          <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-2.5">
+            <div className="flex items-center gap-1 text-[11px] font-medium text-zinc-400">
               <Timer size={11} aria-hidden />
               Gerak
             </div>
@@ -201,15 +201,15 @@ export default function ActivityInsightsCard({
               {Number.isFinite(insights.movingSec) && insights.movingSec > 0 ? fmtHms(insights.movingSec) : '–'}
             </div>
           </div>
-          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-            <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
+          <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-2.5">
+            <div className="flex items-center gap-1 text-[11px] font-medium text-zinc-400">
               <ActivityIcon size={11} aria-hidden />
               Pace keseluruhan
             </div>
-            <div className="mt-1 font-mono text-xs font-extrabold text-[#BEF264]">
+            <div className="mt-1 font-mono text-xs font-extrabold text-accent">
               {overallPace != null ? fmtPace(overallPace) : '–'}
               {avgGap != null && (
-                <span className="ml-1 text-[10px] font-semibold text-[#38BDF8]">
+                <span className="ml-1 text-[11px] font-semibold text-[#38BDF8]">
                   (GAP {fmtPace(avgGap)})
                 </span>
               )}
@@ -217,48 +217,48 @@ export default function ActivityInsightsCard({
           </div>
           {hasDistinctWorkPace && workPace != null && (
             <div className="rounded-xl border border-sky-400/20 bg-sky-400/[0.06] p-2.5">
-              <div className="flex items-center gap-1 text-[10px] font-medium text-sky-300">
+              <div className="flex items-center gap-1 text-[11px] font-medium text-sky-300">
                 <ActivityIcon size={11} aria-hidden />
                 Pace kerja
               </div>
               <div className="mt-1 font-mono text-sm font-extrabold text-white">
-                {fmtPace(workPace)} <span className="text-[10px] font-semibold text-zinc-400">/km</span>
+                {fmtPace(workPace)} <span className="text-[11px] font-semibold text-zinc-400">/km</span>
               </div>
             </div>
           )}
-          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-            <div className="flex items-center gap-1 text-[10px] font-medium text-zinc-400">
+          <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-2.5">
+            <div className="flex items-center gap-1 text-[11px] font-medium text-zinc-400">
               <HeartPulse size={11} aria-hidden />
               HR Rata
             </div>
             <div className="mt-1 font-mono text-sm font-extrabold text-rose-400">
               {insights.avgHr != null && Number.isFinite(insights.avgHr) ? `${Math.round(insights.avgHr)}` : '–'}
               {insights.avgHr != null && Number.isFinite(insights.avgHr) && (
-                <span className="ml-0.5 text-[10px] font-semibold text-zinc-400">bpm</span>
+                <span className="ml-0.5 text-[11px] font-semibold text-zinc-400">bpm</span>
               )}
             </div>
           </div>
-          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-            <div className="text-[10px] font-medium text-zinc-400">Drift HR</div>
+          <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-2.5">
+            <div className="text-[11px] font-medium text-zinc-400">Drift HR</div>
             <div className="mt-1 font-mono text-sm font-extrabold text-white">{driftText}</div>
           </div>
-          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-            <div className="text-[10px] font-medium text-zinc-400">Kadens</div>
+          <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-2.5">
+            <div className="text-[11px] font-medium text-zinc-400">Kadens</div>
             <div className="mt-1 font-mono text-sm font-extrabold text-white">
               {cadenceAvg != null ? `${cadenceAvg}` : '–'}
-              {cadenceAvg != null && <span className="ml-0.5 text-[10px] font-semibold text-zinc-400">spm</span>}
+              {cadenceAvg != null && <span className="ml-0.5 text-[11px] font-semibold text-zinc-400">spm</span>}
             </div>
           </div>
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-2 tabular-nums sm:grid-cols-2">
-          <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-            <div className="text-[10px] font-medium text-zinc-400">Drift HR</div>
+          <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-2.5">
+            <div className="text-[11px] font-medium text-zinc-400">Drift HR</div>
             <div className="mt-1 font-mono text-sm font-extrabold text-white">{driftText}</div>
           </div>
           {avgGap != null && (
-            <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-2.5">
-              <div className="text-[10px] font-medium text-zinc-400">GAP Rata-rata</div>
+            <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-2.5">
+              <div className="text-[11px] font-medium text-zinc-400">GAP Rata-rata</div>
               <div className="mt-1 font-mono text-sm font-extrabold text-[#38BDF8]">{fmtPace(avgGap)} /km</div>
             </div>
           )}
@@ -267,12 +267,12 @@ export default function ActivityInsightsCard({
 
       {/* Grafik Pace & GAP */}
       {pacePoints.length >= 2 && (
-        <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-3">
+        <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-3">
           <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-zinc-200">Grafik Pace &amp; GAP</span>
-            <div className="flex items-center gap-3 text-[10px] text-zinc-400">
+            <div className="flex items-center gap-3 text-[11px] text-zinc-400">
               <span className="inline-flex items-center gap-1">
-                <span className="h-2 w-2 rounded-full bg-[#BEF264]" aria-hidden />
+                <span className="h-2 w-2 rounded-full bg-accent" aria-hidden />
                 Pace
               </span>
               <span className="inline-flex items-center gap-1">
@@ -288,7 +288,7 @@ export default function ActivityInsightsCard({
                 <XAxis
                   dataKey="km"
                   stroke="#71717A"
-                  fontSize={10}
+                  fontSize={11}
                   tickLine={false}
                   axisLine={false}
                   minTickGap={22}
@@ -298,10 +298,10 @@ export default function ActivityInsightsCard({
                   reversed
                   domain={[Math.max(120, minPace - pacePad), maxPace + pacePad]}
                   stroke="#71717A"
-                  fontSize={10}
+                  fontSize={11}
                   tickLine={false}
                   axisLine={false}
-                  width={42}
+                  width={46}
                   tickFormatter={(v: number) => fmtPace(v)}
                 />
                 <Tooltip content={<PaceChartTooltip />} />
@@ -309,7 +309,7 @@ export default function ActivityInsightsCard({
                   type="monotone"
                   dataKey="paceSecPerKm"
                   name="Pace"
-                  stroke="#BEF264"
+                  stroke="#C6F432"
                   strokeWidth={2}
                   dot={false}
                   connectNulls
@@ -332,10 +332,10 @@ export default function ActivityInsightsCard({
 
       {/* Grafik HR */}
       {hrPoints.length >= 2 && (
-        <div className="rounded-xl border border-white/[0.07] bg-[#121215] p-3">
+        <div className="rounded-xl border border-white/[0.08] bg-[#121215] p-3">
           <div className="mb-2 flex items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold text-zinc-200">Grafik Detak Jantung</span>
-            <span className="font-mono text-[10px] text-rose-400">bpm</span>
+            <span className="font-mono text-[11px] text-rose-400">bpm</span>
           </div>
           <div className="h-[120px] w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -344,7 +344,7 @@ export default function ActivityInsightsCard({
                 <XAxis
                   dataKey="km"
                   stroke="#71717A"
-                  fontSize={10}
+                  fontSize={11}
                   tickLine={false}
                   axisLine={false}
                   minTickGap={22}
@@ -353,7 +353,7 @@ export default function ActivityInsightsCard({
                 <YAxis
                   domain={[Math.max(40, minHr - hrPad), maxHr + hrPad]}
                   stroke="#71717A"
-                  fontSize={10}
+                  fontSize={11}
                   tickLine={false}
                   axisLine={false}
                   width={36}
@@ -377,13 +377,13 @@ export default function ActivityInsightsCard({
 
       {/* Tabel Split per Km */}
       {splits.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#121215]">
-          <div className="border-b border-white/[0.06] px-3 py-2 text-[11px] font-semibold text-zinc-200">
+        <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-[#121215]">
+          <div className="border-b border-white/[0.08] px-3 py-2 text-[11px] font-semibold text-zinc-200">
             Split per Kilometer
           </div>
           <div className="max-h-[190px] overflow-y-auto">
             <table className="w-full text-left text-[11px] tabular-nums">
-              <thead className="sticky top-0 bg-[#121215] text-[10px] uppercase tracking-wider text-zinc-500">
+              <thead className="sticky top-0 bg-[#121215] text-[11px] uppercase tracking-wider text-zinc-400">
                 <tr>
                   <th className="px-3 py-1.5 font-semibold">KM</th>
                   <th className="px-2 py-1.5 font-semibold">Pace</th>
@@ -400,7 +400,7 @@ export default function ActivityInsightsCard({
                         ? `${s.km} (${(s.distanceM / 1000).toFixed(2)})`
                         : s.km}
                     </td>
-                    <td className="px-2 py-1.5 font-bold text-[#BEF264]">
+                    <td className="px-2 py-1.5 font-bold text-accent">
                       {Number.isFinite(s.paceSecPerKm) && s.paceSecPerKm > 0 ? fmtPace(s.paceSecPerKm) : '–'}
                     </td>
                     <td className="px-2 py-1.5 text-[#38BDF8]">

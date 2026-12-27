@@ -13,8 +13,10 @@ import {
   computeActiveTargetProjection,
   computeDevelopmentStatus30d,
   computeHeadToHeadComparison,
+  computeWeeklyTrendSummary,
   type HeadToHeadComparison,
   type HeadToHeadMetricRow,
+  type WeeklyTrendIntensityStatus,
 } from '../analytics/progressionStats';
 import {
   ACWR_HIGH_RISK,
@@ -28,6 +30,7 @@ import {
   parseHeadToHeadDeltas,
   type NarrativeHighlightKind,
 } from '../engine/analytics/analyticsNarrative';
+import { fmtPace } from '../engine/format';
 import { loadShoes } from '../plans/shoeStore';
 import GlossarySheet from './GlossarySheet';
 import ProgressionChartsCard from './ProgressionChartsCard';
@@ -147,21 +150,34 @@ function highlightMeta(kind: NarrativeHighlightKind) {
     case 'good':
       return {
         label: 'Membaik',
-        labelCls: 'text-[#6EE7B7]',
-        icon: <TrendingUp size={18} strokeWidth={2.2} className="mt-0.5 shrink-0 text-[#6EE7B7]" aria-hidden />,
+        labelCls: 'text-emerald-300',
+        icon: <TrendingUp size={18} strokeWidth={2.2} className="mt-0.5 shrink-0 text-emerald-300" aria-hidden />,
       };
     case 'watch':
       return {
         label: 'Perhatikan',
-        labelCls: 'text-[#FBBF24]',
-        icon: <AlertTriangle size={18} strokeWidth={2.2} className="mt-0.5 shrink-0 text-[#FBBF24]" aria-hidden />,
+        labelCls: 'text-amber-400',
+        icon: <AlertTriangle size={18} strokeWidth={2.2} className="mt-0.5 shrink-0 text-amber-400" aria-hidden />,
       };
     default:
       return {
         label: 'Langkah berikutnya',
-        labelCls: 'text-[#7DD3FC]',
-        icon: <ArrowRight size={18} strokeWidth={2.2} className="mt-0.5 shrink-0 text-[#7DD3FC]" aria-hidden />,
+        labelCls: 'text-sky-300',
+        icon: <ArrowRight size={18} strokeWidth={2.2} className="mt-0.5 shrink-0 text-sky-300" aria-hidden />,
       };
+  }
+}
+
+function easyRatioToneClass(status: WeeklyTrendIntensityStatus): string {
+  switch (status) {
+    case 'balanced':
+      return 'text-emerald-300';
+    case 'too_hard':
+      return 'text-amber-400';
+    case 'base_building':
+      return 'text-sky-300';
+    default:
+      return 'text-zinc-400';
   }
 }
 
@@ -172,6 +188,7 @@ export default function Analitik({
   embedded = false,
   onOpenGlossary,
   onNavigateToTarget,
+  onNavigateToProfil,
 }: {
   profile: UserProfile;
   workouts: Workout[];
@@ -180,6 +197,7 @@ export default function Analitik({
   embedded?: boolean;
   onOpenGlossary?: (termId?: string) => void;
   onNavigateToTarget?: () => void;
+  onNavigateToProfil?: () => void;
 }) {
   const [localGlossaryOpen, setLocalGlossaryOpen] = useState(false);
   const [localGlossaryTermId, setLocalGlossaryTermId] = useState<string | null>(null);
@@ -214,6 +232,10 @@ export default function Analitik({
   );
   const consistency14 = useMemo(
     () => build14DayConsistencyDots(workouts, now),
+    [workouts, now],
+  );
+  const weeklyTrend = useMemo(
+    () => computeWeeklyTrendSummary(workouts, now),
     [workouts, now],
   );
   const activeShoe = useMemo(
@@ -260,20 +282,20 @@ export default function Analitik({
     if (acwrVal > ACWR_SWEET_SPOT_MAX) {
       return {
         label: 'Waspada',
-        cls: 'text-[#FBBF24]',
+        cls: 'text-amber-400',
         note: `Beban 7 hari dibanding 28 hari di atas rentang aman ${acwrRangeText}.`,
       };
     }
     if (acwrVal < ACWR_SWEET_SPOT_MIN) {
       return {
         label: 'Ringan',
-        cls: 'text-[#7DD3FC]',
+        cls: 'text-sky-300',
         note: `Beban 7 hari di bawah kebiasaan 28 hari. Rentang aman ${acwrRangeText}.`,
       };
     }
     return {
       label: 'Aman',
-      cls: 'text-[#6EE7B7]',
+      cls: 'text-emerald-300',
       note: `Beban 7 hari dibanding 28 hari. Rentang aman ${acwrRangeText}.`,
     };
   }, [acwrVal, acwrRangeText]);
@@ -413,7 +435,7 @@ export default function Analitik({
                   key={idx}
                   title={active ? `H-${13 - idx}: Ada latihan` : `H-${13 - idx}: Tidak ada latihan`}
                   className={`h-2.5 flex-1 rounded-full ${
-                    active ? 'bg-[#6EE7B7]' : 'bg-[#29292E]'
+                    active ? 'bg-emerald-300' : 'bg-[#29292E]'
                   }`}
                 />
               ))}
@@ -423,6 +445,203 @@ export default function Analitik({
           <p className="text-sm leading-relaxed text-[#A1A1AA]">
             Belum ada sesi lari dalam 14 hari terakhir untuk menghitung beban dan konsistensi.
           </p>
+        )}
+      </section>
+
+      {/* 2B. TREN MINGGUAN (Senin–Minggu) */}
+      <section aria-labelledby="analitik-weekly-trend-heading" className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2
+              id="analitik-weekly-trend-heading"
+              className="font-display text-lg font-extrabold leading-snug text-white"
+            >
+              Tren Mingguan
+            </h2>
+            <p className="mt-0.5 font-sans text-xs text-zinc-400">
+              Senin–Minggu · {weeklyTrend.currentWeek.label}
+            </p>
+          </div>
+          {weeklyTrend.currentWeek.isPartial && (
+            <span className="inline-flex items-center rounded-md border border-white/15 bg-inset px-2 py-0.5 font-sans text-[11px] font-semibold text-zinc-400">
+              Minggu berjalan
+            </span>
+          )}
+        </div>
+
+        {weeklyTrend.hasData ? (
+          <div className="space-y-3 rounded-[20px] border border-white/[0.08] bg-surface p-4">
+            <div className="grid grid-cols-[minmax(0,1.25fr)_repeat(3,minmax(0,1fr))] items-end gap-2 border-b border-white/[0.08] pb-2 font-sans text-[11px] font-semibold text-zinc-400">
+              <span>Metrik</span>
+              <span className="text-right text-zinc-200">Minggu Ini</span>
+              <span className="text-right">Minggu Lalu</span>
+              <span className="text-right leading-tight" title="Rata-rata 4 minggu penuh sebelumnya">
+                <span className="block">Rata-rata</span>
+                <span className="block">4 minggu</span>
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {/* Jarak (km) */}
+              <div className="grid grid-cols-[minmax(0,1.25fr)_repeat(3,minmax(0,1fr))] items-baseline gap-2">
+                <span className="truncate font-sans text-xs text-zinc-400">Jarak (km)</span>
+                <span
+                  className={`text-right font-mono text-[13px] font-bold tabular-nums ${
+                    weeklyTrend.currentWeek.sessionCount > 0 ? 'text-accent' : 'text-zinc-400'
+                  }`}
+                >
+                  {weeklyTrend.currentWeek.sessionCount > 0
+                    ? dec(weeklyTrend.currentWeek.totalDistanceKm, 1)
+                    : '–'}
+                </span>
+                <span className="text-right font-mono text-[13px] font-bold tabular-nums text-zinc-100">
+                  {weeklyTrend.previousWeek.sessionCount > 0
+                    ? dec(weeklyTrend.previousWeek.totalDistanceKm, 1)
+                    : '–'}
+                </span>
+                <span className="text-right font-mono text-[13px] font-bold tabular-nums text-zinc-100">
+                  {weeklyTrend.avg4Weeks.activeWeeksCount > 0
+                    ? dec(weeklyTrend.avg4Weeks.totalDistanceKm, 1)
+                    : '–'}
+                </span>
+              </div>
+
+              {/* Sesi */}
+              <div className="grid grid-cols-[minmax(0,1.25fr)_repeat(3,minmax(0,1fr))] items-baseline gap-2">
+                <span className="truncate font-sans text-xs text-zinc-400">Sesi</span>
+                <span className="text-right font-mono text-[13px] font-bold tabular-nums text-zinc-100">
+                  {weeklyTrend.currentWeek.sessionCount > 0
+                    ? weeklyTrend.currentWeek.sessionCount
+                    : '–'}
+                </span>
+                <span className="text-right font-mono text-[13px] font-bold tabular-nums text-zinc-100">
+                  {weeklyTrend.previousWeek.sessionCount > 0
+                    ? weeklyTrend.previousWeek.sessionCount
+                    : '–'}
+                </span>
+                <span className="text-right font-mono text-[13px] font-bold tabular-nums text-zinc-100">
+                  {weeklyTrend.avg4Weeks.activeWeeksCount > 0
+                    ? Number.isInteger(weeklyTrend.avg4Weeks.sessionCount)
+                      ? weeklyTrend.avg4Weeks.sessionCount
+                      : dec(weeklyTrend.avg4Weeks.sessionCount, 1)
+                    : '–'}
+                </span>
+              </div>
+
+              {/* Easy Pace / HR */}
+              <div className="grid grid-cols-[minmax(0,1.25fr)_repeat(3,minmax(0,1fr))] items-start gap-2">
+                <span className="truncate font-sans text-xs text-zinc-400">Pace Santai / HR</span>
+                {[
+                  weeklyTrend.currentWeek,
+                  weeklyTrend.previousWeek,
+                  weeklyTrend.avg4Weeks,
+                ].map((col, idx) => (
+                  <div key={idx} className="text-right leading-tight">
+                    <div className="font-mono text-xs font-bold tabular-nums text-zinc-100">
+                      {col.easyAvgPaceSecPerKm != null ? fmtPace(col.easyAvgPaceSecPerKm) : '–'}
+                    </div>
+                    <div className="mt-0.5 font-sans text-[11px] text-zinc-400">
+                      {col.easyAvgHr != null ? (
+                        <>
+                          <span className="font-mono tabular-nums">{col.easyAvgHr}</span> bpm
+                        </>
+                      ) : (
+                        '–'
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Rasio Mudah (%) */}
+              <div className="grid grid-cols-[minmax(0,1.25fr)_repeat(3,minmax(0,1fr))] items-baseline gap-2">
+                <span className="truncate font-sans text-xs text-zinc-400">Rasio Mudah</span>
+                {[
+                  weeklyTrend.currentWeek,
+                  weeklyTrend.previousWeek,
+                  weeklyTrend.avg4Weeks,
+                ].map((col, idx) => (
+                  <span
+                    key={idx}
+                    className={`text-right font-mono text-[13px] font-bold tabular-nums ${easyRatioToneClass(col.status8020)}`}
+                  >
+                    {col.easyPct != null ? `${col.easyPct}%` : '–'}
+                  </span>
+                ))}
+              </div>
+            </div>
+
+            {(weeklyTrend.deltas.distanceDeltaKm != null ||
+              weeklyTrend.deltas.easyPaceDeltaSec != null ||
+              weeklyTrend.deltas.easyHrDeltaBpm != null) && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-white/[0.08] pt-2.5 font-sans text-[11px] text-zinc-400">
+                <span>dibanding minggu lalu:</span>
+                {weeklyTrend.deltas.distanceDeltaKm != null && (
+                  <span className="text-zinc-200">
+                    Jarak{' '}
+                    <span className="font-mono font-semibold tabular-nums">
+                      {weeklyTrend.deltas.distanceDeltaKm > 0 ? '+' : ''}
+                      {dec(weeklyTrend.deltas.distanceDeltaKm, 1)}
+                    </span>{' '}
+                    km
+                  </span>
+                )}
+                {weeklyTrend.deltas.easyPaceDeltaSec != null && (
+                  <span
+                    className={
+                      weeklyTrend.deltas.easyPaceDeltaSec < 0
+                        ? 'text-emerald-300'
+                        : weeklyTrend.deltas.easyPaceDeltaSec > 0
+                          ? 'text-amber-400'
+                          : 'text-zinc-300'
+                    }
+                  >
+                    Pace{' '}
+                    <span className="font-mono font-semibold tabular-nums">
+                      {weeklyTrend.deltas.easyPaceDeltaSec > 0 ? '+' : ''}
+                      {weeklyTrend.deltas.easyPaceDeltaSec}
+                    </span>{' '}
+                    dtk/km
+                  </span>
+                )}
+                {weeklyTrend.deltas.easyHrDeltaBpm != null && (
+                  <span
+                    className={
+                      weeklyTrend.deltas.easyHrDeltaBpm < 0
+                        ? 'text-emerald-300'
+                        : weeklyTrend.deltas.easyHrDeltaBpm > 0
+                          ? 'text-amber-400'
+                          : 'text-zinc-300'
+                    }
+                  >
+                    HR{' '}
+                    <span className="font-mono font-semibold tabular-nums">
+                      {weeklyTrend.deltas.easyHrDeltaBpm > 0 ? '+' : ''}
+                      {weeklyTrend.deltas.easyHrDeltaBpm}
+                    </span>{' '}
+                    bpm
+                  </span>
+                )}
+              </div>
+            )}
+
+            {weeklyTrend.avg4Weeks.activeWeeksCount > 0 &&
+              weeklyTrend.avg4Weeks.activeWeeksCount < 4 && (
+                <p className="font-sans text-[11px] text-zinc-400">
+                  Rata-rata dihitung dari{' '}
+                  <span className="font-mono font-semibold tabular-nums text-zinc-300">
+                    {weeklyTrend.avg4Weeks.activeWeeksCount}
+                  </span>{' '}
+                  minggu aktif terakhir.
+                </p>
+              )}
+          </div>
+        ) : (
+          <div className="rounded-[20px] border border-white/[0.08] bg-surface p-4">
+            <p className="font-sans text-sm leading-relaxed text-zinc-400">
+              Belum ada sesi lari pada 5 minggu terakhir untuk menyusun perbandingan mingguan.
+            </p>
+          </div>
         )}
       </section>
 
@@ -455,7 +674,7 @@ export default function Analitik({
             </div>
 
             {activeTarget.achieved || (activeTarget.gapSec != null && activeTarget.gapSec <= 0) ? (
-              <p className="text-sm font-bold text-[#6EE7B7]">Target sudah tercapai.</p>
+              <p className="text-sm font-bold text-emerald-300">Target sudah tercapai.</p>
             ) : activeTarget.gapSec != null && activeTarget.gapSec > 0 ? (
               <p className="text-sm text-[#F4F4F5]" aria-label={`Selisih ${formatGapIndonesian(activeTarget.gapSec)}`}>
                 Selisih {renderGapParts(activeTarget.gapSec)}.
@@ -463,7 +682,7 @@ export default function Analitik({
             ) : null}
 
             {narrative.targetWarning && (
-              <p className="text-[13px] leading-relaxed text-[#FBBF24]">
+              <p className="text-[13px] leading-relaxed text-amber-400">
                 {narrative.targetWarning}
               </p>
             )}
@@ -487,7 +706,7 @@ export default function Analitik({
               <button
                 type="button"
                 onClick={onNavigateToTarget}
-                className="min-h-[44px] rounded-xl bg-[#C6F432] px-4 text-sm font-bold text-[#0A0A0C] transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                className="min-h-[44px] rounded-xl bg-accent px-4 text-sm font-bold text-[#0A0A0C] transition hover:brightness-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Atur target
               </button>
@@ -601,7 +820,7 @@ export default function Analitik({
                           val === 'Sama' || val === '–' || val === '—' || val === '-';
                         const deltaCls =
                           row.tone === 'good'
-                            ? 'text-[#6EE7B7]'
+                            ? 'text-emerald-300'
                             : row.tone === 'bad'
                               ? 'text-rose-400'
                               : 'text-[#A1A1AA]';
@@ -677,7 +896,7 @@ export default function Analitik({
                   activeShoe.status === 'replace'
                     ? 'text-rose-400'
                     : activeShoe.status === 'warn'
-                      ? 'text-[#FBBF24]'
+                      ? 'text-amber-400'
                       : 'text-zinc-200'
                 }`}
               >
@@ -697,8 +916,8 @@ export default function Analitik({
                   activeShoe.status === 'replace'
                     ? 'bg-rose-500'
                     : activeShoe.status === 'warn'
-                      ? 'bg-[#FBBF24]'
-                      : 'bg-[#6EE7B7]'
+                      ? 'bg-amber-400'
+                      : 'bg-emerald-300'
                 }`}
                 style={{ width: `${activeShoe.pctUsed}%` }}
               />
@@ -710,7 +929,17 @@ export default function Analitik({
               <Footprints size={15} strokeWidth={1.75} className="shrink-0 text-[#A1A1AA]" aria-hidden />
               <span>Belum ada sepatu aktif terdaftar</span>
             </span>
-            <span className="text-xs text-[#A1A1AA]">Atur di Profil</span>
+            {onNavigateToProfil ? (
+              <button
+                type="button"
+                onClick={onNavigateToProfil}
+                className="inline-flex min-h-[44px] shrink-0 items-center text-xs font-semibold text-accent transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+              >
+                Atur di Profil
+              </button>
+            ) : (
+              <span className="text-xs text-[#A1A1AA]">Atur di Profil</span>
+            )}
           </div>
         )}
       </section>

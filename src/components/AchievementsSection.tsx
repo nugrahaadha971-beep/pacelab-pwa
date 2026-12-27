@@ -38,7 +38,7 @@ export default function AchievementsSection({
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <Award size={16} className="text-[#A3E635]" aria-hidden />
+            <Award size={16} className="text-accent" aria-hidden />
             <h2 className="font-display text-base font-bold text-white">
               Pencapaian &amp; Badge
             </h2>
@@ -49,7 +49,7 @@ export default function AchievementsSection({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1.5 rounded-xl border border-[#A3E635]/35 bg-[#A3E635]/10 px-3 py-1.5 font-mono text-xs font-extrabold tabular-nums text-[#A3E635]">
+          <div className="inline-flex items-center gap-1.5 rounded-xl border border-accent/35 bg-accent/10 px-3 py-1.5 font-mono text-xs font-extrabold tabular-nums text-accent">
             <span>
               {totalLevelsUnlocked} / {maxLevelsTotal} Level Terbuka
             </span>
@@ -61,7 +61,7 @@ export default function AchievementsSection({
       <div
         role="tablist"
         aria-label="Filter badge pencapaian"
-        className="mt-3.5 inline-grid grid-cols-3 gap-1 rounded-2xl border border-white/10 bg-[#121215] p-1"
+        className="mt-3.5 inline-grid grid-cols-3 gap-1 rounded-2xl border border-white/15 bg-[#121215] p-1"
       >
         {FILTERS.map((f) => {
           const active = filter === f.id;
@@ -72,9 +72,9 @@ export default function AchievementsSection({
               role="tab"
               aria-selected={active}
               onClick={() => setFilter(f.id)}
-              className={`min-h-[40px] whitespace-nowrap rounded-xl px-3.5 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635] ${
+              className={`min-h-[40px] whitespace-nowrap rounded-xl px-3.5 font-display text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 active
-                  ? 'bg-[#A3E635] text-[#09090B]'
+                  ? 'bg-accent text-[#09090B]'
                   : 'text-zinc-400 hover:text-zinc-100'
               }`}
             >
@@ -85,7 +85,7 @@ export default function AchievementsSection({
       </div>
 
       {filtered.length === 0 ? (
-        <div className="mt-4 rounded-2xl border border-dashed border-white/10 bg-zinc-900/50 px-4 py-8 text-center text-xs text-zinc-400">
+        <div className="mt-4 rounded-2xl border border-dashed border-white/15 bg-zinc-900/50 px-4 py-8 text-center text-xs text-zinc-400">
           {filter === 'unlocked'
             ? 'Belum ada badge yang terbuka. Catat sesi lari minimal 3 km atau 30 menit untuk mulai membuka Lv.1 Perunggu.'
             : 'Selamat! Seluruh 10 kategori badge telah terbuka minimal Level 1.'}
@@ -99,16 +99,16 @@ export default function AchievementsSection({
                 key={item.id}
                 type="button"
                 onClick={() => setSelected(item)}
-                className={`group flex flex-col justify-between rounded-2xl border p-3.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635] ${theme.cardBorder}`}
+                className={`group flex flex-col justify-between rounded-2xl border p-3.5 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${theme.cardBorder}`}
               >
                 <div className="flex w-full items-center justify-between gap-1.5">
                   <span
-                    className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold tracking-tight ${theme.pill}`}
+                    className={`inline-flex items-center rounded-full border px-2 py-0.5 font-mono text-[11px] font-bold tracking-tight ${theme.pill}`}
                   >
                     {item.tierPillLabel}
                   </span>
                   {item.isMax && (
-                    <span className="inline-flex items-center rounded-full bg-[#A3E635] px-1.5 py-0.5 font-mono text-[9px] font-black tracking-wider text-[#09090B]">
+                    <span className="inline-flex items-center rounded-full bg-accent px-1.5 py-0.5 font-mono text-[11px] font-extrabold tracking-wider text-[#09090B]">
                       MAX
                     </span>
                   )}
@@ -127,7 +127,7 @@ export default function AchievementsSection({
                     </div>
                     <div
                       className={`mt-0.5 line-clamp-1 text-[11px] ${
-                        item.unlocked ? 'text-zinc-300' : 'text-zinc-500'
+                        item.unlocked ? 'text-zinc-300' : 'text-zinc-400'
                       }`}
                     >
                       {item.subtitle}
@@ -135,9 +135,9 @@ export default function AchievementsSection({
                   </div>
                 </div>
 
-                <div className="mt-3 border-t border-white/[0.06] pt-2.5">
+                <div className="mt-3 border-t border-white/[0.08] pt-2.5">
                   <div className="flex items-center justify-between gap-1 text-[11px]">
-                    <span className={item.unlocked ? theme.textAccent : 'text-zinc-500'}>
+                    <span className={item.unlocked ? theme.textAccent : 'text-zinc-400'}>
                       {item.isMax
                         ? 'Puncak Berlian'
                         : item.unlocked && item.nextLevel
@@ -191,7 +191,7 @@ export default function AchievementsSection({
                   {selected.tierPillLabel}
                 </span>
                 {selected.isMax && (
-                  <span className="inline-flex items-center rounded-full bg-[#A3E635] px-2 py-0.5 font-mono text-[10px] font-black tracking-wider text-[#09090B]">
+                  <span className="inline-flex items-center rounded-full bg-accent px-2 py-0.5 font-mono text-[11px] font-extrabold tracking-wider text-[#09090B]">
                     MAX
                   </span>
                 )}
@@ -250,10 +250,10 @@ export default function AchievementsSection({
                       key={tier.level}
                       className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2.5 ${
                         tier.unlocked
-                          ? 'border-white/10 bg-white/[0.04]'
+                          ? 'border-white/15 bg-white/[0.04]'
                           : isNext
                             ? 'border-white/15 bg-zinc-900/90'
-                            : 'border-white/[0.04] bg-zinc-950/60 opacity-65'
+                            : 'border-white/[0.08] bg-zinc-950/60 opacity-65'
                       }`}
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
@@ -264,7 +264,7 @@ export default function AchievementsSection({
                             aria-hidden
                           />
                         ) : (
-                          <Lock size={15} className="shrink-0 text-zinc-500" aria-hidden />
+                          <Lock size={15} className="shrink-0 text-zinc-400" aria-hidden />
                         )}
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -272,7 +272,7 @@ export default function AchievementsSection({
                               {tier.pillLabel}
                             </span>
                             {isNext && (
-                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-semibold text-zinc-300">
+                              <span className="rounded bg-white/10 px-1.5 py-0.5 text-[11px] font-semibold text-zinc-300">
                                 Berikutnya
                               </span>
                             )}
@@ -289,7 +289,7 @@ export default function AchievementsSection({
                             {tier.unlockedAt != null ? fmtDate(tier.unlockedAt) : 'Diraih'}
                           </span>
                         ) : (
-                          <span className="text-zinc-500">Terkunci</span>
+                          <span className="text-zinc-400">Terkunci</span>
                         )}
                       </div>
                     </li>

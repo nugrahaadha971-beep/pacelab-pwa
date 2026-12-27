@@ -6,6 +6,7 @@ import {
   ACWR_SWEET_SPOT_MAX,
   ACTIVE_RUN_PACE_MAX_SEC,
   CHRONIC_BASELINE_MIN_TRIMP,
+  EASY_RATIO_RANGE,
 } from '../thresholds.ts';
 import { DAY_MS, safeDivide } from '../core/math.ts';
 import { resolvePositiveEf } from './workloadBase.ts';
@@ -1227,3 +1228,270 @@ export function computeActiveTargetProjection(
     statusMessage,
   };
 }
+
+export type WeeklyTrendIntensityStatus = 'insufficient' | 'balanced' | 'too_hard' | 'base_building';
+
+export interface WeeklyTrendBlock {
+  weekStartMs: number;
+  weekEndMs: number;
+  label: string;
+  isPartial: boolean;
+  sessionCount: number;
+  totalDistanceKm: number;
+  totalDurationSec: number;
+  easyAvgPaceSecPerKm: number | null;
+  easyAvgHr: number | null;
+  easyAvgEf: number | null;
+  easyPct: number | null;
+  status8020: WeeklyTrendIntensityStatus;
+}
+
+export interface WeeklyTrendAverage4Weeks {
+  /** Jumlah minggu aktif (sessionCount > 0) dari 4 minggu kalender penuh sebelumnya. */
+  activeWeeksCount: number;
+  windowWeeks: 4;
+  sessionCount: number;
+  totalDistanceKm: number;
+  totalDurationSec: number;
+  easyAvgPaceSecPerKm: number | null;
+  easyAvgHr: number | null;
+  easyAvgEf: number | null;
+  easyPct: number | null;
+  status8020: WeeklyTrendIntensityStatus;
+}
+
+export interface WeeklyTrendSummary {
+  hasData: boolean;
+  currentWeek: WeeklyTrendBlock;
+  previousWeek: WeeklyTrendBlock;
+  avg4Weeks: WeeklyTrendAverage4Weeks;
+  deltas: {
+    distanceDeltaKm: number | null;
+    easyPaceDeltaSec: number | null;
+    easyHrDeltaBpm: number | null;
+  };
+}
+
+function shiftWeekMondayMs(mondayMs: number, weeksDelta: number): number {
+  const d = new Date(mondayMs);
+  d.setDate(d.getDate() + weeksDelta * 7);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+function classifyWeekly8020(
+  sessionCount: number,
+  easyPct: number | null,
+): WeeklyTrendIntensityStatus {
+  if (sessionCount < 2 || easyPct == null || !Number.isFinite(easyPct)) {
+    return 'insufficient';
+  }
+  const [easyMinPct, easyMaxPct] = EASY_RATIO_RANGE;
+  if (easyPct >= easyMinPct && easyPct <= easyMaxPct) return 'balanced';
+  if (easyPct < easyMinPct) return 'too_hard';
+  return 'base_building';
+}
+
+function summarizeWeekBlock(
+  weekWorkouts: ReadonlyArray<Workout>,
+  weekStartMs: number,
+  now: number,
+): WeeklyTrendBlock {
+  const weekEndMs = shiftWeekMondayMs(weekStartMs, 1) - 1;
+  const isPartial = now < weekEndMs;
+  const label = `${fmtShortDate(weekStartMs)} – ${fmtShortDate(weekEndMs)}`;
+
+  if (weekWorkouts.length === 0) {
+    return {
+      weekStartMs,
+      weekEndMs,
+      label,
+      isPartial,
+      sessionCount: 0,
+      totalDistanceKm: 0,
+      totalDurationSec: 0,
+      easyAvgPaceSecPerKm: null,
+      easyAvgHr: null,
+      easyAvgEf: null,
+      easyPct: null,
+      status8020: 'insufficient',
+    };
+  }
+
+  let totalDistanceKm = 0;
+  let totalDurationSec = 0;
+  let easyDurationSec = 0;
+  const easyPaces: number[] = [];
+  const easyHrs: number[] = [];
+  const easyEfs: number[] = [];
+
+  for (const w of weekWorkouts) {
+    totalDistanceKm += w.distanceKm;
+    totalDurationSec += w.durationSec;
+
+    if (w.workoutType === 'easy' || w.workoutType === 'long_run') {
+      easyDurationSec += w.durationSec;
+      const m = extractActiveRunMetrics(w);
+      if (Number.isFinite(m.paceSecPerKm) && m.paceSecPerKm > 0) {
+        easyPaces.push(m.paceSecPerKm);
+      }
+      if (m.avgHr != null && Number.isFinite(m.avgHr) && m.avgHr > 0) {
+        easyHrs.push(m.avgHr);
+      }
+      if (m.ef != null && Number.isFinite(m.ef) && m.ef > 0) {
+        easyEfs.push(m.ef);
+      }
+    }
+  }
+
+  const easyPctRaw = totalDurationSec > 0 ? safeDivide(easyDurationSec, totalDurationSec, 0) * 100 : null;
+  const easyPct = easyPctRaw != null && Number.isFinite(easyPctRaw) ? Math.round(easyPctRaw) : null;
+  const avgPaceRaw = avgNums(easyPaces);
+  const avgHrRaw = avgNums(easyHrs);
+  const avgEfRaw = avgNums(easyEfs);
+
+  return {
+    weekStartMs,
+    weekEndMs,
+    label,
+    isPartial,
+    sessionCount: weekWorkouts.length,
+    totalDistanceKm: Math.round(totalDistanceKm * 100) / 100,
+    totalDurationSec: Math.round(totalDurationSec),
+    easyAvgPaceSecPerKm: avgPaceRaw != null && Number.isFinite(avgPaceRaw) ? Math.round(avgPaceRaw) : null,
+    easyAvgHr: avgHrRaw != null && Number.isFinite(avgHrRaw) ? Math.round(avgHrRaw) : null,
+    easyAvgEf: avgEfRaw != null && Number.isFinite(avgEfRaw) ? Math.round(avgEfRaw * 100) / 100 : null,
+    easyPct,
+    status8020: classifyWeekly8020(weekWorkouts.length, easyPct),
+  };
+}
+
+/**
+ * Ringkasan Tren Mingguan berbasis blok kalender Senin–Minggu:
+ * - `currentWeek`: minggu berjalan (`isPartial: true` bila belum melewati Minggu 23:59:59.999)
+ * - `previousWeek`: 1 minggu penuh sebelumnya
+ * - `avg4Weeks`: rata-rata dari 4 minggu penuh sebelumnya, dibagi jumlah minggu aktif
+ *   (`activeWeeksCount`) agar bebas bias nol dan bebas pembagian nol/`NaN`.
+ */
+export function computeWeeklyTrendSummary(
+  workouts: ReadonlyArray<Workout>,
+  now = Date.now(),
+): WeeklyTrendSummary {
+  const safeNow = Number.isFinite(now) ? now : Date.now();
+  const currentWeekStart = startOfWeekMondayMs(safeNow);
+  const prevWeekStart = shiftWeekMondayMs(currentWeekStart, -1);
+  const prev4Starts = [-4, -3, -2, -1].map((offset) => shiftWeekMondayMs(currentWeekStart, offset));
+
+  const buckets = new Map<number, Workout[]>();
+  for (const w of workouts) {
+    if (!isValidRunWorkout(w, safeNow)) continue;
+    const wk = startOfWeekMondayMs(w.date);
+    const list = buckets.get(wk);
+    if (list) {
+      list.push(w);
+    } else {
+      buckets.set(wk, [w]);
+    }
+  }
+
+  const currentWeek = summarizeWeekBlock(buckets.get(currentWeekStart) ?? [], currentWeekStart, safeNow);
+  const previousWeek = summarizeWeekBlock(buckets.get(prevWeekStart) ?? [], prevWeekStart, safeNow);
+  const prev4Blocks = prev4Starts.map((wkStart) =>
+    summarizeWeekBlock(buckets.get(wkStart) ?? [], wkStart, safeNow),
+  );
+  const activeBlocks = prev4Blocks.filter((b) => b.sessionCount > 0);
+  const activeWeeksCount = activeBlocks.length;
+
+  let avg4Weeks: WeeklyTrendAverage4Weeks;
+  if (activeWeeksCount === 0) {
+    avg4Weeks = {
+      activeWeeksCount: 0,
+      windowWeeks: 4,
+      sessionCount: 0,
+      totalDistanceKm: 0,
+      totalDurationSec: 0,
+      easyAvgPaceSecPerKm: null,
+      easyAvgHr: null,
+      easyAvgEf: null,
+      easyPct: null,
+      status8020: 'insufficient',
+    };
+  } else {
+    const avgSessions = safeDivide(
+      activeBlocks.reduce((s, b) => s + b.sessionCount, 0),
+      activeWeeksCount,
+      0,
+    );
+    const avgDist = safeDivide(
+      activeBlocks.reduce((s, b) => s + b.totalDistanceKm, 0),
+      activeWeeksCount,
+      0,
+    );
+    const avgDur = safeDivide(
+      activeBlocks.reduce((s, b) => s + b.totalDurationSec, 0),
+      activeWeeksCount,
+      0,
+    );
+    const paceVals = activeBlocks
+      .map((b) => b.easyAvgPaceSecPerKm)
+      .filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
+    const hrVals = activeBlocks
+      .map((b) => b.easyAvgHr)
+      .filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
+    const efVals = activeBlocks
+      .map((b) => b.easyAvgEf)
+      .filter((v): v is number => v != null && Number.isFinite(v) && v > 0);
+    const pctVals = activeBlocks
+      .map((b) => b.easyPct)
+      .filter((v): v is number => v != null && Number.isFinite(v));
+
+    const avgEasyPace = avgNums(paceVals);
+    const avgEasyHr = avgNums(hrVals);
+    const avgEasyEf = avgNums(efVals);
+    const avgEasyPctRaw = avgNums(pctVals);
+    const avgEasyPct =
+      avgEasyPctRaw != null && Number.isFinite(avgEasyPctRaw) ? Math.round(avgEasyPctRaw) : null;
+    const totalSessionsInActive = activeBlocks.reduce((s, b) => s + b.sessionCount, 0);
+
+    avg4Weeks = {
+      activeWeeksCount,
+      windowWeeks: 4,
+      sessionCount: Math.round(avgSessions * 10) / 10,
+      totalDistanceKm: Math.round(avgDist * 100) / 100,
+      totalDurationSec: Math.round(avgDur),
+      easyAvgPaceSecPerKm:
+        avgEasyPace != null && Number.isFinite(avgEasyPace) ? Math.round(avgEasyPace) : null,
+      easyAvgHr: avgEasyHr != null && Number.isFinite(avgEasyHr) ? Math.round(avgEasyHr) : null,
+      easyAvgEf: avgEasyEf != null && Number.isFinite(avgEasyEf) ? Math.round(avgEasyEf * 100) / 100 : null,
+      easyPct: avgEasyPct,
+      status8020: classifyWeekly8020(totalSessionsInActive, avgEasyPct),
+    };
+  }
+
+  const distanceDeltaKm =
+    currentWeek.sessionCount > 0 && previousWeek.sessionCount > 0
+      ? Math.round((currentWeek.totalDistanceKm - previousWeek.totalDistanceKm) * 10) / 10
+      : null;
+  const easyPaceDeltaSec =
+    currentWeek.easyAvgPaceSecPerKm != null && previousWeek.easyAvgPaceSecPerKm != null
+      ? currentWeek.easyAvgPaceSecPerKm - previousWeek.easyAvgPaceSecPerKm
+      : null;
+  const easyHrDeltaBpm =
+    currentWeek.easyAvgHr != null && previousWeek.easyAvgHr != null
+      ? currentWeek.easyAvgHr - previousWeek.easyAvgHr
+      : null;
+
+  return {
+    hasData:
+      currentWeek.sessionCount > 0 || previousWeek.sessionCount > 0 || activeWeeksCount > 0,
+    currentWeek,
+    previousWeek,
+    avg4Weeks,
+    deltas: {
+      distanceDeltaKm,
+      easyPaceDeltaSec,
+      easyHrDeltaBpm,
+    },
+  };
+}
+

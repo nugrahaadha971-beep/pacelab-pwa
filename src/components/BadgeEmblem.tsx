@@ -42,9 +42,9 @@ export const TIER_THEME: Record<AchievementTierLevel, TierVisualTheme> = {
   0: {
     rim: 'bg-zinc-800/90',
     plate: 'bg-zinc-900/95',
-    icon: 'text-zinc-600',
+    icon: 'text-zinc-400',
     glow: 'opacity-75 grayscale',
-    cardBorder: 'border-white/[0.06] bg-zinc-900/80 hover:border-white/15',
+    cardBorder: 'border-white/[0.08] bg-zinc-900/80 hover:border-white/15',
     pill: 'border-zinc-700/70 bg-zinc-800/80 text-zinc-400',
     bar: 'bg-zinc-500',
     textAccent: 'text-zinc-400',
@@ -83,15 +83,15 @@ export const TIER_THEME: Record<AchievementTierLevel, TierVisualTheme> = {
     textAccent: 'text-yellow-300',
   },
   4: {
-    rim: 'bg-gradient-to-br from-[#ECFCCB] via-[#A3E635] to-[#4D7C0F]',
+    rim: 'bg-gradient-to-br from-[#ECFCCB] via-accent to-[#4D7C0F]',
     plate: 'bg-gradient-to-b from-[#1F2C14] via-[#141911] to-[#0B0E0A]',
-    icon: 'text-[#A3E635] drop-shadow-[0_0_10px_rgba(163,230,53,0.55)]',
-    glow: 'shadow-[0_0_20px_rgba(163,230,53,0.35)]',
+    icon: 'text-accent drop-shadow-[0_0_10px_rgba(198,244,50,0.55)]',
+    glow: 'shadow-[0_0_20px_rgba(198,244,50,0.35)]',
     cardBorder:
-      'border-[#A3E635]/55 bg-gradient-to-b from-[#1B2315] via-[#141813] to-[#111315] shadow-[0_0_20px_rgba(163,230,53,0.14)] hover:border-[#A3E635]/85',
-    pill: 'border-[#A3E635]/50 bg-[#A3E635]/15 text-[#A3E635]',
-    bar: 'bg-[#A3E635]',
-    textAccent: 'text-[#A3E635]',
+      'border-accent/55 bg-gradient-to-b from-[#1B2315] via-[#141813] to-[#111315] shadow-[0_0_20px_rgba(198,244,50,0.14)] hover:border-accent/85',
+    pill: 'border-accent/50 bg-accent/15 text-accent',
+    bar: 'bg-accent',
+    textAccent: 'text-accent',
   },
 };
 
@@ -174,7 +174,7 @@ export default function BadgeEmblem({
       {!isUnlocked && (
         <span
           aria-hidden
-          className={`absolute flex items-center justify-center rounded-full border border-zinc-700 bg-[#111315] text-zinc-500 ${cfg.lockBadge}`}
+          className={`absolute flex items-center justify-center rounded-full border border-zinc-700 bg-[#111315] text-zinc-400 ${cfg.lockBadge}`}
         >
           <Lock size={cfg.lockIcon} strokeWidth={2.4} />
         </span>

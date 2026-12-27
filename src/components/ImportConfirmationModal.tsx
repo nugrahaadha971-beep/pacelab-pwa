@@ -53,7 +53,7 @@ function badgeClass(label: DetectionBadgeLabel): string {
     case 'Perlu Cek':
       return 'border-rose-500/45 bg-rose-500/15 text-rose-300';
     default:
-      return 'border-[#A3E635]/40 bg-[#A3E635]/15 text-[#BEF264]';
+      return 'border-accent/40 bg-accent/15 text-accent';
   }
 }
 
@@ -80,10 +80,10 @@ function MissingHrRpePicker({
               role="radio"
               aria-checked={on}
               onClick={() => onChange(n)}
-              className={`min-h-[44px] rounded-xl border font-mono text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`min-h-[44px] rounded-xl border font-mono text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 on
-                  ? 'border-transparent bg-[#BEF264] text-[#09090B]'
-                  : 'border-white/10 bg-[#121215] text-zinc-200 hover:border-white/25'
+                  ? 'border-transparent bg-accent text-[#09090B]'
+                  : 'border-white/15 bg-[#121215] text-zinc-200 hover:border-white/25'
               }`}
             >
               {n}
@@ -140,14 +140,14 @@ export default function ImportConfirmationModal({
           type="button"
           onClick={onCancel}
           disabled={saving}
-          className="min-h-[48px] flex-1 rounded-2xl border border-white/15 bg-[#18181D] px-4 py-2 font-display text-sm font-bold text-zinc-200 transition hover:border-white/30 hover:text-white disabled:opacity-50"
+          className="min-h-[48px] flex-1 rounded-2xl border border-white/15 bg-[#18181D] px-4 py-2 font-display text-sm font-bold text-zinc-200 transition hover:border-white/25 hover:text-white disabled:opacity-50"
         >
           Batal
         </button>
         <div className="flex-[1.6]">
           <PrimaryButton type="button" onClick={onConfirm} disabled={saving || hasMissingRpe || items.length === 0}>
             {saving
-              ? 'Menyimpan...'
+              ? 'Menyimpan…'
               : isBatch
                 ? `Konfirmasi & Simpan Semua (${items.length})`
                 : 'Simpan Sesi'}
@@ -191,9 +191,9 @@ export default function ImportConfirmationModal({
           return (
             <div className="space-y-4">
               {/* Header file & badge deteksi */}
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#18181D] px-3.5 py-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/15 bg-[#18181D] px-3.5 py-3">
                 <div className="flex min-w-0 items-center gap-2.5">
-                  <FileText size={18} className="shrink-0 text-[#BEF264]" aria-hidden />
+                  <FileText size={18} className="shrink-0 text-accent" aria-hidden />
                   <div className="min-w-0">
                     <div className="truncate text-sm font-semibold text-white">{item.fileName}</div>
                     <div className="text-xs text-zinc-400">
@@ -208,37 +208,37 @@ export default function ImportConfirmationModal({
 
               {/* Ringkasan metrik sesi */}
               <div className="grid grid-cols-3 gap-2">
-                <div className="rounded-2xl border border-white/10 bg-[#18181D] p-3">
+                <div className="rounded-2xl border border-white/15 bg-[#18181D] p-3">
                   <div className="text-[11px] font-medium text-zinc-400">Jarak</div>
                   <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-white">
                     {draft.distanceKm.toFixed(2)} <span className="text-xs font-normal text-zinc-400">km</span>
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/10 bg-[#18181D] p-3">
+                <div className="rounded-2xl border border-white/15 bg-[#18181D] p-3">
                   <div className="text-[11px] font-medium text-zinc-400">Durasi</div>
                   <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-white">
                     {fmtHms(draft.durationSec)}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/10 bg-[#18181D] p-3">
+                <div className="rounded-2xl border border-white/15 bg-[#18181D] p-3">
                   <div className="text-[11px] font-medium text-zinc-400">Pace rata-rata</div>
                   <div className="mt-0.5 font-mono text-base font-bold tabular-nums text-white">
                     {fmtPace(draft.avgPaceSecPerKm)} <span className="text-xs font-normal text-zinc-400">/km</span>
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/10 bg-[#18181D] p-3">
+                <div className="rounded-2xl border border-white/15 bg-[#18181D] p-3">
                   <div className="text-[11px] font-medium text-zinc-400">HR rata-rata</div>
                   <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-white">
                     {draft.avgHr != null ? `${Math.round(draft.avgHr)} bpm` : 'Tanpa HR'}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/10 bg-[#18181D] p-3">
+                <div className="rounded-2xl border border-white/15 bg-[#18181D] p-3">
                   <div className="text-[11px] font-medium text-zinc-400">Kadens</div>
                   <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-white">
                     {draft.avgCadence != null ? `${Math.round(draft.avgCadence)} spm` : '–'}
                   </div>
                 </div>
-                <div className="rounded-2xl border border-white/10 bg-[#18181D] p-3">
+                <div className="rounded-2xl border border-white/15 bg-[#18181D] p-3">
                   <div className="text-[11px] font-medium text-zinc-400">Elevasi</div>
                   <div className="mt-0.5 font-mono text-sm font-bold tabular-nums text-white">
                     {draft.elevationGain != null ? `+${Math.round(draft.elevationGain)} m` : '–'}
@@ -289,10 +289,10 @@ export default function ImportConfirmationModal({
                     role="radio"
                     aria-checked={!isWalkSelected}
                     onClick={() => setAsRun(item)}
-                    className={`flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                    className={`flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       !isWalkSelected
-                        ? 'border-[#BEF264]/70 bg-[#BEF264]/15 text-[#BEF264]'
-                        : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/25'
+                        ? 'border-accent/70 bg-accent/15 text-accent'
+                        : 'border-white/15 bg-[#18181D] text-zinc-300 hover:border-white/25'
                     }`}
                   >
                     <Timer size={16} aria-hidden />
@@ -306,7 +306,7 @@ export default function ImportConfirmationModal({
                     className={`flex min-h-[48px] items-center justify-center gap-2 rounded-2xl border px-3 py-2 text-sm font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-300 ${
                       isWalkSelected
                         ? 'border-amber-400/70 bg-amber-400/15 text-amber-300'
-                        : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/25'
+                        : 'border-white/15 bg-[#18181D] text-zinc-300 hover:border-white/25'
                     }`}
                   >
                     <Footprints size={16} aria-hidden />
@@ -315,7 +315,7 @@ export default function ImportConfirmationModal({
                 </div>
 
                 {!isWalkSelected ? (
-                  <div className="rounded-2xl border border-white/10 bg-[#18181D] p-3">
+                  <div className="rounded-2xl border border-white/15 bg-[#18181D] p-3">
                     <div className="mb-2 text-xs font-medium text-zinc-400">Sub-tipe sesi lari</div>
                     <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3" role="radiogroup" aria-label="Sub-tipe lari">
                       {RUN_SUBTYPES.map((sub) => {
@@ -327,10 +327,10 @@ export default function ImportConfirmationModal({
                             role="radio"
                             aria-checked={active}
                             onClick={() => setAsRun(item, sub.id)}
-                            className={`min-h-[44px] rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                            className={`min-h-[44px] rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                               active
-                                ? 'border-[#BEF264]/70 bg-[#BEF264] text-[#09090B]'
-                                : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                                ? 'border-accent/70 bg-accent text-[#09090B]'
+                                : 'border-white/15 bg-[#121215] text-zinc-300 hover:border-white/25'
                             }`}
                           >
                             {sub.label}
@@ -340,7 +340,7 @@ export default function ImportConfirmationModal({
                     </div>
                   </div>
                 ) : (
-                  <div className="flex items-start gap-2 rounded-2xl border border-white/10 bg-[#18181D] px-3.5 py-2.5 text-xs text-zinc-300">
+                  <div className="flex items-start gap-2 rounded-2xl border border-white/15 bg-[#18181D] px-3.5 py-2.5 text-xs text-zinc-300">
                     <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-amber-300" aria-hidden />
                     <span>
                       Disimpan sebagai <strong>Jalan Kaki (Walk)</strong>: beban TRIMP & ACWR tetap tercatat, sementara tren pace lari, EF, prediksi lomba, dan badge lari tetap bersih.
@@ -360,7 +360,7 @@ export default function ImportConfirmationModal({
         })() : (
           /* Batch Upload Preview List */
           <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#18181D] px-3.5 py-2.5 text-xs text-zinc-300">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/15 bg-[#18181D] px-3.5 py-2.5 text-xs text-zinc-300">
               <span>
                 <strong className="text-white">{items.length}</strong> berkas siap dikonfirmasi
               </span>
@@ -377,12 +377,12 @@ export default function ImportConfirmationModal({
                 return (
                   <div
                     key={item.id}
-                    className="space-y-2.5 rounded-2xl border border-white/10 bg-[#18181D] p-3.5"
+                    className="space-y-2.5 rounded-2xl border border-white/15 bg-[#18181D] p-3.5"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-300">
+                          <span className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[11px] font-bold text-zinc-300">
                             {draft.source.toUpperCase()}
                           </span>
                           <span className="truncate text-sm font-semibold text-white">{item.fileName}</span>
@@ -413,8 +413,8 @@ export default function ImportConfirmationModal({
                           onClick={() => setAsRun(item)}
                           className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-bold transition ${
                             !isWalkSelected
-                              ? 'border-[#BEF264]/70 bg-[#BEF264]/15 text-[#BEF264]'
-                              : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                              ? 'border-accent/70 bg-accent/15 text-accent'
+                              : 'border-white/15 bg-[#121215] text-zinc-300 hover:border-white/25'
                           }`}
                         >
                           Lari
@@ -427,7 +427,7 @@ export default function ImportConfirmationModal({
                           className={`min-h-[44px] rounded-xl border px-2.5 text-xs font-bold transition ${
                             isWalkSelected
                               ? 'border-amber-400/70 bg-amber-400/15 text-amber-300'
-                              : 'border-white/10 bg-[#121215] text-zinc-300 hover:border-white/25'
+                              : 'border-white/15 bg-[#121215] text-zinc-300 hover:border-white/25'
                           }`}
                         >
                           Jalan Kaki
@@ -439,7 +439,7 @@ export default function ImportConfirmationModal({
                           aria-label={`Sub-tipe lari untuk ${item.fileName}`}
                           value={item.selectedType}
                           onChange={(e) => setAsRun(item, e.target.value as RunningWorkoutType)}
-                          className="min-h-[44px] rounded-xl border border-white/10 bg-[#121215] px-2.5 text-xs font-semibold text-white focus:border-[#BEF264] focus:outline-none"
+                          className="min-h-[44px] rounded-xl border border-white/15 bg-[#121215] px-2.5 text-xs font-semibold text-white focus:border-accent focus:outline-none"
                         >
                           {RUN_SUBTYPES.map((sub) => (
                             <option key={sub.id} value={sub.id}>

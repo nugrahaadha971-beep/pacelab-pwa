@@ -172,7 +172,7 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
         aria-modal="true"
         aria-labelledby="target-race-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/10 bg-[#121215] shadow-2xl sm:rounded-3xl"
+        className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl"
       >
         <div className="shrink-0 px-5 pt-3 pb-3 sm:pt-5">
           <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-[#27272E] sm:hidden" />
@@ -189,7 +189,7 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
               type="button"
               onClick={onClose}
               aria-label="Tutup pengatur target lomba"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X size={20} aria-hidden />
             </button>
@@ -209,13 +209,13 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
                       type="button"
                       aria-pressed={active}
                       onClick={() => setChoice(d.id)}
-                      className={`flex min-h-[44px] flex-col items-start justify-center rounded-2xl border px-3.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                      className={`flex min-h-[44px] flex-col items-start justify-center rounded-2xl border px-3.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         active
-                          ? 'border-[#BEF264] bg-[#BEF264]/15 text-white'
-                          : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/20 hover:text-white'
+                          ? 'border-accent bg-accent/15 text-white'
+                          : 'border-white/15 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
                       }`}
                     >
-                      <span className={`font-display text-xs font-bold ${active ? 'text-[#BEF264]' : 'text-zinc-100'}`}>
+                      <span className={`font-display text-xs font-bold ${active ? 'text-accent' : 'text-zinc-100'}`}>
                         {d.label}
                       </span>
                       <span className="font-mono text-[11px] tabular-nums text-zinc-400">{d.sub}</span>
@@ -227,16 +227,16 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
                   type="button"
                   aria-pressed={choice === 'custom'}
                   onClick={() => setChoice('custom')}
-                  className={`col-span-2 flex min-h-[44px] flex-col items-start justify-center rounded-2xl border px-3.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  className={`col-span-2 flex min-h-[44px] flex-col items-start justify-center rounded-2xl border px-3.5 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     choice === 'custom'
-                      ? 'border-[#BEF264] bg-[#BEF264]/15 text-white'
-                      : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/20 hover:text-white'
+                      ? 'border-accent bg-accent/15 text-white'
+                      : 'border-white/15 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
                   }`}
                 >
-                  <span className={`font-display text-xs font-bold ${choice === 'custom' ? 'text-[#BEF264]' : 'text-zinc-100'}`}>
+                  <span className={`font-display text-xs font-bold ${choice === 'custom' ? 'text-accent' : 'text-zinc-100'}`}>
                     Kustom
                   </span>
-                  <span className="font-mono text-[11px] text-zinc-400">Input km manual</span>
+                  <span className="font-sans text-[11px] text-zinc-400">Input km manual</span>
                 </button>
               </div>
 
@@ -271,7 +271,7 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
                       setExplicitClearDate(true);
                       setErrs((prev) => ({ ...prev, raceDate: undefined }));
                     }}
-                    className="text-xs font-semibold text-rose-400 transition hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="text-xs font-semibold text-rose-400 transition hover:text-rose-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     Hapus tanggal
                   </button>
@@ -290,7 +290,7 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
                 aria-invalid={errs.raceDate ? true : undefined}
                 aria-describedby="target-race-date-msg"
                 className={`min-h-[44px] w-full rounded-2xl border bg-[#18181D] px-3.5 text-sm text-white [color-scheme:dark] focus:outline-none ${
-                  errs.raceDate ? 'border-rose-500' : 'border-white/10 focus:border-[#BEF264]'
+                  errs.raceDate ? 'border-rose-500' : 'border-white/15 focus:border-accent'
                 }`}
               />
               {errs.raceDate ? (
@@ -306,7 +306,7 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
                       setRaceDateIso(formatRaceDateInput(profile.targetRaceDate));
                       setExplicitClearDate(false);
                     }}
-                    className="font-semibold underline underline-offset-2 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="font-semibold underline underline-offset-2 hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     Batal hapus
                   </button>
@@ -345,7 +345,7 @@ export default function TargetRaceModal({ profile, onClose, onSaved }: TargetRac
             )}
           </div>
 
-          <div className="shrink-0 border-t border-white/10 bg-[#121215] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
+          <div className="shrink-0 border-t border-white/15 bg-[#121215] px-5 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))]">
             <div className="flex items-center gap-2.5">
               <Button variant="secondary" block={false} onClick={onClose} className="flex-1">
                 Batal

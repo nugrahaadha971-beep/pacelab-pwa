@@ -74,7 +74,9 @@ export interface ScheduleSessionMeta {
   completedWorkoutId?: string;
   completedAt?: number;
   rescheduledFromDate?: IsoDate;
+  originalDate?: IsoDate;
   manualLocked?: boolean;
+  contentLocked?: boolean;
   /** Menandai pengguna sengaja melepas centang "Selesai" agar tidak langsung di-override ulang oleh kalkulasi otomatis. */
   manualUnchecked?: boolean;
   sleepAdaptation?: SleepAdaptationMeta;
@@ -118,8 +120,10 @@ export interface PlanSession {
   completedWorkoutId?: string;
   completedAt?: number;
   rescheduledFromDate?: IsoDate;
+  originalDate?: IsoDate;
   // Pengunci edit manual & metadata adaptasi tidur (Skema B+C+D)
   manualLocked?: boolean;
+  contentLocked?: boolean;
   sleepAdaptation?: SleepAdaptationMeta;
   // Integrasi checkpoint Time Trial / Gladi Resik (opsional, backward-compatible)
   checkpointRole?: CheckpointRole;
@@ -197,7 +201,11 @@ export interface CustomSessionInput {
   steps?: string[];
   structuredSteps?: WorkoutBlock[];
   note?: string;
+  status?: ScheduleStatus;
+  rescheduledFromDate?: IsoDate;
+  originalDate?: IsoDate;
   manualLocked?: boolean;
+  contentLocked?: boolean;
   sleepAdaptation?: SleepAdaptationMeta;
   checkpointRole?: CheckpointRole;
   checkpointContinuous?: boolean;
@@ -316,7 +324,11 @@ export function buildCustomSessionRecord(input: CustomSessionInput, fallbackId: 
     hr,
     ...(pace ? { pace } : {}),
     ...(note ? { note } : {}),
+    ...(input.status ? { status: input.status } : {}),
+    ...(input.rescheduledFromDate ? { rescheduledFromDate: input.rescheduledFromDate } : {}),
+    ...(input.originalDate ? { originalDate: input.originalDate } : {}),
     ...(input.manualLocked ? { manualLocked: true } : {}),
+    ...(typeof input.contentLocked === 'boolean' ? { contentLocked: input.contentLocked } : {}),
     ...(input.sleepAdaptation ? { sleepAdaptation: input.sleepAdaptation } : {}),
     ...(input.checkpointRole ? { checkpointRole: input.checkpointRole } : {}),
     ...(input.checkpointRole && input.checkpointContinuous !== undefined

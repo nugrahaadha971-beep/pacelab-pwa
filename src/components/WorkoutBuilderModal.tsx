@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
@@ -100,6 +100,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
     | { scope: 'step'; repeatId: string; activeId: string }
     | null
   >(null);
+  const initialContentKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -164,19 +165,64 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
       inferClosestZone(initialData?.hr, maxHr, restingHr, fallbackZone);
     setCompactZone(initZone);
 
-    setBlocks(
-      structuredClone(
-        structured && structured.length > 0
-          ? structured
-          : WORKOUT_PRESETS.norwegian4x4.blocks,
-      ),
+    const initBlocks: WorkoutBlock[] = structuredClone(
+      structured && structured.length > 0
+        ? structured
+        : WORKOUT_PRESETS.norwegian4x4.blocks,
     );
+    setBlocks(initBlocks);
     setEditingStepId(null);
     setPaceMinDraft({});
     setPaceMaxDraft({});
     setStepDrafts({});
-    setNotes(initialData?.notes ?? '');
+    const initNotes = initialData?.notes ?? '';
+    setNotes(initNotes);
     setDragState(null);
+
+    if (initialData) {
+      const initPace =
+        initialData.pace && initialData.pace[0] > 0 && initialData.pace[1] > 0
+          ? Math.round((initialData.pace[0] + initialData.pace[1]) / 2)
+          : initialData.distanceKm &&
+              initialData.distanceKm > 0 &&
+              initialData.durationMin &&
+              initialData.durationMin > 0 &&
+              Number.isFinite((initialData.durationMin * 60) / initialData.distanceKm) &&
+              (initialData.durationMin * 60) / initialData.distanceKm >= 150 &&
+              (initialData.durationMin * 60) / initialData.distanceKm <= 1200
+            ? Math.round((initialData.durationMin * 60) / initialData.distanceKm)
+            : 390;
+      const initEffectiveBlocks: WorkoutBlock[] = shouldExpand
+        ? initBlocks
+        : [
+            {
+              id: 'compact-1',
+              type: 'step',
+              kind: 'run',
+              durationType: initMode,
+              durationValue:
+                initMode === 'time'
+                  ? Math.max(5, Math.round(initSec))
+                  : Math.max(100, Math.round(initKm * 1000)),
+              targetType: 'hr_zone',
+              hrZone: initZone,
+            },
+          ];
+      const initSummary = summarizeWorkout(initEffectiveBlocks, maxHr, restingHr, initPace);
+      initialContentKeyRef.current = JSON.stringify({
+        category: nextCat,
+        title: nextTitle.trim() || DEFAULT_TITLE_BY_CATEGORY[nextCat],
+        durationMin: initSummary.durationMin,
+        distanceKm: initSummary.distanceKm,
+        hrRange: initSummary.hrRange,
+        paceRange: initSummary.paceRange,
+        steps: initSummary.steps,
+        structuredSteps: initEffectiveBlocks,
+        notes: initNotes.trim(),
+      });
+    } else {
+      initialContentKeyRef.current = null;
+    }
   }, [isOpen, initialData, initialDate, maxHr, restingHr]);
 
   const compactSingleBlock = useMemo<SingleStep>(
@@ -513,7 +559,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
               type="button"
               onClick={onClose}
               aria-label="Tutup modal"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X size={18} strokeWidth={1.75} aria-hidden />
             </button>
@@ -534,7 +580,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 onChange={(e) => setDate(e.target.value)}
                 className="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0 [color-scheme:dark]"
               />
-              <div className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-sm font-medium tabular-nums text-zinc-100 peer-focus-visible:border-[#C6F432] peer-focus-visible:ring-2 peer-focus-visible:ring-[#C6F432]/35">
+              <div className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-sm font-medium tabular-nums text-zinc-100 peer-focus-visible:border-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent/35">
                 <span>{displayDate}</span>
                 <CalendarDays size={16} strokeWidth={1.75} className="shrink-0 text-zinc-400" aria-hidden />
               </div>
@@ -557,10 +603,10 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                   type="button"
                   aria-pressed={category === val}
                   onClick={() => handleSelectCategory(val)}
-                  className={`min-h-[44px] whitespace-nowrap rounded-xl border text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  className={`min-h-[44px] whitespace-nowrap rounded-xl border text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     category === val
-                      ? 'border-[#BEF264] bg-[#BEF264] text-[#09090B]'
-                      : 'border-white/10 bg-[#18181D] text-zinc-300'
+                      ? 'border-accent bg-accent text-[#09090B]'
+                      : 'border-white/15 bg-[#18181D] text-zinc-300'
                   }`}
                 >
                   {lbl}
@@ -576,7 +622,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Mis. Easy Run Pagi"
-              className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#18181D] px-3 text-sm text-zinc-100 focus:border-[#BEF264] focus:outline-none focus:ring-2 focus:ring-[#BEF264]/35"
+              className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#18181D] px-3 text-sm text-zinc-100 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/35"
             />
           </label>
 
@@ -586,14 +632,14 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
               <div className="space-y-2 text-xs">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-semibold text-zinc-400">Target Durasi atau Jarak</span>
-                  <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/10 bg-[#18181D] p-0.5">
+                  <div className="grid grid-cols-2 gap-1 rounded-xl border border-white/15 bg-[#18181D] p-0.5">
                     <button
                       type="button"
                       aria-pressed={compactDurMode === 'time'}
                       onClick={() => setCompactDurMode('time')}
-                      className={`min-h-[34px] whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition ${
+                      className={`min-h-[44px] whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition ${
                         compactDurMode === 'time'
-                          ? 'bg-[#BEF264] text-[#09090B]'
+                          ? 'bg-accent text-[#09090B]'
                           : 'text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
@@ -603,9 +649,9 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                       type="button"
                       aria-pressed={compactDurMode === 'distance'}
                       onClick={() => setCompactDurMode('distance')}
-                      className={`min-h-[34px] whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition ${
+                      className={`min-h-[44px] whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition ${
                         compactDurMode === 'distance'
-                          ? 'bg-[#BEF264] text-[#09090B]'
+                          ? 'bg-accent text-[#09090B]'
                           : 'text-zinc-400 hover:text-zinc-200'
                       }`}
                     >
@@ -625,7 +671,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                         value={compactMinStr}
                         onChange={(e) => setCompactMinStr(e.target.value)}
                         onBlur={commitCompactTime}
-                        className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-sm tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+                        className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#18181D] px-3 font-mono text-sm tabular-nums text-zinc-100 focus:border-accent focus:outline-none"
                       />
                     </label>
                     <label className="space-y-1">
@@ -638,7 +684,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                         value={compactSecStr}
                         onChange={(e) => setCompactSecStr(e.target.value)}
                         onBlur={commitCompactTime}
-                        className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-sm tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+                        className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#18181D] px-3 font-mono text-sm tabular-nums text-zinc-100 focus:border-accent focus:outline-none"
                       />
                     </label>
                   </div>
@@ -653,7 +699,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                       value={compactKmStr}
                       onChange={(e) => setCompactKmStr(e.target.value)}
                       onBlur={commitCompactKm}
-                      className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-sm tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+                      className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#18181D] px-3 font-mono text-sm tabular-nums text-zinc-100 focus:border-accent focus:outline-none"
                     />
                   </label>
                 )}
@@ -671,14 +717,14 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setCompactZone(z)}
-                        className={`min-h-[44px] rounded-xl border py-1.5 font-mono text-[11px] font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                        className={`min-h-[44px] rounded-xl border py-1.5 font-mono text-[11px] font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                           active
-                            ? 'border-[#BEF264] bg-[#BEF264] text-[#09090B]'
-                            : 'border-white/10 bg-[#18181D] text-zinc-300'
+                            ? 'border-accent bg-accent text-[#09090B]'
+                            : 'border-white/15 bg-[#18181D] text-zinc-300'
                         }`}
                       >
                         Z{z}
-                        <span className="block text-[9px] font-medium opacity-85">
+                        <span className="block text-[11px] font-medium opacity-85">
                           {min}-{max}
                         </span>
                       </button>
@@ -690,7 +736,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => setBuilderOpen(true)}
-                className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/10 bg-[#18181D] px-3.5 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="flex min-h-[44px] w-full items-center justify-between rounded-xl border border-white/15 bg-[#18181D] px-3.5 text-xs font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <span>Atur Blok Interval / Langkah Garmin</span>
                 <ChevronDown size={15} strokeWidth={1.75} aria-hidden />
@@ -724,7 +770,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                     key={key}
                     type="button"
                     onClick={() => applyPreset(key)}
-                    className="min-h-[44px] rounded-xl border border-white/10 bg-[#18181D] px-3 py-2 text-left text-xs font-semibold text-zinc-100 transition hover:border-[#BEF264]/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="min-h-[44px] rounded-xl border border-white/15 bg-[#18181D] px-3 py-2 text-left text-xs font-semibold text-zinc-100 transition hover:border-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     {label}
                   </button>
@@ -764,7 +810,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                       data-block-id={block.id}
                       className={`space-y-2 rounded-xl border p-2.5 transition-colors ${
                         dragState?.scope === 'block' && dragState.activeId === block.id
-                          ? 'border-[#BEF264] bg-sky-400/[0.08] ring-1 ring-[#BEF264]/40'
+                          ? 'border-accent bg-sky-400/[0.08] ring-1 ring-accent/40'
                           : 'border-sky-400/30 bg-sky-400/[0.04]'
                       }`}
                     >
@@ -775,7 +821,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                             aria-label="Seret untuk mengurutkan blok Repeat"
                             title="Seret untuk mengurutkan"
                             {...makeBlockDragHandleProps(block.id)}
-                            className="flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                            className="flex h-11 w-8 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-200 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-11"
                           >
                             <GripVertical size={15} strokeWidth={1.75} aria-hidden />
                           </button>
@@ -794,7 +840,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                                 ),
                               )
                             }
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[#18181D] font-bold text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                            className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 bg-[#18181D] font-bold text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             −
                           </button>
@@ -810,7 +856,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                                 ),
                               )
                             }
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 bg-[#18181D] font-bold text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                            className="flex h-11 w-11 items-center justify-center rounded-lg border border-white/15 bg-[#18181D] font-bold text-zinc-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                           >
                             +
                           </button>
@@ -825,7 +871,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                             disabled={blockIdx === 0}
                             aria-label="Pindahkan blok Repeat ke atas"
                             title="Pindah ke atas"
-                            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                            className="flex h-11 w-10 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-11"
                           >
                             <ArrowUp size={14} strokeWidth={1.75} aria-hidden />
                           </button>
@@ -837,7 +883,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                             disabled={blockIdx === blocks.length - 1}
                             aria-label="Pindahkan blok Repeat ke bawah"
                             title="Pindah ke bawah"
-                            className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                            className="flex h-11 w-10 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-11"
                           >
                             <ArrowDown size={14} strokeWidth={1.75} aria-hidden />
                           </button>
@@ -845,7 +891,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                             type="button"
                             onClick={() => removeBlock(block.id)}
                             aria-label="Hapus Blok Repeat"
-                            className="min-h-[32px] whitespace-nowrap rounded-lg px-2 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                            className="min-h-[44px] whitespace-nowrap rounded-lg px-2.5 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
                           >
                             Hapus Blok
                           </button>
@@ -900,7 +946,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={addSingleStep}
-                  className="min-h-[44px] rounded-xl border border-white/10 bg-[#18181D] text-xs font-semibold text-zinc-200 transition hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="min-h-[44px] rounded-xl border border-white/15 bg-[#18181D] text-xs font-semibold text-zinc-200 transition hover:border-white/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   + Tambah Langkah
                 </button>
@@ -916,7 +962,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
           )}
 
           {/* Catatan & Panduan Latihan */}
-          <div className="space-y-2 border-t border-white/10 pt-3 text-xs">
+          <div className="space-y-2 border-t border-white/15 pt-3 text-xs">
             <label htmlFor={`${titleId}-notes`} className="block font-semibold text-zinc-300">
               Catatan &amp; Panduan (Teknik Napas, Kadens, Postur)
             </label>
@@ -952,7 +998,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                       return trimmed ? `${prev.trimEnd()}\n${snippet}` : snippet;
                     });
                   }}
-                  className="min-h-[34px] rounded-xl border border-zinc-700/90 bg-zinc-900 px-2.5 py-1 text-[11px] font-semibold text-[#A3E635] transition hover:border-[#A3E635]/50 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#A3E635]"
+                  className="min-h-[44px] rounded-xl border border-zinc-700/90 bg-zinc-900 px-3 py-1.5 text-[11px] font-semibold text-accent transition hover:border-accent/50 hover:bg-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   {chipLabel}
                 </button>
@@ -1006,7 +1052,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 }
               }}
               placeholder="Mis. WU 8m Z2 + CD 4m Z1&#10;Teknik Napas: Pola 3:3&#10;Kadens: 175 spm, langkah pendek"
-              className="w-full rounded-xl border border-white/10 bg-[#18181D] px-3 py-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-500 focus:border-[#A3E635] focus:outline-none focus:ring-2 focus:ring-[#A3E635]/30"
+              className="w-full rounded-xl border border-white/15 bg-[#18181D] px-3 py-2.5 text-xs leading-relaxed text-zinc-100 placeholder:text-zinc-400 focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/30"
             />
           </div>
         </div>
@@ -1016,7 +1062,7 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
           <button
             type="button"
             onClick={onClose}
-            className="min-h-[44px] flex-1 rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-xs font-semibold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="min-h-[44px] flex-1 rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-xs font-semibold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Batal
           </button>
@@ -1052,21 +1098,39 @@ export const WorkoutBuilderModal: React.FC<Props> = ({
                 restingHr,
                 estimatedPaceSecPerKm,
               );
-              onSave({
-                date,
+              const finalTitle = title.trim() || DEFAULT_TITLE_BY_CATEGORY[category];
+              const finalNotes = notes.trim() || undefined;
+              const currentContentKey = JSON.stringify({
                 category,
-                title: title.trim() || DEFAULT_TITLE_BY_CATEGORY[category],
+                title: finalTitle,
                 durationMin: finalSummary.durationMin,
                 distanceKm: finalSummary.distanceKm,
                 hrRange: finalSummary.hrRange,
                 paceRange: finalSummary.paceRange,
                 steps: finalSummary.steps,
                 structuredSteps: finalBlocks,
-                notes: notes.trim() || undefined,
+                notes: finalNotes ?? '',
+              });
+              const contentModified =
+                initialContentKeyRef.current == null
+                  ? true
+                  : currentContentKey !== initialContentKeyRef.current;
+              onSave({
+                date,
+                category,
+                title: finalTitle,
+                durationMin: finalSummary.durationMin,
+                distanceKm: finalSummary.distanceKm,
+                hrRange: finalSummary.hrRange,
+                paceRange: finalSummary.paceRange,
+                steps: finalSummary.steps,
+                structuredSteps: finalBlocks,
+                notes: finalNotes,
+                contentModified,
               });
               onClose();
             }}
-            className="min-h-[44px] flex-1 rounded-xl bg-[#C6F432] text-xs font-extrabold text-[#0C0C0E] transition hover:bg-[#d2f755] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="min-h-[44px] flex-1 rounded-xl bg-accent text-xs font-extrabold text-[#0C0C0E] transition hover:bg-accent/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Simpan
           </button>

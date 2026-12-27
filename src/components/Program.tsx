@@ -46,6 +46,7 @@ import {
   getMondayIso,
   inspectAdaptiveSleepContext,
   isoFromRaceTs,
+  isSessionContentLocked,
   isSleepAdjustmentSynced,
   isValidIso,
   kindToCategory,
@@ -337,9 +338,9 @@ export default function Program({
         (s.sleepAdaptation.appliedOnDate === todayIso ||
           (s.date === todayIso && s.sleepAdaptation.appliedForDate === todayIso)),
     );
-    if (activeAdaptedToday && !activeAdaptedToday.manualLocked) return true;
+    if (activeAdaptedToday && !isSessionContentLocked(activeAdaptedToday)) return true;
     if (!todayScheduledSession || todayScheduledSession.kind === 'race') return true;
-    if (todayScheduledSession.manualLocked) return true;
+    if (isSessionContentLocked(todayScheduledSession)) return true;
     if (todayScheduledSession.sleepAdaptation) return true;
     if (!todaySleep || todaySleep === 'cukup') {
       return isSleepAdjustmentSynced(st, todayIso, todaySleep, todayScheduledSession);
@@ -723,37 +724,104 @@ export default function Program({
     steps: string[];
     structuredSteps: WorkoutBlock[];
     notes?: string;
+    contentModified?: boolean;
   }) => {
     const kind = categoryToKind(payload.category);
     if (builderState?.mode === 'edit' && builderState.session) {
       const editedSession = builderState.session;
+      const contentModified = payload.contentModified !== false;
+      const dateChanged = payload.date !== editedSession.date;
+
+      if (!contentModified && !dateChanged) {
+        setBuilderState(null);
+        return;
+      }
+
       const prevSchedule = st;
       const prevTargetRaceDate = profile.targetRaceDate;
       const raceDateChanged =
         editedSession.kind === 'race' &&
-        payload.date !== editedSession.date &&
+        dateChanged &&
         isValidIso(payload.date);
 
-      updateSchedule(
-        upsertEditedSession(
-          st,
-          editedSession,
-          {
-            date: payload.date,
-            kind,
-            name: payload.title,
-            distanceKm: payload.distanceKm,
-            durationMin: payload.durationMin,
-            hr: payload.hrRange,
-            pace: payload.paceRange,
-            steps: payload.steps,
-            structuredSteps: payload.structuredSteps,
-            note: payload.notes,
-            manualLocked: true,
-          },
-          builderState.baseIdsOnDate ?? [],
-        ),
-      );
+      const originCandidate =
+        editedSession.originalDate ??
+        editedSession.rescheduledFromDate ??
+        (dateChanged ? editedSession.date : undefined);
+      const nextOriginalDate =
+        originCandidate && originCandidate !== payload.date ? originCandidate : undefined;
+      const nextStatus =
+        editedSession.status === 'completed'
+          ? 'completed'
+          : nextOriginalDate
+            ? 'rescheduled'
+            : editedSession.status === 'rescheduled'
+              ? 'upcoming'
+              : editedSession.status;
+
+      if (!contentModified) {
+        const alreadyLocked = isSessionContentLocked(editedSession);
+        updateSchedule(
+          upsertEditedSession(
+            st,
+            editedSession,
+            {
+              date: payload.date,
+              kind: editedSession.kind,
+              name: editedSession.name,
+              distanceKm: editedSession.distanceKm,
+              durationMin: editedSession.durationMin,
+              hr: editedSession.hr,
+              pace: editedSession.pace,
+              steps: editedSession.steps,
+              structuredSteps: editedSession.structuredSteps,
+              note: editedSession.note,
+              status: nextStatus,
+              originalDate: nextOriginalDate,
+              rescheduledFromDate: nextOriginalDate,
+              contentLocked: alreadyLocked,
+              manualLocked: alreadyLocked,
+              sleepAdaptation: editedSession.sleepAdaptation,
+              checkpointRole: editedSession.checkpointRole,
+              checkpointContinuous: editedSession.checkpointContinuous,
+              checkpointId: editedSession.checkpointId,
+              sessionPattern: editedSession.sessionPattern,
+              targetCadenceSpm: editedSession.targetCadenceSpm,
+              targetRpe: editedSession.targetRpe,
+              primaryMetric: editedSession.primaryMetric,
+              ignoreHr: editedSession.ignoreHr,
+              formCues: editedSession.formCues,
+              executionTips: editedSession.executionTips,
+            },
+            builderState.baseIdsOnDate ?? [],
+          ),
+        );
+      } else {
+        updateSchedule(
+          upsertEditedSession(
+            st,
+            editedSession,
+            {
+              date: payload.date,
+              kind,
+              name: payload.title,
+              distanceKm: payload.distanceKm,
+              durationMin: payload.durationMin,
+              hr: payload.hrRange,
+              pace: payload.paceRange,
+              steps: payload.steps,
+              structuredSteps: payload.structuredSteps,
+              note: payload.notes,
+              status: nextStatus,
+              originalDate: nextOriginalDate,
+              rescheduledFromDate: nextOriginalDate,
+              contentLocked: true,
+              manualLocked: true,
+            },
+            builderState.baseIdsOnDate ?? [],
+          ),
+        );
+      }
 
       if (raceDateChanged) {
         const latest = (await db.userProfile.get('default')) ?? profile;
@@ -775,7 +843,7 @@ export default function Program({
         });
       }
 
-      if (activeProgram) {
+      if (contentModified && activeProgram) {
         const prefix = `cp-${activeProgram.id}-`;
         if (editedSession.id.startsWith(prefix)) {
           const suffix = editedSession.id.slice(prefix.length);
@@ -883,7 +951,7 @@ export default function Program({
             <h1 className="break-words font-display text-sm font-bold tracking-tight text-white sm:text-base">
               {programSummaryTitle}
             </h1>
-            <span className="inline-flex shrink-0 items-center rounded-md border border-white/[0.12] bg-white/[0.04] px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-zinc-200">
+            <span className="inline-flex shrink-0 items-center rounded-md border border-white/15 bg-white/[0.04] px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-zinc-200">
               {targetBadgeLabel}
             </span>
           </div>
@@ -896,7 +964,7 @@ export default function Program({
                 setProgramPanelOpen((v) => !v);
               }}
               aria-expanded={programPanelOpen}
-              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+              className="inline-flex min-h-[44px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <span>Atur Program</span>
               <ChevronDown
@@ -931,7 +999,7 @@ export default function Program({
                     type="button"
                     onClick={() => setBuilderPanelOpen((v) => !v)}
                     aria-expanded={builderPanelOpen}
-                    className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-2.5 text-xs font-bold text-[#BEF264] transition hover:bg-[#BEF264]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-accent/35 bg-accent/10 px-2.5 text-xs font-bold text-accent transition hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <Sparkles size={13} aria-hidden />
                     <span>{builderPanelOpen ? 'Tutup Builder' : 'Buat / Ganti Program'}</span>
@@ -944,7 +1012,7 @@ export default function Program({
                     setProgramError(null);
                     setProgramModalState({ open: true, initialProgram: null });
                   }}
-                  className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 transition hover:border-white/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Plus size={13} aria-hidden />
                   <span>Buat Program Sendiri</span>
@@ -953,7 +1021,7 @@ export default function Program({
                 <button
                   type="button"
                   onClick={() => importInputRef.current?.click()}
-                  className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 transition hover:border-white/30 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <Upload size={13} aria-hidden />
                   <span>Impor JSON</span>
@@ -962,14 +1030,14 @@ export default function Program({
             </div>
 
             {activeProgram ? (
-              <div className="space-y-3 rounded-xl border border-[#C6F432]/25 bg-[#0C0C0E] p-3.5 text-xs">
+              <div className="space-y-3 rounded-xl border border-accent/25 bg-[#0C0C0E] p-3.5 text-xs">
                 <div className="space-y-1">
                   <div className="break-words font-display text-sm font-semibold leading-snug text-white">
                     {activeProgram.name}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs tabular-nums text-zinc-400">
                     <span>
-                      {activeProgram.totalWeeks} mgg · Mulai {activeProgram.startDate}
+                      {activeProgram.totalWeeks} minggu · Mulai {activeProgram.startDate}
                     </span>
                     {activeProgram.generatorConfig?.mode === 'focus_block' ? (
                       <span>· Blok Fokus Mandiri</span>
@@ -977,7 +1045,7 @@ export default function Program({
                       <button
                         type="button"
                         onClick={() => setTargetModalOpen(true)}
-                        className="text-left font-medium text-[#C6F432] transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                        className="text-left font-medium text-accent transition hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                       >
                         · Target {distanceTitle} {formatDayMonthYear(validRaceIso)}
                       </button>
@@ -990,7 +1058,7 @@ export default function Program({
                     type="button"
                     onClick={() => setReportModalOpen(true)}
                     aria-label={`Lihat laporan ${activeProgram.name}`}
-                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#151518] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                    className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/[0.08] bg-[#151518] px-3.5 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <FileBarChart2 size={14} strokeWidth={1.75} aria-hidden />
                     <span>Laporan</span>
@@ -1007,7 +1075,7 @@ export default function Program({
                       aria-label={`Menu opsi ${activeProgram.name}`}
                       aria-haspopup="menu"
                       aria-expanded={openMenuProgramId === activeProgram.id}
-                      className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#151518] text-zinc-300 transition hover:border-white/20 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                      className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#151518] text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <MoreVertical size={16} strokeWidth={1.75} aria-hidden />
                     </button>
@@ -1060,7 +1128,7 @@ export default function Program({
                 </div>
               </div>
             ) : (
-              <div className="rounded-xl border border-dashed border-white/[0.12] bg-[#0C0C0E] px-3.5 py-3 text-xs text-zinc-300">
+              <div className="rounded-xl border border-dashed border-white/15 bg-[#0C0C0E] px-3.5 py-3 text-xs text-zinc-300">
                 Belum ada program aktif. Susun jadwal baru di bawah atau impor berkas JSON.
               </div>
             )}
@@ -1080,14 +1148,14 @@ export default function Program({
                   <button
                     type="button"
                     onClick={() => void handleConfirmProfileTarget(true)}
-                    className="min-h-[36px] rounded-lg bg-[#BEF264] px-3 text-xs font-extrabold text-[#09090B]"
+                    className="min-h-[36px] rounded-lg bg-accent px-3 text-xs font-extrabold text-[#09090B]"
                   >
                     Pakai Target baru dari program
                   </button>
                   <button
                     type="button"
                     onClick={() => void handleConfirmProfileTarget(false)}
-                    className="min-h-[36px] rounded-lg border border-white/20 bg-[#18181D] px-3 text-xs font-bold text-zinc-100"
+                    className="min-h-[36px] rounded-lg border border-white/25 bg-[#18181D] px-3 text-xs font-bold text-zinc-100"
                   >
                     Pertahankan Target lama
                   </button>
@@ -1116,7 +1184,7 @@ export default function Program({
                   <button
                     type="button"
                     onClick={() => void handleConfirmUnlinkProgram()}
-                    className="min-h-[36px] rounded-lg border border-white/20 bg-[#18181D] px-3 text-xs font-bold text-zinc-100"
+                    className="min-h-[36px] rounded-lg border border-white/25 bg-[#18181D] px-3 text-xs font-bold text-zinc-100"
                   >
                     Putuskan tautan
                   </button>
@@ -1165,7 +1233,7 @@ export default function Program({
                     setOtherProgramsOpen((v) => !v);
                   }}
                   aria-expanded={otherProgramsOpen}
-                  className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left text-xs font-semibold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                  className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left text-xs font-semibold text-zinc-300 transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <span className="tabular-nums">Program Lainnya ({otherPrograms.length})</span>
                   <ChevronDown
@@ -1191,7 +1259,7 @@ export default function Program({
                                 {prog.status === 'completed' ? ' · Selesai' : ''}
                               </div>
                               <div className="text-[11px] tabular-nums text-zinc-400">
-                                {prog.totalWeeks} mgg · Mulai {prog.startDate}
+                                {prog.totalWeeks} minggu · Mulai {prog.startDate}
                               </div>
                             </div>
 
@@ -1204,7 +1272,7 @@ export default function Program({
                                     `Program "${prog.name}" diaktifkan kembali.`,
                                   )
                                 }
-                                className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-[#C6F432]/35 bg-[#C6F432]/10 px-3 text-xs font-semibold text-[#C6F432] transition hover:bg-[#C6F432]/20"
+                                className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-accent/35 bg-accent/10 px-3 text-xs font-semibold text-accent transition hover:bg-accent/20"
                               >
                                 Aktifkan
                               </button>
@@ -1218,7 +1286,7 @@ export default function Program({
                                 aria-label={`Menu opsi ${prog.name}`}
                                 aria-haspopup="menu"
                                 aria-expanded={openMenuProgramId === prog.id}
-                                className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/20 hover:text-white"
+                                className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/25 hover:text-white"
                               >
                                 <MoreVertical size={16} strokeWidth={1.75} aria-hidden />
                               </button>
@@ -1289,7 +1357,7 @@ export default function Program({
                                   {prog.name}
                                 </div>
                                 <div className="text-[11px] tabular-nums text-zinc-400">
-                                  {prog.totalWeeks} mgg · Mulai {prog.startDate}
+                                  {prog.totalWeeks} minggu · Mulai {prog.startDate}
                                 </div>
                               </div>
 
@@ -1302,7 +1370,7 @@ export default function Program({
                                       `Program "${prog.name}" diaktifkan kembali.`,
                                     )
                                   }
-                                  className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-white/[0.12] bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white"
+                                  className="inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border border-white/15 bg-[#0C0C0E] px-3 text-xs font-semibold text-zinc-200 transition hover:border-white/25 hover:text-white"
                                 >
                                   Aktifkan
                                 </button>
@@ -1316,7 +1384,7 @@ export default function Program({
                                   aria-label={`Menu opsi ${prog.name}`}
                                   aria-haspopup="menu"
                                   aria-expanded={openMenuProgramId === prog.id}
-                                  className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/20 hover:text-white"
+                                  className="inline-flex h-[44px] w-[44px] items-center justify-center rounded-xl border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:border-white/25 hover:text-white"
                                 >
                                   <MoreVertical size={16} strokeWidth={1.75} aria-hidden />
                                 </button>
@@ -1383,14 +1451,14 @@ export default function Program({
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-2xl border border-[#BEF264]/40 bg-[#121215]/95 px-3.5 py-2.5 text-xs font-medium text-[#BEF264] shadow-xl backdrop-blur"
+          className="fixed bottom-20 left-1/2 z-40 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center justify-between gap-2 rounded-2xl border border-accent/40 bg-[#121215]/95 px-3.5 py-2.5 text-xs font-medium text-accent shadow-xl backdrop-blur"
         >
           <span className="min-w-0 flex-1">{programNotice}</span>
           <button
             type="button"
             onClick={() => setProgramNotice(null)}
             aria-label="Tutup pemberitahuan"
-            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white"
+            className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/10 hover:text-white"
           >
             <X size={14} aria-hidden />
           </button>
@@ -1400,7 +1468,7 @@ export default function Program({
       {raceShiftUndo && (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#BEF264]/35 bg-[#BEF264]/10 px-3.5 py-2.5 text-xs text-[#BEF264]"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-accent/35 bg-accent/10 px-3.5 py-2.5 text-xs text-accent"
         >
           <span>
             Tanggal Target lomba ikut diperbarui ke{' '}
@@ -1428,14 +1496,14 @@ export default function Program({
                 );
                 onProfileChange();
               }}
-              className="min-h-[34px] rounded-lg border border-[#BEF264]/50 bg-[#09090B] px-3 text-xs font-bold text-[#BEF264]"
+              className="min-h-[44px] rounded-lg border border-accent/50 bg-[#09090B] px-3 text-xs font-bold text-accent"
             >
               Urungkan
             </button>
             <button
               type="button"
               onClick={() => setRaceShiftUndo(null)}
-              className="min-h-[34px] rounded-lg px-2 text-xs text-zinc-300"
+              className="min-h-[44px] rounded-lg px-3 text-xs text-zinc-300"
             >
               Tutup
             </button>
@@ -1465,7 +1533,7 @@ export default function Program({
                       : 'Pemulihan Jadwal Hari Ini'}
                 </h2>
                 {isTodaySleepSynced && (
-                  <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#C6F432]">
+                  <span className="inline-flex items-center gap-1 font-sans text-[11px] font-semibold text-accent">
                     <Check size={12} strokeWidth={2.5} aria-hidden />
                     <span>Tersinkron</span>
                   </span>
@@ -1484,7 +1552,7 @@ export default function Program({
             <button
               type="button"
               onClick={handleSyncSleepToday}
-              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#C6F432]/45 bg-[#C6F432]/10 px-4 font-display text-xs font-bold text-[#C6F432] transition hover:bg-[#C6F432]/20 sm:w-auto"
+              className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-accent/45 bg-accent/10 px-4 font-display text-xs font-bold text-accent transition hover:bg-accent/20 sm:w-auto"
             >
               <RefreshCw size={14} strokeWidth={1.75} aria-hidden />
               <span>Terapkan ke Jadwal</span>
@@ -1519,7 +1587,7 @@ export default function Program({
           <button
             type="button"
             onClick={handleDowngradeToday}
-            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-[#C6F432]/45 bg-[#C6F432]/10 px-4 font-display text-xs font-bold text-[#C6F432] transition hover:bg-[#C6F432]/20 sm:w-auto"
+            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 rounded-xl border border-accent/45 bg-accent/10 px-4 font-display text-xs font-bold text-accent transition hover:bg-accent/20 sm:w-auto"
           >
             <Sparkles size={14} strokeWidth={1.75} aria-hidden />
             <span>Turunkan ke Recovery Z1–Z2</span>
@@ -1531,7 +1599,7 @@ export default function Program({
       {activeProgram && programReport?.isCompleted && (
         <section
           aria-label="Laporan hasil program selesai"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#C6F432]/30 bg-[#151518] px-4 py-3 text-xs"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-accent/30 bg-[#151518] px-4 py-3 text-xs"
         >
           <div className="min-w-0 flex-1 space-y-0.5">
             <div className="break-words font-display text-sm font-bold text-white">
@@ -1544,7 +1612,7 @@ export default function Program({
           <button
             type="button"
             onClick={() => setReportModalOpen(true)}
-            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#C6F432] px-4 text-xs font-bold text-[#0C0C0E] transition hover:brightness-105 sm:w-auto"
+            className="inline-flex min-h-[44px] w-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 text-xs font-bold text-[#0C0C0E] transition hover:brightness-105 sm:w-auto"
           >
             <FileBarChart2 size={14} strokeWidth={1.75} aria-hidden />
             <span>Lihat Laporan Program</span>

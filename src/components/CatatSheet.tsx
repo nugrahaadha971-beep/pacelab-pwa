@@ -59,7 +59,7 @@ export default function CatatSheet({
         aria-modal="true"
         aria-labelledby="catat-judul"
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl border border-white/10 bg-[#121215] px-5 pt-3 shadow-2xl sm:rounded-3xl sm:pt-5 pb-[max(1rem,env(safe-area-inset-bottom))]"
+        className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-t-3xl border border-white/15 bg-[#121215] px-5 pt-3 shadow-2xl sm:rounded-3xl sm:pt-5 pb-[max(1rem,env(safe-area-inset-bottom))]"
       >
         <div aria-hidden className="mx-auto mb-3 h-1 w-9 rounded-full bg-[#27272E] sm:hidden" />
         <div className="mb-4 flex items-center justify-between gap-3">
@@ -69,7 +69,7 @@ export default function CatatSheet({
             type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="flex h-11 w-11 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="flex h-11 w-11 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <X size={20} aria-hidden />
           </button>

@@ -724,9 +724,9 @@ export default function ScheduleSessionModal({
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-zinc-400">
-                <CalendarDays size={13} strokeWidth={1.75} className="text-[#C8F52E]" aria-hidden />
+                <CalendarDays size={13} strokeWidth={1.75} className="text-accent" aria-hidden />
                 <span className="tabular-nums">{dateText}</span>
-                <span className="rounded-md border border-[#262A24] bg-[#171916] px-2 py-0.5 text-[10px] font-semibold text-zinc-200">
+                <span className="rounded-md border border-[#262A24] bg-[#171916] px-2 py-0.5 text-[11px] font-semibold text-zinc-200">
                   {headerBadgeLabel}
                 </span>
               </div>
@@ -746,7 +746,7 @@ export default function ScheduleSessionModal({
               type="button"
               onClick={onClose}
               aria-label="Tutup modal detail sesi"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-[#171916] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F52E]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-[#171916] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X size={20} strokeWidth={1.75} aria-hidden />
             </button>
@@ -760,7 +760,7 @@ export default function ScheduleSessionModal({
             aria-label="Fokus Utama"
             className="rounded-2xl border border-[#262A24] bg-[#171916] p-4"
           >
-            <div className="text-[10px] font-bold uppercase tracking-wider text-[#C8F52E]">
+            <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
               {heroSpec.eyebrow}
             </div>
             <div className="mt-1.5 flex items-baseline justify-between gap-3">
@@ -768,7 +768,7 @@ export default function ScheduleSessionModal({
                 <div className="text-xs font-medium text-zinc-400">{heroSpec.primary.label}</div>
                 <div
                   className={`mt-0.5 font-mono text-2xl font-extrabold leading-tight tabular-nums sm:text-[26px] ${
-                    heroSpec.primary.tone === 'neutral' ? 'text-zinc-100' : 'text-[#C8F52E]'
+                    heroSpec.primary.tone === 'neutral' ? 'text-zinc-100' : 'text-accent'
                   }`}
                 >
                   {heroSpec.primary.value}
@@ -789,7 +789,7 @@ export default function ScheduleSessionModal({
                     {item.value}
                   </div>
                   {item.sub && (
-                    <div className="mt-0.5 text-[10.5px] text-zinc-400">{item.sub}</div>
+                    <div className="mt-0.5 text-[11px] text-zinc-400">{item.sub}</div>
                   )}
                 </div>
               ))}
@@ -832,7 +832,7 @@ export default function ScheduleSessionModal({
                     className="rounded-2xl border border-amber-400/25 bg-[#171916] p-3.5 text-xs"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-mono text-[10px] font-bold uppercase tracking-wider text-amber-300">
+                      <span className="font-sans text-[11px] font-bold uppercase tracking-wider text-amber-300">
                         {session.sleepAdaptation.mode === 'rest'
                           ? 'Penyesuaian Mode Rest'
                           : session.sleepAdaptation.mode === 'light'
@@ -841,7 +841,7 @@ export default function ScheduleSessionModal({
                       </span>
                       {session.sleepAdaptation.originalSnapshot &&
                         session.sleepAdaptation.originalSnapshot.kind !== 'rest' && (
-                          <span className="font-mono text-[10px] tabular-nums text-zinc-400">
+                          <span className="font-mono text-[11px] tabular-nums text-zinc-400">
                             Asli: {session.sleepAdaptation.originalSnapshot.name}
                             {session.sleepAdaptation.originalSnapshot.durationMin != null
                               ? ` · ${Math.round(session.sleepAdaptation.originalSnapshot.durationMin)} mnt`
@@ -866,7 +866,7 @@ export default function ScheduleSessionModal({
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-300">
-                      <Watch size={13} strokeWidth={1.75} className="text-[#C8F52E]" aria-hidden />
+                      <Watch size={13} strokeWidth={1.75} className="text-accent" aria-hidden />
                       <span>
                         {session.kind === 'rest'
                           ? 'Panduan Pemulihan Aktif'
@@ -874,7 +874,7 @@ export default function ScheduleSessionModal({
                       </span>
                     </div>
                     {garminSegments.length > 0 && (
-                      <span className="text-[10.5px] text-zinc-400">Ketuk blok</span>
+                      <span className="text-[11px] text-zinc-400">Ketuk blok</span>
                     )}
                   </div>
 
@@ -919,7 +919,7 @@ export default function ScheduleSessionModal({
                               onClick={() => setSelectedSegmentId(seg.id)}
                               onFocus={() => setSelectedSegmentId(seg.id)}
                               style={{ flexGrow: seg.weight, flexBasis: 0 }}
-                              className="group flex h-full min-w-[14px] items-end rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F52E]"
+                              className="group flex h-full min-w-[14px] items-end rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                             >
                               <span
                                 style={{
@@ -928,7 +928,7 @@ export default function ScheduleSessionModal({
                                 }}
                                 className={`block w-full rounded-sm transition ${
                                   isSelected
-                                    ? 'opacity-100 ring-2 ring-[#C8F52E] ring-offset-1 ring-offset-[#0D0E0C]'
+                                    ? 'opacity-100 ring-2 ring-accent ring-offset-1 ring-offset-[#0D0E0C]'
                                     : 'opacity-70 group-hover:opacity-95'
                                 }`}
                               />
@@ -951,7 +951,7 @@ export default function ScheduleSessionModal({
                               />
                               <span>{activeGarminSegment.label}</span>
                             </span>
-                            <span className="font-mono text-xs font-bold tabular-nums text-[#C8F52E]">
+                            <span className="font-mono text-xs font-bold tabular-nums text-accent">
                               {activeGarminSegment.durationText}
                             </span>
                           </div>
@@ -963,7 +963,7 @@ export default function ScheduleSessionModal({
                               </span>
                             )}
                             {activeGarminSegment.paceText && (
-                              <span className="text-[#C8F52E]">
+                              <span className="text-accent">
                                 {activeGarminSegment.paceLabel} {activeGarminSegment.paceText}
                               </span>
                             )}
@@ -988,7 +988,7 @@ export default function ScheduleSessionModal({
                       )}
 
                       {/* Legenda warna blok singkat */}
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-zinc-400">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-zinc-400">
                         <span className="inline-flex items-center gap-1">
                           <span className={`h-1.5 w-1.5 rounded-full ${KIND_STYLE.warmup.dot}`} aria-hidden />
                           WU
@@ -1011,7 +1011,7 @@ export default function ScheduleSessionModal({
                     <ul className="space-y-1.5 leading-relaxed text-zinc-200">
                       {session.steps.map((step, idx) => (
                         <li key={idx} className="flex items-start gap-2">
-                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#C8F52E]" aria-hidden />
+                          <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
                           <span>{step}</span>
                         </li>
                       ))}
@@ -1026,13 +1026,13 @@ export default function ScheduleSessionModal({
                 className="space-y-2.5 rounded-2xl border border-[#262A24] bg-[#171916] p-4 text-xs"
               >
                 <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-zinc-300">
-                  <BookOpen size={13} strokeWidth={1.75} className="text-[#C8F52E]" aria-hidden />
+                  <BookOpen size={13} strokeWidth={1.75} className="text-accent" aria-hidden />
                   <span>Fokus Teknik</span>
                 </div>
                 <ul className="space-y-2 leading-relaxed text-zinc-200">
                   {guidancePack.formCues.map((cue, idx) => (
                     <li key={idx} className="flex items-start gap-2.5">
-                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#262A24] font-mono text-[10px] font-bold text-[#C8F52E]">
+                      <span className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-[#262A24] font-mono text-[11px] font-bold text-accent">
                         {idx + 1}
                       </span>
                       <span>{cue}</span>
@@ -1044,7 +1044,7 @@ export default function ScheduleSessionModal({
               {/* Tips Eksekusi (maks. 3 kartu ringkas spesifik kategori) */}
               <section aria-label="Tips Eksekusi" className="space-y-2.5 text-xs">
                 <div className="flex items-center gap-1.5 px-1 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
-                  <Sparkles size={13} strokeWidth={1.75} className="text-[#C8F52E]" aria-hidden />
+                  <Sparkles size={13} strokeWidth={1.75} className="text-accent" aria-hidden />
                   <span>Tips Eksekusi</span>
                 </div>
                 <div className="space-y-2">
@@ -1054,7 +1054,7 @@ export default function ScheduleSessionModal({
                       className="rounded-2xl border border-[#262A24] bg-[#171916] p-3.5"
                     >
                       <div className="flex items-center gap-1.5 font-semibold text-zinc-100">
-                        <Activity size={13} strokeWidth={1.75} className="shrink-0 text-[#C8F52E]" aria-hidden />
+                        <Activity size={13} strokeWidth={1.75} className="shrink-0 text-accent" aria-hidden />
                         <span>{tip.title}</span>
                       </div>
                       <p className="mt-1 leading-relaxed text-zinc-400">{tip.body}</p>
@@ -1065,7 +1065,7 @@ export default function ScheduleSessionModal({
 
               {/* Accordion Aturan Jadwal (tertutup secara default) */}
               <details className="group rounded-2xl border border-[#262A24] bg-[#171916]">
-                <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F52E] [&::-webkit-details-marker]:hidden">
+                <summary className="flex min-h-[48px] cursor-pointer list-none items-center justify-between gap-2 px-4 py-3 text-xs font-bold uppercase tracking-wider text-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent [&::-webkit-details-marker]:hidden">
                   <span className="inline-flex items-center gap-1.5">
                     <ShieldCheck size={14} strokeWidth={1.75} className="text-sky-400" aria-hidden />
                     <span>Aturan Jadwal</span>
@@ -1104,7 +1104,7 @@ export default function ScheduleSessionModal({
                   }}
                   className={`min-h-[44px] rounded-xl border px-3 text-xs font-semibold transition ${
                     inputMode === 'manual'
-                      ? 'border-[#C8F52E]/60 bg-[#C8F52E]/10 text-[#C8F52E]'
+                      ? 'border-accent/60 bg-accent/10 text-accent'
                       : 'border-[#262A24] bg-[#171916] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
                   }`}
                 >
@@ -1118,7 +1118,7 @@ export default function ScheduleSessionModal({
                   }}
                   className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition ${
                     inputMode === 'impor'
-                      ? 'border-[#C8F52E]/60 bg-[#C8F52E]/10 text-[#C8F52E]'
+                      ? 'border-accent/60 bg-accent/10 text-accent'
                       : 'border-[#262A24] bg-[#171916] text-zinc-400 hover:border-zinc-500 hover:text-zinc-200'
                   }`}
                 >
@@ -1130,7 +1130,7 @@ export default function ScheduleSessionModal({
               {successMsg && (
                 <div
                   role="status"
-                  className="flex items-center gap-2 rounded-xl border border-[#C8F52E]/35 bg-[#C8F52E]/10 px-3.5 py-2.5 text-xs font-semibold text-[#C8F52E]"
+                  className="flex items-center gap-2 rounded-xl border border-accent/35 bg-accent/10 px-3.5 py-2.5 text-xs font-semibold text-accent"
                 >
                   <CheckCircle2 size={15} strokeWidth={1.75} className="shrink-0" aria-hidden />
                   <span>{successMsg}</span>
@@ -1148,7 +1148,7 @@ export default function ScheduleSessionModal({
                       type="button"
                       disabled={linkingDuplicate}
                       onClick={handleLinkExistingDuplicate}
-                      className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-[#C6F432]/50 bg-[#C6F432]/10 px-3 font-display text-xs font-bold text-[#C6F432] transition hover:bg-[#C6F432]/20 disabled:opacity-60"
+                      className="inline-flex min-h-[44px] w-full items-center justify-center rounded-xl border border-accent/50 bg-accent/10 px-3 font-display text-xs font-bold text-accent transition hover:bg-accent/20 disabled:opacity-60"
                     >
                       {linkingDuplicate
                         ? 'Menautkan...'
@@ -1237,7 +1237,7 @@ export default function ScheduleSessionModal({
                       <label htmlFor="schedule-session-rpe-slider">
                         Tingkat usaha <span className="font-normal text-zinc-400">(RPE 1–10)</span>
                       </label>
-                      <span className="font-mono text-sm font-extrabold tabular-nums text-[#C8F52E]">
+                      <span className="font-mono text-sm font-extrabold tabular-nums text-accent">
                         {rpe != null ? `${rpe}/10` : '–'}
                       </span>
                     </div>
@@ -1249,11 +1249,11 @@ export default function ScheduleSessionModal({
                       step={1}
                       value={rpe ?? 5}
                       onChange={(e) => setRpe(Number(e.target.value))}
-                      className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-lg bg-[#262A24] accent-[#C8F52E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C8F52E]"
+                      className="mt-3 h-2 w-full cursor-pointer appearance-none rounded-lg bg-[#262A24] accent-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     />
                     <div className="mt-2 flex items-center justify-between text-[11px] font-medium text-zinc-300">
                       <span>{describeRpe(rpe)}</span>
-                      <span className="font-mono text-[10px] text-zinc-500">1 mudah · 10 maks</span>
+                      <span className="font-mono text-[11px] text-zinc-400">1 mudah · 10 maksimal</span>
                     </div>
                   </div>
 
@@ -1268,7 +1268,7 @@ export default function ScheduleSessionModal({
                 <div className="space-y-4">
                   <div className="border-b border-white/[0.08] pb-3.5 text-xs leading-relaxed text-zinc-300">
                     <div className="flex items-center gap-1.5 font-semibold text-white">
-                      <HeartPulse size={14} strokeWidth={1.75} className="text-[#C6F432]" aria-hidden />
+                      <HeartPulse size={14} strokeWidth={1.75} className="text-accent" aria-hidden />
                       <span>Tautkan Rekaman Jam / GPS</span>
                     </div>
                     <p className="mt-1 text-zinc-400">
@@ -1338,7 +1338,7 @@ export default function ScheduleSessionModal({
                       setPendingCpQueue((prev) => prev.slice(1));
                       setSuccessMsg('Aktivitas ditautkan ke checkpoint.');
                     }}
-                    className="min-h-[44px] rounded-xl bg-[#C6F432] px-3 text-xs font-extrabold text-[#0C0C0E]"
+                    className="min-h-[44px] rounded-xl bg-accent px-3 text-xs font-extrabold text-[#0C0C0E]"
                   >
                     {cand.checkpoint.role === 'dress_rehearsal' ? 'Gladi Resik' : 'Checkpoint TT'} ·{' '}
                     {cand.checkpoint.distanceKm} km
@@ -1357,7 +1357,7 @@ export default function ScheduleSessionModal({
           )}
         </div>
 
-        {/* Sticky Footer (1 CTA Lime #C8F52E + safe-area-inset-bottom) */}
+        {/* Sticky Footer (1 CTA Lime #C6F432 + safe-area-inset-bottom) */}
         <div
           className="shrink-0 border-t border-[#262A24] bg-[#0D0E0C] px-5 pt-3"
           style={{ paddingBottom: 'calc(0.75rem + env(safe-area-inset-bottom))' }}
@@ -1381,18 +1381,18 @@ export default function ScheduleSessionModal({
               data-action="manual-submit"
               disabled={saving || Boolean(successMsg)}
             >
-              {saving ? 'Menyimpan...' : 'Simpan & Tandai Selesai'}
+              {saving ? 'Menyimpan…' : 'Simpan & Tandai Selesai'}
             </PrimaryButton>
           ) : (
             <label
               key="import-label"
               htmlFor="schedule-session-file-input"
-              className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#C8F52E] px-4 py-2 font-display text-sm font-extrabold text-[#0D0E0C] transition hover:bg-[#d3f755] active:scale-[0.98] ${
+              className={`flex min-h-[48px] w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-accent px-4 py-2 font-display text-sm font-extrabold text-[#0D0E0C] transition hover:bg-[#d3f755] active:scale-[0.98] ${
                 parsingFiles || Boolean(successMsg) ? 'pointer-events-none opacity-50' : ''
               }`}
             >
               <Upload size={16} strokeWidth={2} aria-hidden />
-              <span>{parsingFiles ? 'Membaca berkas...' : 'Pilih Berkas .FIT / .GPX'}</span>
+              <span>{parsingFiles ? 'Membaca berkas…' : 'Pilih Berkas .FIT / .GPX'}</span>
             </label>
           )}
         </div>

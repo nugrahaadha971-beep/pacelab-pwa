@@ -137,9 +137,9 @@ function decisionBadgeStyle(decision: TargetEvaluationDecision): {
 } {
   if (decision === 'terjangkau') {
     return {
-      banner: 'border-[#BEF264]/35 bg-[#BEF264]/[0.07]',
-      pill: 'border-[#BEF264]/45 bg-[#BEF264]/15 text-[#BEF264]',
-      text: 'text-[#BEF264]',
+      banner: 'border-accent/35 bg-accent/[0.07]',
+      pill: 'border-accent/45 bg-accent/15 text-accent',
+      text: 'text-accent',
     };
   }
   if (decision === 'butuh_peningkatan') {
@@ -574,7 +574,7 @@ export default function TargetLomba({
         : 'border-amber-400/25 bg-amber-400/[0.06] text-amber-200/90'
     : workouts.length > 0
       ? 'border-amber-400/25 bg-amber-400/[0.06] text-amber-200/90'
-      : 'border-white/10 bg-[#121216] text-zinc-400';
+      : 'border-white/15 bg-[#121216] text-zinc-400';
 
   const predSec = activeScaledPrediction.estimatedSec;
   const progressPct =
@@ -613,8 +613,8 @@ export default function TargetLomba({
         {/* Baris Atas: badge TARGET AKTIF + status suhu + tombol Ubah Target */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold tracking-wider text-[#C6F432] uppercase">
-              <Target size={13} strokeWidth={2} className="shrink-0 text-[#C6F432]" aria-hidden />
+            <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-extrabold tracking-wider text-accent uppercase">
+              <Target size={13} strokeWidth={2} className="shrink-0 text-accent" aria-hidden />
               <span className="break-words">
                 {isModified ? 'SIMULASI TARGET' : 'TARGET AKTIF'}
               </span>
@@ -630,7 +630,7 @@ export default function TargetLomba({
           <button
             type="button"
             onClick={handleOpenSimulator}
-            className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-xl border border-white/[0.14] bg-white/[0.05] px-3 text-xs font-semibold text-zinc-100 transition hover:border-[#C6F432]/50 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="inline-flex min-h-[36px] shrink-0 items-center justify-center rounded-xl border border-white/15 bg-white/[0.05] px-3 text-xs font-semibold text-zinc-100 transition hover:border-accent/50 hover:text-white active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Ubah Target
           </button>
@@ -641,7 +641,7 @@ export default function TargetLomba({
           {/* Kolom Kiri: Target */}
           <div className="min-w-0 pr-3">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="inline-flex shrink-0 items-center rounded-md bg-[#C6F432] px-2 py-0.5 font-mono text-xs font-extrabold tracking-tight text-[#09090B]">
+              <span className="inline-flex shrink-0 items-center rounded-md bg-accent px-2 py-0.5 font-mono text-xs font-extrabold tracking-tight text-[#09090B]">
                 {activeDistanceLabel}
               </span>
               <span className="text-[11px] font-semibold text-zinc-400">Target</span>
@@ -770,9 +770,9 @@ export default function TargetLomba({
           <button
             type="button"
             onClick={() => setShowTargetEditor(true)}
-            className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-[#C6F432]/45 bg-[#C6F432]/[0.09] px-3 text-xs font-bold text-[#C6F432] transition hover:border-[#C6F432]/65 hover:bg-[#C6F432]/[0.15] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="inline-flex min-h-[38px] items-center gap-2 rounded-xl border border-accent/45 bg-accent/[0.09] px-3 text-xs font-bold text-accent transition hover:border-accent/65 hover:bg-accent/[0.15] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            <Calendar size={13} strokeWidth={2} className="shrink-0 text-[#C6F432]" aria-hidden />
+            <Calendar size={13} strokeWidth={2} className="shrink-0 text-accent" aria-hidden />
             <span className="tabular-nums">{targetDateLabel}</span>
           </button>
           {profile.targetRaceDate <= 0 && (
@@ -864,7 +864,7 @@ export default function TargetLomba({
                           [asset.label]: !prev[asset.label],
                         }))
                       }
-                      className="flex min-h-[38px] w-full items-center justify-between gap-2 text-left text-xs transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                      className="flex min-h-[38px] w-full items-center justify-between gap-2 text-left text-xs transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <span className="min-w-0 flex-1 truncate font-semibold text-zinc-200">
                         {asset.label}
@@ -923,7 +923,7 @@ export default function TargetLomba({
                             [blocker.id]: !prev[blocker.id],
                           }))
                         }
-                        className="flex min-h-[38px] w-full items-center justify-between gap-2 text-left text-xs transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                        className="flex min-h-[38px] w-full items-center justify-between gap-2 text-left text-xs transition hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                       >
                         <span className={`min-w-0 flex-1 truncate font-semibold ${titleColor}`}>
                           {blocker.title}
@@ -976,10 +976,10 @@ export default function TargetLomba({
             aria-expanded={simulatorOpen}
             aria-controls="target-simulator-panel"
             onClick={() => setSimulatorOpen((v) => !v)}
-            className="flex min-h-[36px] min-w-0 flex-1 items-center justify-between gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+            className="flex min-h-[36px] min-w-0 flex-1 items-center justify-between gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <span className="flex min-w-0 items-center gap-2">
-              <SlidersHorizontal size={15} className="shrink-0 text-[#BEF264]" aria-hidden />
+              <SlidersHorizontal size={15} className="shrink-0 text-accent" aria-hidden />
               <span className="truncate font-display text-sm font-extrabold text-white sm:text-base">
                 Simulator Ubah &amp; Uji Target
               </span>
@@ -1005,7 +1005,7 @@ export default function TargetLomba({
             <button
               type="button"
               onClick={handleResetToProfile}
-              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-xl border border-white/10 bg-[#18181D] px-2.5 text-[11px] font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-xl border border-white/15 bg-[#18181D] px-2.5 text-[11px] font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <RotateCcw size={11} aria-hidden />
               <span>Reset</span>
@@ -1035,21 +1035,21 @@ export default function TargetLomba({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => handleSelectDistanceChip(chip.value)}
-                    className={`flex min-h-[42px] flex-col items-center justify-center rounded-xl border px-1 py-1 transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                    className={`flex min-h-[42px] flex-col items-center justify-center rounded-xl border px-1 py-1 transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       selected
-                        ? 'border-[#BEF264] bg-[#BEF264]/15 text-[#BEF264]'
-                        : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
+                        ? 'border-accent bg-accent/15 text-accent'
+                        : 'border-white/15 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
                     }`}
                   >
                     <span className="font-mono text-xs font-extrabold">{chip.shortLabel}</span>
-                    <span className="text-[10px] text-zinc-400">{chip.subLabel}</span>
+                    <span className="text-[11px] text-zinc-400">{chip.subLabel}</span>
                   </button>
                 );
               })}
             </div>
 
             {distancePreset === 'Custom' && (
-              <div className="mt-2 flex items-center gap-2 rounded-xl border border-white/10 bg-[#09090B]/70 px-3 py-2">
+              <div className="mt-2 flex items-center gap-2 rounded-xl border border-white/15 bg-[#09090B]/70 px-3 py-2">
                 <label htmlFor="target-custom-km" className="text-xs font-medium text-zinc-300">
                   Jarak Kustom (km):
                 </label>
@@ -1065,7 +1065,7 @@ export default function TargetLomba({
                     setSavedNotice(null);
                     setCustomKmInput(e.target.value);
                   }}
-                  className="min-h-[36px] w-24 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-center font-mono text-sm font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                  className="min-h-[36px] w-24 rounded-lg border border-white/15 bg-[#18181D] px-2.5 text-center font-mono text-sm font-bold tabular-nums text-white focus:border-accent focus:outline-none"
                 />
               </div>
             )}
@@ -1086,7 +1086,7 @@ export default function TargetLomba({
               <button
                 type="button"
                 onClick={() => handleAdjustTargetSeconds(-15)}
-                className="min-h-[44px] shrink-0 rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-[#BEF264]/40 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="min-h-[44px] shrink-0 rounded-xl border border-white/15 bg-[#18181D] px-3 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-accent/40 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 -15 dtk
               </button>
@@ -1103,15 +1103,15 @@ export default function TargetLomba({
                 }}
                 placeholder="39:50"
                 aria-invalid={durationInvalid}
-                className={`min-h-[44px] min-w-0 flex-1 rounded-xl border bg-[#09090B] px-3 text-center font-mono text-lg font-extrabold tabular-nums text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                  durationInvalid ? 'border-rose-500/60' : 'border-white/15 focus:border-[#BEF264]'
+                className={`min-h-[44px] min-w-0 flex-1 rounded-xl border bg-[#09090B] px-3 text-center font-mono text-lg font-extrabold tabular-nums text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                  durationInvalid ? 'border-rose-500/60' : 'border-white/15 focus:border-accent'
                 }`}
               />
 
               <button
                 type="button"
                 onClick={() => handleAdjustTargetSeconds(15)}
-                className="min-h-[44px] shrink-0 rounded-xl border border-white/10 bg-[#18181D] px-3 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-[#BEF264]/40 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="min-h-[44px] shrink-0 rounded-xl border border-white/15 bg-[#18181D] px-3 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-accent/40 hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 +15 dtk
               </button>
@@ -1137,10 +1137,10 @@ export default function TargetLomba({
                         setSaveError(null);
                         setTargetTimeInput(preset.label);
                       }}
-                      className={`min-h-[32px] rounded-lg border px-2 font-mono text-xs font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                      className={`min-h-[32px] rounded-lg border px-2 font-mono text-xs font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         activePreset
-                          ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
-                          : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
+                          ? 'border-accent/70 bg-accent/[0.12] text-accent'
+                          : 'border-white/15 bg-[#18181D] text-zinc-300 hover:border-white/25 hover:text-white'
                       }`}
                     >
                       {preset.label}
@@ -1159,10 +1159,10 @@ export default function TargetLomba({
                           formatEditableDuration(activeScaledPrediction.estimatedSec!),
                         );
                       }}
-                      className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                      className={`inline-flex min-h-[32px] items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         Math.abs(effectiveTargetSec - activeScaledPrediction.estimatedSec) <= 2
-                          ? 'border-[#C8F52E]/70 bg-[#C8F52E]/12 text-[#C8F52E]'
-                          : 'border-white/15 bg-[#18181D] text-zinc-200 hover:border-white/30 hover:text-white'
+                          ? 'border-accent/70 bg-accent/[0.12] text-accent'
+                          : 'border-white/15 bg-[#18181D] text-zinc-200 hover:border-white/25 hover:text-white'
                       }`}
                     >
                       <Star size={11} className="fill-current" aria-hidden />
@@ -1174,12 +1174,12 @@ export default function TargetLomba({
           </div>
 
           {/* Kondisi Suhu Hari Lomba — 1 Baris Kompak */}
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#09090B]/70 px-3 py-2">
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-white/15 bg-[#09090B]/70 px-3 py-2">
             <span className="text-xs font-medium text-zinc-300">Suhu Lomba:</span>
             <div
               role="radiogroup"
               aria-label="Suhu hari lomba"
-              className="inline-grid grid-cols-2 gap-1 rounded-lg border border-white/10 bg-[#18181D] p-0.5"
+              className="inline-grid grid-cols-2 gap-1 rounded-lg border border-white/15 bg-[#18181D] p-0.5"
             >
               <button
                 type="button"
@@ -1189,9 +1189,9 @@ export default function TargetLomba({
                   setSavedNotice(null);
                   setWeatherCondition('cool');
                 }}
-                className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   weatherCondition === 'cool'
-                    ? 'border-[#C8F52E]/60 bg-[#C8F52E]/12 text-[#C8F52E]'
+                    ? 'border-accent/60 bg-accent/[0.12] text-accent'
                     : 'border-transparent text-zinc-400 hover:text-white'
                 }`}
               >
@@ -1206,7 +1206,7 @@ export default function TargetLomba({
                   setSavedNotice(null);
                   setWeatherCondition('humid_hot');
                 }}
-                className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                className={`inline-flex min-h-[32px] items-center justify-center gap-1 whitespace-nowrap rounded-md border px-2.5 text-xs font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                   weatherCondition === 'humid_hot'
                     ? 'border-amber-400/50 bg-amber-500/20 text-amber-300'
                     : 'border-transparent text-zinc-400 hover:text-white'
@@ -1225,7 +1225,7 @@ export default function TargetLomba({
               className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
                 saveError
                   ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-                  : 'border-[#BEF264]/35 bg-[#BEF264]/10 text-[#BEF264]'
+                  : 'border-accent/35 bg-accent/10 text-accent'
               }`}
             >
               {saveError ?? savedNotice}
@@ -1234,12 +1234,12 @@ export default function TargetLomba({
         </div>
 
         {/* Sticky Footer */}
-        <div className="shrink-0 border-t border-white/10 bg-[#121215] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5">
+        <div className="shrink-0 border-t border-white/15 bg-[#121215] px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] sm:px-5">
           <button
             type="button"
             disabled={savingTarget}
             onClick={() => void handleSaveToProfile()}
-            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-[#C6FF00] px-4 font-display text-sm font-extrabold text-[#09090B] transition hover:bg-[#d4ff33] active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6FF00]"
+            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-2xl bg-accent px-4 font-display text-sm font-extrabold text-[#09090B] transition hover:bg-accent/90 active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <Save size={15} strokeWidth={2.4} aria-hidden />
             <span>{savingTarget ? 'Menyimpan…' : 'Simpan sebagai Target Aktif'}</span>
@@ -1255,16 +1255,16 @@ export default function TargetLomba({
           <div
             role="tablist"
             aria-label="Alat strategi lomba"
-            className="grid grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-[#09090B] p-1"
+            className="grid grid-cols-2 gap-1 rounded-2xl border border-white/15 bg-[#09090B] p-1"
           >
             <button
               type="button"
               role="tab"
               aria-selected={toolTab === 'splits'}
               onClick={() => setToolTab('splits')}
-              className={`flex min-h-[42px] items-center justify-center whitespace-nowrap rounded-xl border px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`flex min-h-[42px] items-center justify-center whitespace-nowrap rounded-xl border px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 toolTab === 'splits'
-                  ? 'border-[#C8F52E] bg-[#C8F52E]/10 font-extrabold text-[#C8F52E]'
+                  ? 'border-accent bg-accent/10 font-extrabold text-accent'
                   : 'border-transparent font-bold text-zinc-400 hover:text-zinc-100'
               }`}
             >
@@ -1276,9 +1276,9 @@ export default function TargetLomba({
               role="tab"
               aria-selected={toolTab === 'program'}
               onClick={() => setToolTab('program')}
-              className={`flex min-h-[42px] items-center justify-center whitespace-nowrap rounded-xl border px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`flex min-h-[42px] items-center justify-center whitespace-nowrap rounded-xl border px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 toolTab === 'program'
-                  ? 'border-[#C8F52E] bg-[#C8F52E]/10 font-extrabold text-[#C8F52E]'
+                  ? 'border-accent bg-accent/10 font-extrabold text-accent'
                   : 'border-transparent font-bold text-zinc-400 hover:text-zinc-100'
               }`}
             >
@@ -1299,11 +1299,11 @@ export default function TargetLomba({
 
           {toolTab === 'program' && (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#09090B]/70 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/15 bg-[#09090B]/70 px-3.5 py-2.5 text-xs">
                 <span className="font-semibold text-zinc-200">
                   Ringkasan 3 Fase Menutup Selisih ({roadmap.prepWithTaperLabel})
                 </span>
-                <span className="font-mono text-[11px] tabular-nums text-[#BEF264]">
+                <span className="font-mono text-[11px] tabular-nums text-accent">
                   {daysRemaining != null && daysRemaining >= 0
                     ? `Sisa waktu H-${daysRemaining}`
                     : '3×/minggu'}
@@ -1313,7 +1313,7 @@ export default function TargetLomba({
               {roadmap.steppingStoneLabel && (
                 <p className="text-[11px] leading-relaxed text-zinc-300">
                   Target antara disarankan:{' '}
-                  <strong className="font-mono text-[#BEF264]">
+                  <strong className="font-mono text-accent">
                     {roadmap.steppingStoneLabel}
                   </strong>{' '}
                   sebelum mengejar penuh{' '}
@@ -1337,10 +1337,10 @@ export default function TargetLomba({
                             [phase.phaseNumber]: !prev[phase.phaseNumber],
                           }))
                         }
-                        className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#BEF264]"
+                        className="flex min-h-[48px] w-full items-center justify-between gap-2.5 px-3.5 py-2.5 text-left transition hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                       >
                         <div className="min-w-0 flex-1">
-                          <span className="block font-mono text-[11px] font-bold tabular-nums text-[#BEF264]">
+                          <span className="block font-mono text-[11px] font-bold tabular-nums text-accent">
                             {phase.weeksLabel}
                           </span>
                           <span className="mt-0.5 block truncate text-xs font-bold text-white sm:text-sm">
@@ -1367,7 +1367,7 @@ export default function TargetLomba({
                                 <div className="flex items-center gap-1.5">
                                   <ArrowRight
                                     size={11}
-                                    className="shrink-0 text-[#BEF264]"
+                                    className="shrink-0 text-accent"
                                     aria-hidden
                                   />
                                   <span className="font-bold text-zinc-100">
@@ -1405,11 +1405,11 @@ export default function TargetLomba({
               className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${
                 raceResultView.state === 'logged'
                   ? raceResultView.goalMet
-                    ? 'border-[#BEF264]/40 bg-[#BEF264]/10 text-[#BEF264]'
+                    ? 'border-accent/40 bg-accent/10 text-accent'
                     : 'border-amber-400/40 bg-amber-400/10 text-amber-300'
                   : raceResultView.state === 'unlogged_past'
                     ? 'border-rose-500/40 bg-rose-500/10 text-rose-300'
-                    : 'border-white/10 bg-[#18181D] text-zinc-400'
+                    : 'border-white/15 bg-[#18181D] text-zinc-400'
               }`}
             >
               {raceResultView.statusLabel}
@@ -1437,7 +1437,7 @@ export default function TargetLomba({
                 {raceResultView.diffLabel && (
                   <div
                     className={`text-[11px] font-semibold ${
-                      raceResultView.goalMet ? 'text-[#BEF264]' : 'text-amber-300'
+                      raceResultView.goalMet ? 'text-accent' : 'text-amber-300'
                     }`}
                   >
                     {raceResultView.diffLabel}
@@ -1488,13 +1488,13 @@ export default function TargetLomba({
                             {actualPace ? ` (${actualPace}/km)` : ''}
                           </div>
                           {cp.continuous && cp.predictedTargetSec != null && (
-                            <div className="text-[11px] text-[#BEF264]">
+                            <div className="text-[11px] text-accent">
                               Proyeksi {activeDistanceLabel}: {fmtHms(cp.predictedTargetSec)}
                             </div>
                           )}
                         </>
                       ) : (
-                        <span className="text-[11px] text-zinc-500">Belum dicatat</span>
+                        <span className="text-[11px] text-zinc-400">Belum dicatat</span>
                       )}
                     </div>
                   </li>

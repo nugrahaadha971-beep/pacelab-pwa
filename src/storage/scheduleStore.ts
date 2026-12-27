@@ -17,6 +17,7 @@ import {
   setProgramTitle,
   setSleepScore,
   unlinkDeletedWorkout,
+  unlockSessionContent,
   updateCustomSession,
   upsertEditedSession,
 } from '../plans/schedule.ts';
@@ -185,6 +186,17 @@ export function updateCustomSessionState(
 ): ScheduleState {
   const next = updateCustomSession(current, id, patch);
   saveScheduleState(next);
+  return next;
+}
+
+export function unlockSessionContentState(
+  current: ScheduleState,
+  sessionId: string,
+): ScheduleState {
+  const next = unlockSessionContent(current, sessionId);
+  if (next !== current) {
+    saveScheduleState(next);
+  }
   return next;
 }
 

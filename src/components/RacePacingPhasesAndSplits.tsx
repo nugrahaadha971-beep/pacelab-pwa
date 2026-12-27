@@ -3,7 +3,7 @@ import type { RacePacingStrategy, TacticalPacingPhase, TacticalPhaseId } from '.
 
 const PHASE_TONE_ACCENT: Record<TacticalPacingPhase['tone'], string> = {
   sky: 'text-sky-300',
-  lime: 'text-[#BEF264]',
+  lime: 'text-accent',
   amber: 'text-amber-300',
   orange: 'text-orange-300',
 };
@@ -29,7 +29,7 @@ export function RacePacingPhasesAndSplits({
         <span className="font-semibold text-zinc-300">
           4 Fase Taktis (Ketuk untuk detail)
         </span>
-        <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+        <span className="font-sans text-[11px] text-zinc-400">
           Negative Split
         </span>
       </div>
@@ -43,7 +43,7 @@ export function RacePacingPhasesAndSplits({
                 type="button"
                 aria-expanded={isOpen}
                 onClick={() => onTogglePhase(item.id)}
-                className="flex min-h-[52px] w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition duration-150 hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#BEF264]"
+                className="flex min-h-[52px] w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition duration-150 hover:bg-white/[0.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
               >
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-zinc-400">
@@ -85,7 +85,7 @@ export function RacePacingPhasesAndSplits({
 
               {isOpen && (
                 <div className="space-y-3 border-t border-white/[0.08] px-3.5 pb-3.5 pt-3">
-                  <dl className="grid grid-cols-3 gap-2 border-b border-white/[0.06] pb-3 text-xs">
+                  <dl className="grid grid-cols-3 gap-2 border-b border-white/[0.08] pb-3 text-xs">
                     <div>
                       <dt className="text-[11px] text-zinc-400">
                         Zona HR ({item.hrZoneLabel})
@@ -95,8 +95,8 @@ export function RacePacingPhasesAndSplits({
                       </dd>
                     </div>
                     <div>
-                      <dt className="text-[11px] text-zinc-400">Target Cadence</dt>
-                      <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-[#BEF264] sm:text-sm">
+                      <dt className="text-[11px] text-zinc-400">Target Kadens</dt>
+                      <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-accent sm:text-sm">
                         {item.cadenceTarget}
                       </dd>
                     </div>
@@ -109,8 +109,8 @@ export function RacePacingPhasesAndSplits({
                   </dl>
 
                   {item.historyComparison && (
-                    <div className="rounded-xl border border-white/10 bg-[#111312]/80 px-3 py-2 text-[11px] leading-relaxed text-zinc-300">
-                      <span className="font-semibold text-[#BEF264]">Konteks Riwayat: </span>
+                    <div className="rounded-xl border border-white/15 bg-[#111312]/80 px-3 py-2 text-[11px] leading-relaxed text-zinc-300">
+                      <span className="font-semibold text-accent">Konteks Riwayat: </span>
                       <span>{item.historyComparison}</span>
                     </div>
                   )}
@@ -124,7 +124,7 @@ export function RacePacingPhasesAndSplits({
                       <li key={idx} className="flex items-start gap-2">
                         <span
                           aria-hidden
-                          className="font-mono text-[11px] font-bold text-zinc-500"
+                          className="font-mono text-[11px] font-bold text-zinc-400"
                         >
                           {idx + 1}.
                         </span>
@@ -139,8 +139,8 @@ export function RacePacingPhasesAndSplits({
         })}
       </ol>
 
-      <div className="flex items-start gap-2 rounded-2xl border border-[#BEF264]/20 bg-[#BEF264]/10 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-200">
-        <Lightbulb size={15} className="mt-0.5 shrink-0 text-[#BEF264]" aria-hidden />
+      <div className="flex items-start gap-2 rounded-2xl border border-accent/20 bg-accent/10 px-3.5 py-2.5 text-xs leading-relaxed text-zinc-200">
+        <Lightbulb size={15} className="mt-0.5 shrink-0 text-accent" aria-hidden />
         <span>{strategy.goldenRule}</span>
       </div>
     </div>
@@ -153,7 +153,7 @@ export function RacePacingPhasesAndSplits({
           <h4 className="font-display text-xs font-bold text-white sm:text-sm">
             Split Kumulatif Per KM
           </h4>
-          <span className="font-mono text-xs font-semibold tabular-nums text-[#BEF264]">
+          <span className="font-mono text-xs font-semibold tabular-nums text-accent">
             Target {strategy.targetClockLabel}
           </span>
         </div>
@@ -180,7 +180,7 @@ export function RacePacingPhasesAndSplits({
               {strategy.splits.map((split) => (
                 <tr
                   key={split.kmIndex}
-                  className={split.isFinish ? 'bg-[#BEF264]/[0.06]' : undefined}
+                  className={split.isFinish ? 'bg-accent/[0.06]' : undefined}
                 >
                   <td className="px-3.5 py-2 font-mono font-bold tabular-nums text-white">
                     {split.label}
@@ -190,7 +190,7 @@ export function RacePacingPhasesAndSplits({
                   </td>
                   <td
                     className={`px-2 py-2 font-mono font-bold tabular-nums ${
-                      split.isFinish ? 'text-[#BEF264]' : 'text-white'
+                      split.isFinish ? 'text-accent' : 'text-white'
                     }`}
                   >
                     {split.cumulativeLabel}
@@ -203,13 +203,13 @@ export function RacePacingPhasesAndSplits({
             </tbody>
             <tfoot>
               <tr className="border-t border-white/15 bg-black/40">
-                <td className="px-3.5 py-2.5 font-display text-xs font-extrabold text-[#BEF264]">
+                <td className="px-3.5 py-2.5 font-display text-xs font-extrabold text-accent">
                   Finis
                 </td>
                 <td className="px-2 py-2.5 font-mono text-xs font-bold tabular-nums text-zinc-200">
                   {strategy.avgPaceLabel}
                 </td>
-                <td className="px-2 py-2.5 font-mono text-sm font-extrabold tabular-nums text-[#BEF264]">
+                <td className="px-2 py-2.5 font-mono text-sm font-extrabold tabular-nums text-accent">
                   {strategy.targetClockLabel}
                 </td>
                 <td className="px-3.5 py-2.5 text-right text-[11px] font-semibold text-zinc-300">

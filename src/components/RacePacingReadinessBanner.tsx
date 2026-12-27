@@ -62,7 +62,7 @@ export default function RacePacingReadinessBanner({
                 </div>
               </div>
 
-              <dl className="grid grid-cols-2 gap-2 rounded-xl border border-white/10 bg-black/35 p-3 text-xs sm:grid-cols-4">
+              <dl className="grid grid-cols-2 gap-2 rounded-xl border border-white/15 bg-black/35 p-3 text-xs sm:grid-cols-4">
                 <div>
                   <dt className="text-[11px] text-zinc-400">Target Pace Diminta</dt>
                   <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-rose-300">
@@ -71,7 +71,7 @@ export default function RacePacingReadinessBanner({
                 </div>
                 <div>
                   <dt className="text-[11px] text-zinc-400">Prediksi Realistis</dt>
-                  <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-[#BEF264]">
+                  <dd className="mt-0.5 font-mono text-sm font-extrabold tabular-nums text-accent">
                     {readiness.predictedRaceFormatted ?? '–'}
                     {readiness.predictedPaceLabel && (
                       <span className="block text-[11px] font-semibold text-zinc-300">
@@ -86,7 +86,7 @@ export default function RacePacingReadinessBanner({
                     {readiness.optimisticFormatted && readiness.conservativeFormatted
                       ? `${readiness.optimisticFormatted}–${readiness.conservativeFormatted}`
                       : '–'}
-                    <span className="block text-[10px] font-medium text-zinc-400">
+                    <span className="block text-[11px] font-medium text-zinc-400">
                       Keyakinan {readiness.confidenceLabel} · Exp {dec(readiness.riegelExponent, 2)}
                     </span>
                   </dd>
@@ -95,7 +95,7 @@ export default function RacePacingReadinessBanner({
                   <dt className="text-[11px] text-zinc-400">Pace Terbaik / Harian</dt>
                   <dd className="mt-0.5 font-mono text-xs font-bold tabular-nums text-zinc-200">
                     {readiness.bestRecentPaceLabel ?? '–'}
-                    <span className="block text-[10px] font-medium text-zinc-400">
+                    <span className="block text-[11px] font-medium text-zinc-400">
                       Harian: {readiness.avgEasyPaceLabel ?? '–'}
                     </span>
                   </dd>
@@ -103,7 +103,7 @@ export default function RacePacingReadinessBanner({
               </dl>
 
               {readiness.speedProof && (
-                <p className="rounded-xl border border-white/10 bg-black/25 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
+                <p className="rounded-xl border border-white/15 bg-black/25 px-3 py-2 text-[11px] leading-relaxed text-zinc-200">
                   <strong className="text-white">Speed Proof (28 hari): </strong>
                   {readiness.speedProof.evidenceSummary}
                 </p>
@@ -114,7 +114,7 @@ export default function RacePacingReadinessBanner({
                   <button
                     type="button"
                     onClick={() => onApplyRealisticSeconds(readiness.predictedRaceSeconds!)}
-                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#BEF264] px-4 font-display text-xs font-extrabold text-[#111312] transition hover:bg-[#d4f98a] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] sm:w-auto"
+                    className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-accent px-4 font-display text-xs font-extrabold text-[#111312] transition hover:bg-[#d4f98a] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-auto"
                   >
                     <span>
                       Terapkan Target Realistis ({readiness.predictedRaceFormatted})
@@ -162,7 +162,7 @@ export default function RacePacingReadinessBanner({
                 </div>
                 <div>
                   <dt className="text-[11px] text-zinc-400">Prediksi Realistis</dt>
-                  <dd className="mt-0.5 font-mono text-sm font-bold tabular-nums text-[#BEF264]">
+                  <dd className="mt-0.5 font-mono text-sm font-bold tabular-nums text-accent">
                     {readiness.predictedRaceFormatted ?? '–'}
                   </dd>
                 </div>
@@ -178,7 +178,7 @@ export default function RacePacingReadinessBanner({
                   <dt className="text-[11px] text-zinc-400">Speed Proof (28 hari)</dt>
                   <dd
                     className={`mt-0.5 text-xs font-bold ${
-                      readiness.speedProof?.passed ? 'text-[#BEF264]' : 'text-amber-300'
+                      readiness.speedProof?.passed ? 'text-accent' : 'text-amber-300'
                     }`}
                   >
                     {readiness.speedProof?.passed
@@ -193,7 +193,7 @@ export default function RacePacingReadinessBanner({
                   <button
                     type="button"
                     onClick={() => onApplyRealisticSeconds(readiness.predictedRaceSeconds!)}
-                    className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-[#BEF264]/45 bg-[#BEF264]/15 px-3.5 text-xs font-bold text-[#BEF264] transition hover:bg-[#BEF264]/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="inline-flex min-h-[40px] items-center justify-center rounded-xl border border-accent/45 bg-accent/15 px-3.5 text-xs font-bold text-accent transition hover:bg-accent/25 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     Terapkan Target Realistis ({readiness.predictedRaceFormatted})
                   </button>
@@ -203,7 +203,7 @@ export default function RacePacingReadinessBanner({
 
           {readiness.status === 'realistic' &&
             (readiness.validSessionCount === 0 ? (
-              <div className="flex items-start gap-2.5 rounded-2xl border border-white/10 bg-[#111312]/70 px-4 py-3 text-xs leading-relaxed text-zinc-300">
+              <div className="flex items-start gap-2.5 rounded-2xl border border-white/15 bg-[#111312]/70 px-4 py-3 text-xs leading-relaxed text-zinc-300">
                 <Info size={16} strokeWidth={1.75} className="mt-0.5 shrink-0 text-zinc-400" aria-hidden />
                 <div>
                   <p className="font-bold text-zinc-200">{readiness.headline}</p>
@@ -211,15 +211,15 @@ export default function RacePacingReadinessBanner({
                 </div>
               </div>
             ) : (
-              <div className="space-y-2 rounded-2xl border border-[#BEF264]/35 bg-[#BEF264]/[0.07] px-4 py-3 text-xs text-zinc-200">
+              <div className="space-y-2 rounded-2xl border border-accent/35 bg-accent/[0.07] px-4 py-3 text-xs text-zinc-200">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-bold text-[#C6F432]">
+                  <span className="inline-flex items-center gap-1.5 font-bold text-accent">
                     <CheckCircle2 size={15} strokeWidth={1.75} aria-hidden />
                     <span>{readiness.headline}</span>
                   </span>
                   <div className="flex flex-wrap items-center gap-2">
                     {readiness.targetSuccessProbabilityPct != null && (
-                      <span className="inline-flex items-center rounded-full border border-[#BEF264]/45 bg-[#BEF264]/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-[#BEF264]">
+                      <span className="inline-flex items-center rounded-full border border-accent/45 bg-accent/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-accent">
                         {readiness.targetSuccessProbabilityPct}% Peluang Berhasil
                       </span>
                     )}

@@ -366,13 +366,13 @@ export default function RacePacingStrategyCard({
           ? 'text-rose-400'
           : readiness?.status === 'stretch'
             ? 'text-amber-300'
-            : 'text-[#BEF264]';
+            : 'text-accent';
 
     const diffColor =
       diffTimeSec == null
         ? 'text-zinc-400'
         : diffTimeSec >= -15
-          ? 'text-[#BEF264]'
+          ? 'text-accent'
           : diffTimeSec >= -180
             ? 'text-amber-300'
             : 'text-rose-400';
@@ -386,7 +386,7 @@ export default function RacePacingStrategyCard({
           {/* Baris Atas: Judul + Cuaca + Reset */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
-              <Calculator size={16} className="text-[#BEF264]" aria-hidden />
+              <Calculator size={16} className="text-accent" aria-hidden />
               <h2 className="font-display text-sm font-extrabold text-white sm:text-base">
                 Simulator Target &amp; Pacing
               </h2>
@@ -396,16 +396,16 @@ export default function RacePacingStrategyCard({
               <div
                 role="radiogroup"
                 aria-label="Kondisi cuaca lomba"
-                className="inline-flex rounded-xl border border-white/10 bg-[#111312] p-0.5"
+                className="inline-flex rounded-xl border border-white/15 bg-[#111312] p-0.5"
               >
                 <button
                   type="button"
                   role="radio"
                   aria-checked={weatherCondition === 'cool'}
                   onClick={() => setWeatherCondition('cool')}
-                  className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     weatherCondition === 'cool'
-                      ? 'bg-[#BEF264] text-[#09090B]'
+                      ? 'bg-accent text-[#09090B]'
                       : 'text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -417,7 +417,7 @@ export default function RacePacingStrategyCard({
                   role="radio"
                   aria-checked={weatherCondition === 'humid_hot'}
                   onClick={() => setWeatherCondition('humid_hot')}
-                  className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                  className={`inline-flex min-h-[36px] items-center gap-1 whitespace-nowrap rounded-lg px-2.5 text-[11px] font-bold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     weatherCondition === 'humid_hot'
                       ? 'bg-amber-400 text-[#09090B]'
                       : 'text-zinc-400 hover:text-white'
@@ -433,7 +433,7 @@ export default function RacePacingStrategyCard({
                   type="button"
                   onClick={handleResetToProfile}
                   aria-label="Reset ke target profil"
-                  className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-[#BEF264]/40 bg-[#BEF264]/10 px-2.5 text-[11px] font-bold text-[#BEF264] transition hover:bg-[#BEF264]/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex min-h-[38px] items-center gap-1 whitespace-nowrap rounded-xl border border-accent/40 bg-accent/10 px-2.5 text-[11px] font-bold text-accent transition hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   <RotateCcw size={11} aria-hidden />
                   <span>Reset</span>
@@ -450,7 +450,7 @@ export default function RacePacingStrategyCard({
                 <select
                   value={distancePreset}
                   onChange={(e) => setDistancePreset(e.target.value as DistanceOption)}
-                  className="h-11 w-full rounded-xl border border-white/10 bg-[#111312] px-3 text-xs font-semibold text-white focus:border-[#BEF264] focus:outline-none"
+                  className="h-11 w-full rounded-xl border border-white/15 bg-[#111312] px-3 text-xs font-semibold text-white focus:border-accent focus:outline-none"
                 >
                   {DISTANCE_PRESETS.map((opt) => (
                     <option key={opt.value} value={opt.value}>
@@ -473,13 +473,13 @@ export default function RacePacingStrategyCard({
                     step={0.1}
                     value={customKmInput}
                     onChange={(e) => setCustomKmInput(e.target.value)}
-                    className="h-11 w-full rounded-xl border border-white/10 bg-[#111312] px-3 font-mono text-sm font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                    className="h-11 w-full rounded-xl border border-white/15 bg-[#111312] px-3 font-mono text-sm font-bold tabular-nums text-white focus:border-accent focus:outline-none"
                   />
                 </label>
               ) : (
-                <div className="flex items-end justify-between gap-2 rounded-xl border border-white/[0.06] bg-[#111312]/60 px-3 py-2">
+                <div className="flex items-end justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#111312]/60 px-3 py-2">
                   <div className="min-w-0">
-                    <span className="block text-[10px] text-zinc-400">Kalibrasi HR</span>
+                    <span className="block text-[11px] text-zinc-400">Kalibrasi HR</span>
                     <span className="font-mono text-xs font-semibold tabular-nums text-zinc-200">
                       {strategy.restingHr}–{strategy.maxHr} bpm
                     </span>
@@ -488,7 +488,7 @@ export default function RacePacingStrategyCard({
                     type="button"
                     onClick={() => setHrExpanded((v) => !v)}
                     aria-expanded={hrExpanded}
-                    className="inline-flex min-h-[32px] items-center gap-1 whitespace-nowrap text-[11px] font-bold text-[#BEF264] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="inline-flex min-h-[32px] items-center gap-1 whitespace-nowrap text-[11px] font-bold text-accent hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                   >
                     <span>{hrExpanded ? 'Tutup' : 'Ubah HR'}</span>
                     <ChevronDown
@@ -502,7 +502,7 @@ export default function RacePacingStrategyCard({
             </div>
 
             {hrExpanded && (
-              <div className="grid grid-cols-2 gap-2 border-t border-white/[0.06] pt-2">
+              <div className="grid grid-cols-2 gap-2 border-t border-white/[0.08] pt-2">
                 <label className="block space-y-1">
                   <span className="block text-[11px] font-medium text-zinc-400">HR Maks</span>
                   <input
@@ -512,7 +512,7 @@ export default function RacePacingStrategyCard({
                     max={230}
                     value={maxHrInput}
                     onChange={(e) => setMaxHrInput(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-white/10 bg-[#111312] px-2 text-center font-mono text-xs font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                    className="h-10 w-full rounded-xl border border-white/15 bg-[#111312] px-2 text-center font-mono text-xs font-bold tabular-nums text-white focus:border-accent focus:outline-none"
                   />
                 </label>
                 <label className="block space-y-1">
@@ -524,13 +524,13 @@ export default function RacePacingStrategyCard({
                     max={120}
                     value={restingHrInput}
                     onChange={(e) => setRestingHrInput(e.target.value)}
-                    className="h-10 w-full rounded-xl border border-white/10 bg-[#111312] px-2 text-center font-mono text-xs font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                    className="h-10 w-full rounded-xl border border-white/15 bg-[#111312] px-2 text-center font-mono text-xs font-bold tabular-nums text-white focus:border-accent focus:outline-none"
                   />
                 </label>
               </div>
             )}
 
-            <div className="space-y-2 border-t border-white/[0.06] pt-2.5">
+            <div className="space-y-2 border-t border-white/[0.08] pt-2.5">
               <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="race-target-time-input"
@@ -542,7 +542,7 @@ export default function RacePacingStrategyCard({
                   <button
                     type="button"
                     onClick={() => setHrExpanded((v) => !v)}
-                    className="text-[11px] font-bold text-[#BEF264] hover:underline"
+                    className="text-[11px] font-bold text-accent hover:underline"
                   >
                     {hrExpanded ? 'Tutup HR' : `HR ${strategy.restingHr}–${strategy.maxHr} bpm`}
                   </button>
@@ -554,7 +554,7 @@ export default function RacePacingStrategyCard({
                   type="button"
                   onClick={() => handleAdjustTargetSeconds(-15)}
                   aria-label="Kurangi target waktu 15 detik"
-                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 bg-[#111312] px-2 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl border border-white/15 bg-[#111312] px-2 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   - 15 dtk
                 </button>
@@ -570,7 +570,7 @@ export default function RacePacingStrategyCard({
                   className={`h-11 w-full min-w-0 rounded-xl border bg-[#111312] px-2 text-center font-mono text-lg font-bold tracking-wider tabular-nums text-white focus:outline-none ${
                     durationInvalid
                       ? 'border-rose-500/70 focus:border-rose-400'
-                      : 'border-[#BEF264]/60 focus:border-[#BEF264]'
+                      : 'border-accent/60 focus:border-accent'
                   }`}
                 />
 
@@ -578,7 +578,7 @@ export default function RacePacingStrategyCard({
                   type="button"
                   onClick={() => handleAdjustTargetSeconds(15)}
                   aria-label="Tambah target waktu 15 detik"
-                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 bg-[#111312] px-2 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                  className="inline-flex h-11 items-center justify-center whitespace-nowrap rounded-xl border border-white/15 bg-[#111312] px-2 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   + 15 dtk
                 </button>
@@ -593,10 +593,10 @@ export default function RacePacingStrategyCard({
                         key={preset.label}
                         type="button"
                         onClick={() => setTargetTimeInput(preset.label)}
-                        className={`inline-flex min-h-[40px] items-center justify-center whitespace-nowrap rounded-xl border px-1 font-mono text-xs tabular-nums transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                        className={`inline-flex min-h-[40px] items-center justify-center whitespace-nowrap rounded-xl border px-1 font-mono text-xs tabular-nums transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                           active
-                            ? 'border-[#BEF264] bg-[#BEF264] font-semibold text-black'
-                            : 'border-white/10 bg-[#111312] font-medium text-zinc-300 hover:border-white/25 hover:text-white'
+                            ? 'border-accent bg-accent font-semibold text-black'
+                            : 'border-white/15 bg-[#111312] font-medium text-zinc-300 hover:border-white/25 hover:text-white'
                         }`}
                       >
                         {preset.label}
@@ -617,19 +617,19 @@ export default function RacePacingStrategyCard({
           {/* 3 Kotak Ringkasan Inti Sejajar */}
           <dl className="grid grid-cols-3 gap-2">
             <div className="sport-subcard p-2.5 sm:p-3">
-              <dt className="truncate text-[10px] font-medium text-zinc-400 sm:text-[11px]">
+              <dt className="truncate text-[11px] font-medium text-zinc-400 sm:text-[11px]">
                 Pace Target
               </dt>
-              <dd className="mt-0.5 truncate font-mono text-sm font-extrabold tabular-nums text-[#BEF264] sm:text-base">
+              <dd className="mt-0.5 truncate font-mono text-sm font-extrabold tabular-nums text-accent sm:text-base">
                 {strategy.avgPaceLabel}
               </dd>
-              <div className="mt-0.5 truncate font-mono text-[10px] tabular-nums text-zinc-400 sm:text-[11px]">
+              <div className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-zinc-400 sm:text-[11px]">
                 {dec(targetSpeedKmh, 2)} km/jam
               </div>
             </div>
 
             <div className="sport-subcard p-2.5 sm:p-3">
-              <dt className="truncate text-[10px] font-medium text-zinc-400 sm:text-[11px]">
+              <dt className="truncate text-[11px] font-medium text-zinc-400 sm:text-[11px]">
                 Selisih vs Prediksi
               </dt>
               <dd
@@ -637,7 +637,7 @@ export default function RacePacingStrategyCard({
               >
                 {diffTimeSec != null ? formatSignedClockDelta(diffTimeSec) : '–'}
               </dd>
-              <div className="mt-0.5 truncate font-mono text-[10px] tabular-nums text-zinc-400 sm:text-[11px]">
+              <div className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-zinc-400 sm:text-[11px]">
                 {diffPaceSecPerKm != null
                   ? formatSignedPaceDelta(diffPaceSecPerKm)
                   : 'Perlu riwayat'}
@@ -645,7 +645,7 @@ export default function RacePacingStrategyCard({
             </div>
 
             <div className="sport-subcard p-2.5 sm:p-3">
-              <dt className="truncate text-[10px] font-medium text-zinc-400 sm:text-[11px]">
+              <dt className="truncate text-[11px] font-medium text-zinc-400 sm:text-[11px]">
                 Peluang Berhasil
               </dt>
               <dd
@@ -653,7 +653,7 @@ export default function RacePacingStrategyCard({
               >
                 {probPct != null ? `${probPct}%` : '–'}
               </dd>
-              <div className="mt-0.5 truncate text-[10px] font-medium text-zinc-400 sm:text-[11px]">
+              <div className="mt-0.5 truncate text-[11px] font-medium text-zinc-400 sm:text-[11px]">
                 {readinessShortLabel(readiness?.status, hasPredData)}
               </div>
             </div>
@@ -677,7 +677,7 @@ export default function RacePacingStrategyCard({
                 type="button"
                 disabled={simulatorMeta.savingTarget}
                 onClick={simulatorMeta.onApplyToProfile}
-                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-[#BEF264] px-4 font-display text-xs font-extrabold text-[#09090B] transition hover:bg-[#d2f98a] active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 whitespace-nowrap rounded-2xl bg-accent px-4 font-display text-xs font-extrabold text-[#09090B] transition hover:bg-[#d2f98a] active:scale-[0.98] disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 <Check size={15} aria-hidden />
                 <span>{simulatorMeta.savingTarget ? 'Menyimpan…' : 'Terapkan ke Target Aktif'}</span>
@@ -686,7 +686,7 @@ export default function RacePacingStrategyCard({
               {simulatorMeta.savedNotice && (
                 <p
                   role="status"
-                  className="flex items-center gap-1.5 text-xs font-semibold text-[#BEF264]"
+                  className="flex items-center gap-1.5 text-xs font-semibold text-accent"
                 >
                   <CheckCircle2 size={14} className="shrink-0" aria-hidden />
                   <span>{simulatorMeta.savedNotice}</span>
@@ -726,7 +726,7 @@ export default function RacePacingStrategyCard({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <div className="flex items-center gap-2">
-              <Calculator size={16} className="text-[#BEF264]" aria-hidden />
+              <Calculator size={16} className="text-accent" aria-hidden />
               <h3 className="font-display text-base font-bold text-white sm:text-lg">
                 Kalkulator &amp; Strategi Pacing Hari H
               </h3>
@@ -750,16 +750,16 @@ export default function RacePacingStrategyCard({
           <div
             role="radiogroup"
             aria-label="Kondisi cuaca lomba"
-            className="grid shrink-0 grid-cols-2 gap-1 rounded-2xl border border-white/10 bg-[#111312]/90 p-1"
+            className="grid shrink-0 grid-cols-2 gap-1 rounded-2xl border border-white/15 bg-[#111312]/90 p-1"
           >
             <button
               type="button"
               role="radio"
               aria-checked={weatherCondition === 'cool'}
               onClick={() => setWeatherCondition('cool')}
-              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 weatherCondition === 'cool'
-                  ? 'bg-[#BEF264] text-[#111312]'
+                  ? 'bg-accent text-[#111312]'
                   : 'text-zinc-400 hover:text-white'
               }`}
             >
@@ -771,7 +771,7 @@ export default function RacePacingStrategyCard({
               role="radio"
               aria-checked={weatherCondition === 'humid_hot'}
               onClick={() => setWeatherCondition('humid_hot')}
-              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`inline-flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-xs font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 weatherCondition === 'humid_hot'
                   ? 'bg-amber-400 text-[#111312]'
                   : 'text-zinc-400 hover:text-white'
@@ -791,10 +791,10 @@ export default function RacePacingStrategyCard({
             <button
               type="button"
               onClick={handleResetToProfile}
-              className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+              className={`inline-flex min-h-[36px] shrink-0 items-center gap-1 whitespace-nowrap rounded-xl border px-2.5 text-[11px] font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 isModified
-                  ? 'border-[#BEF264]/45 bg-[#BEF264]/10 text-[#BEF264] hover:bg-[#BEF264]/20'
-                  : 'border-white/10 bg-[#111312] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
+                  ? 'border-accent/45 bg-accent/10 text-accent hover:bg-accent/20'
+                  : 'border-white/15 bg-[#111312] text-zinc-400 hover:border-white/25 hover:text-zinc-200'
               }`}
             >
               <RotateCcw size={11} aria-hidden />
@@ -810,7 +810,7 @@ export default function RacePacingStrategyCard({
               <select
                 value={distancePreset}
                 onChange={(e) => setDistancePreset(e.target.value as DistanceOption)}
-                className="h-11 w-full rounded-xl border border-white/10 bg-[#111312] px-2 text-center text-xs font-semibold text-white focus:border-[#BEF264] focus:outline-none"
+                className="h-11 w-full rounded-xl border border-white/15 bg-[#111312] px-2 text-center text-xs font-semibold text-white focus:border-accent focus:outline-none"
               >
                 {DISTANCE_PRESETS.map((opt) => (
                   <option key={opt.value} value={opt.value}>
@@ -831,7 +831,7 @@ export default function RacePacingStrategyCard({
                 max={230}
                 value={maxHrInput}
                 onChange={(e) => setMaxHrInput(e.target.value)}
-                className="h-11 w-full rounded-xl border border-white/10 bg-[#111312] px-2 text-center font-mono text-xs font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                className="h-11 w-full rounded-xl border border-white/15 bg-[#111312] px-2 text-center font-mono text-xs font-bold tabular-nums text-white focus:border-accent focus:outline-none"
               />
             </label>
 
@@ -846,13 +846,13 @@ export default function RacePacingStrategyCard({
                 max={120}
                 value={restingHrInput}
                 onChange={(e) => setRestingHrInput(e.target.value)}
-                className="h-11 w-full rounded-xl border border-white/10 bg-[#111312] px-2 text-center font-mono text-xs font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                className="h-11 w-full rounded-xl border border-white/15 bg-[#111312] px-2 text-center font-mono text-xs font-bold tabular-nums text-white focus:border-accent focus:outline-none"
               />
             </label>
           </div>
 
           {distancePreset === 'Custom' && (
-            <label className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-[#111312]/70 px-3 py-2 text-xs">
+            <label className="flex items-center justify-between gap-3 rounded-xl border border-white/15 bg-[#111312]/70 px-3 py-2 text-xs">
               <span className="whitespace-nowrap text-[11px] font-medium text-zinc-400">
                 Jarak Kustom (km)
               </span>
@@ -864,12 +864,12 @@ export default function RacePacingStrategyCard({
                 step={0.1}
                 value={customKmInput}
                 onChange={(e) => setCustomKmInput(e.target.value)}
-                className="h-11 w-28 rounded-xl border border-white/10 bg-[#111312] px-3 text-center font-mono text-sm font-bold tabular-nums text-white focus:border-[#BEF264] focus:outline-none"
+                className="h-11 w-28 rounded-xl border border-white/15 bg-[#111312] px-3 text-center font-mono text-sm font-bold tabular-nums text-white focus:border-accent focus:outline-none"
               />
             </label>
           )}
 
-          <div className="space-y-2.5 border-t border-white/[0.06] pt-3">
+          <div className="space-y-2.5 border-t border-white/[0.08] pt-3">
             <div className="flex items-center justify-between gap-2">
               <label
                 htmlFor="race-target-time-input"
@@ -877,7 +877,7 @@ export default function RacePacingStrategyCard({
               >
                 Target Waktu Finish
               </label>
-              <span className="inline-flex shrink-0 items-center rounded-full border border-[#BEF264]/40 bg-[#BEF264]/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-[#BEF264]">
+              <span className="inline-flex shrink-0 items-center rounded-full border border-accent/40 bg-accent/15 px-2.5 py-0.5 font-mono text-[11px] font-bold tabular-nums text-accent">
                 Pace {strategy.avgPaceLabel}
               </span>
             </div>
@@ -887,7 +887,7 @@ export default function RacePacingStrategyCard({
                 type="button"
                 onClick={() => handleAdjustTargetSeconds(-15)}
                 aria-label="Kurangi target waktu 15 detik"
-                className="inline-flex h-12 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 bg-[#111312] px-2 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="inline-flex h-12 items-center justify-center whitespace-nowrap rounded-xl border border-white/15 bg-[#111312] px-2 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 - 15 dtk
               </button>
@@ -903,7 +903,7 @@ export default function RacePacingStrategyCard({
                 className={`h-12 w-full min-w-0 rounded-xl border bg-[#111312] px-2 text-center font-mono text-xl font-bold tracking-wider tabular-nums text-white focus:outline-none ${
                   durationInvalid
                     ? 'border-rose-500/70 focus:border-rose-400'
-                    : 'border-[#BEF264]/60 focus:border-[#BEF264]'
+                    : 'border-accent/60 focus:border-accent'
                 }`}
               />
 
@@ -911,7 +911,7 @@ export default function RacePacingStrategyCard({
                 type="button"
                 onClick={() => handleAdjustTargetSeconds(15)}
                 aria-label="Tambah target waktu 15 detik"
-                className="inline-flex h-12 items-center justify-center whitespace-nowrap rounded-xl border border-white/10 bg-[#111312] px-2 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                className="inline-flex h-12 items-center justify-center whitespace-nowrap rounded-xl border border-white/15 bg-[#111312] px-2 font-mono text-xs font-bold tabular-nums text-zinc-200 transition hover:border-white/25 hover:text-white active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 + 15 dtk
               </button>
@@ -926,10 +926,10 @@ export default function RacePacingStrategyCard({
                       key={preset.label}
                       type="button"
                       onClick={() => setTargetTimeInput(preset.label)}
-                      className={`inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border px-1 font-mono text-xs tabular-nums transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                      className={`inline-flex min-h-[44px] items-center justify-center whitespace-nowrap rounded-xl border px-1 font-mono text-xs tabular-nums transition active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         active
-                          ? 'border-[#BEF264] bg-[#BEF264] font-semibold text-black'
-                          : 'border-white/10 bg-[#111312] font-medium text-zinc-300 hover:border-white/25 hover:text-white'
+                          ? 'border-accent bg-accent font-semibold text-black'
+                          : 'border-white/15 bg-[#111312] font-medium text-zinc-300 hover:border-white/25 hover:text-white'
                       }`}
                     >
                       {preset.label}

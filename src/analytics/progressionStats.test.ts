@@ -8,6 +8,7 @@ import {
   computeDevelopmentStatus30d,
   computeHeadToHeadComparison,
   computeSub40Projection,
+  computeWeeklyTrendSummary,
   extractActiveRunMetrics,
   formatAcwrAboveLimit,
   TARGET_5K_SUB40_SEC,
@@ -609,4 +610,153 @@ describe('computeActiveTargetProjection', () => {
     assert.match(proj.statusMessage, /Belum ada target aktif/);
   });
 });
+
+describe('computeWeeklyTrendSummary', () => {
+  it('mengelompokkan sesi kalender Senin–Minggu (Minggu 23:59 vs Senin 00:01) dan menandai isPartial', () => {
+    // 2026-12-14 adalah hari Senin; 2026-12-13 adalah hari Minggu.
+    const nowWed = new Date(2026, 11, 16, 10, 0, 0).getTime();
+    const sunNight = new Date(2026, 11, 13, 23, 59, 0).getTime();
+    const monMorning = new Date(2026, 11, 14, 0, 1, 0).getTime();
+
+    const workouts: Workout[] = [
+      makeWorkout({
+        date: sunNight,
+        workoutType: 'easy',
+        distanceKm: 5,
+        durationSec: 2100,
+        avgHr: 148,
+      }),
+      makeWorkout({
+        date: monMorning,
+        workoutType: 'easy',
+        distanceKm: 6,
+        durationSec: 2400,
+        avgHr: 145,
+      }),
+      // Jalan kaki harus diabaikan
+      makeWorkout({
+        date: monMorning + 3600_000,
+        workoutType: 'walk',
+        distanceKm: 3,
+        durationSec: 2400,
+        avgHr: 110,
+      }),
+    ];
+
+    const summary = computeWeeklyTrendSummary(workouts, nowWed);
+    assert.equal(summary.hasData, true);
+    assert.equal(summary.currentWeek.isPartial, true);
+    assert.equal(summary.previousWeek.isPartial, false);
+    assert.equal(summary.currentWeek.sessionCount, 1);
+    assert.equal(summary.currentWeek.totalDistanceKm, 6);
+    assert.equal(summary.previousWeek.sessionCount, 1);
+    assert.equal(summary.previousWeek.totalDistanceKm, 5);
+  });
+
+  it('menghitung totalDistanceKm, easyAvgPaceSecPerKm, easyAvgHr, easyPct, avg4Weeks, dan delta vs minggu lalu', () => {
+    // Rabu, 16 Des 2026 (minggu berjalan mulai Senin 14 Des 2026)
+    const nowWed = new Date(2026, 11, 16, 12, 0, 0).getTime();
+    const workouts: Workout[] = [
+      // Minggu ini (14–20 Des): 1 easy (6 km, 360 dtk/km = 2160s, HR 144) + 1 tempo (4 km, 300 dtk/km = 1200s, HR 168)
+      makeWorkout({
+        date: new Date(2026, 11, 14, 7, 0, 0).getTime(),
+        workoutType: 'easy',
+        distanceKm: 6,
+        durationSec: 2160,
+        avgPaceSecPerKm: 360,
+        avgHr: 144,
+      }),
+      makeWorkout({
+        date: new Date(2026, 11, 16, 7, 0, 0).getTime(),
+        workoutType: 'tempo',
+        distanceKm: 4,
+        durationSec: 1200,
+        avgPaceSecPerKm: 300,
+        avgHr: 168,
+      }),
+      // Minggu lalu (7–13 Des): 2 easy (5 km, 370 dtk/km = 1850s, HR 150) + (3 km, 370 dtk/km = 1110s, HR 148)
+      makeWorkout({
+        date: new Date(2026, 11, 8, 7, 0, 0).getTime(),
+        workoutType: 'easy',
+        distanceKm: 5,
+        durationSec: 1850,
+        avgPaceSecPerKm: 370,
+        avgHr: 150,
+      }),
+      makeWorkout({
+        date: new Date(2026, 11, 11, 7, 0, 0).getTime(),
+        workoutType: 'long_run',
+        distanceKm: 3,
+        durationSec: 1110,
+        avgPaceSecPerKm: 370,
+        avgHr: 148,
+      }),
+      // 2 minggu lalu (30 Nov–6 Des): 1 easy 10 km, 380 dtk/km = 3800s, HR 152
+      makeWorkout({
+        date: new Date(2026, 11, 2, 7, 0, 0).getTime(),
+        workoutType: 'easy',
+        distanceKm: 10,
+        durationSec: 3800,
+        avgPaceSecPerKm: 380,
+        avgHr: 152,
+      }),
+    ];
+
+    const summary = computeWeeklyTrendSummary(workouts, nowWed);
+    assert.equal(summary.currentWeek.totalDistanceKm, 10);
+    assert.equal(summary.currentWeek.easyAvgPaceSecPerKm, 360);
+    assert.equal(summary.currentWeek.easyAvgHr, 144);
+    assert.equal(summary.currentWeek.easyPct, 64); // 2160 / 3360 = 64.28%
+    assert.equal(summary.currentWeek.status8020, 'too_hard');
+
+    assert.equal(summary.previousWeek.totalDistanceKm, 8);
+    assert.equal(summary.previousWeek.easyAvgPaceSecPerKm, 370);
+    assert.equal(summary.previousWeek.easyAvgHr, 149);
+    assert.equal(summary.previousWeek.easyPct, 100);
+    assert.equal(summary.previousWeek.status8020, 'base_building');
+
+    // avg4Weeks hanya membagi 2 minggu aktif (minggu lalu 8 km & 2 minggu lalu 10 km)
+    assert.equal(summary.avg4Weeks.activeWeeksCount, 2);
+    assert.equal(summary.avg4Weeks.totalDistanceKm, 9);
+    assert.equal(summary.avg4Weeks.sessionCount, 1.5);
+    assert.equal(summary.avg4Weeks.easyAvgPaceSecPerKm, 375);
+
+    assert.equal(summary.deltas.distanceDeltaKm, 2);
+    assert.equal(summary.deltas.easyPaceDeltaSec, -10);
+    assert.equal(summary.deltas.easyHrDeltaBpm, -5);
+  });
+
+  it('aman terhadap riwayat kosong dan data parsial (avgPaceSecPerKm 0, 1 sesi) tanpa NaN atau Infinity', () => {
+    const empty = computeWeeklyTrendSummary([], NOW);
+    assert.equal(empty.hasData, false);
+    assert.equal(empty.avg4Weeks.activeWeeksCount, 0);
+    assert.equal(empty.avg4Weeks.totalDistanceKm, 0);
+    assert.equal(empty.deltas.distanceDeltaKm, null);
+    assert.equal(empty.deltas.easyPaceDeltaSec, null);
+    assert.equal(empty.deltas.easyHrDeltaBpm, null);
+
+    const partial = computeWeeklyTrendSummary(
+      [
+        makeWorkout({
+          date: NOW - 1000,
+          workoutType: 'easy',
+          distanceKm: 5,
+          durationSec: 2000,
+          avgPaceSecPerKm: 0,
+          avgHr: undefined,
+        }),
+      ],
+      NOW,
+    );
+    assert.equal(partial.hasData, true);
+    assert.equal(partial.currentWeek.easyAvgPaceSecPerKm, 400); // fallback durationSec / distanceKm
+    assert.equal(partial.currentWeek.easyAvgHr, null);
+    assert.equal(partial.currentWeek.status8020, 'insufficient');
+    assert.ok(Number.isFinite(partial.currentWeek.totalDistanceKm));
+    assert.equal(partial.deltas.distanceDeltaKm, null);
+    assert.equal(partial.deltas.easyPaceDeltaSec, null);
+    assert.equal(partial.deltas.easyHrDeltaBpm, null);
+  });
+});
+
 

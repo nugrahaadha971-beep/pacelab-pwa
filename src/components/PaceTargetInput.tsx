@@ -44,7 +44,7 @@ export const PaceTargetInput: React.FC<PaceTargetInputProps> = ({
           value={minPaceText}
           onChange={(e) => onDraftChange(stepId, 'min', e.target.value)}
           onBlur={() => commitPace('min')}
-          className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+          className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-accent focus:outline-none"
         />
       </label>
       <label className="space-y-1">
@@ -56,7 +56,7 @@ export const PaceTargetInput: React.FC<PaceTargetInputProps> = ({
           value={maxPaceText}
           onChange={(e) => onDraftChange(stepId, 'max', e.target.value)}
           onBlur={() => commitPace('max')}
-          className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+          className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-accent focus:outline-none"
         />
       </label>
     </div>

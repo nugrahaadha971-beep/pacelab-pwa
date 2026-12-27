@@ -1,6 +1,6 @@
 /**
  * Komponen UI dasar LAJU.
- * Palet Athlete Dark Mode (#111312 / #171A18 / #1E2220) dengan aksen Neon Lime (#C6FF00) & Cyan (#38BDF8).
+ * Palet Athlete Dark Mode (#111312 / #171A18 / #1E2220) dengan aksen Neon Lime (#C6F432) & Cyan (#38BDF8).
  */
 import { useId, useState } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
@@ -11,7 +11,7 @@ const cx = (...parts: Array<string | false | null | undefined>) => parts.filter(
 export type Tone = 'good' | 'warn' | 'bad' | 'info' | 'neutral';
 
 const TONE_TEXT: Record<Tone, string> = {
-  good: 'text-[#BEF264]',
+  good: 'text-accent',
   warn: 'text-amber-400',
   bad: 'text-rose-400',
   info: 'text-sky-400',
@@ -23,8 +23,8 @@ const TONE_TEXT: Record<Tone, string> = {
 export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'danger-solid';
 
 const BUTTON_STYLE: Record<ButtonVariant, string> = {
-  primary: 'min-h-[48px] bg-[#C6F432] text-[#0C0C0E] font-extrabold hover:bg-[#d2f755]',
-  secondary: 'min-h-[44px] border border-white/[0.08] bg-[#151518] text-zinc-100 font-semibold hover:border-white/20 hover:bg-white/[0.04]',
+  primary: 'min-h-[48px] bg-accent text-[#0C0C0E] font-extrabold hover:bg-accent/90',
+  secondary: 'min-h-[44px] border border-white/[0.08] bg-[#151518] text-zinc-100 font-semibold hover:border-white/25 hover:bg-white/[0.04]',
   danger: 'min-h-[44px] border border-rose-500/40 bg-transparent text-rose-400 font-semibold hover:bg-rose-500/10',
   /** Tombol konfirmasi tindakan yang tidak bisa dibatalkan (di dalam dialog). */
   'danger-solid': 'min-h-[44px] bg-rose-500 text-white font-extrabold hover:bg-rose-400',
@@ -44,7 +44,7 @@ export function Button({ variant = 'primary', block = true, className, type = 'b
       {...rest}
       className={cx(
         'inline-flex items-center justify-center rounded-xl px-4 py-2 font-display text-sm transition duration-150',
-        'active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0C0C0E]',
+        'active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-[#0C0C0E]',
         'disabled:cursor-not-allowed disabled:opacity-50',
         BUTTON_STYLE[variant],
         block && 'w-full',
@@ -63,7 +63,7 @@ export function PrimaryButton(props: Omit<ButtonProps, 'variant'>) {
 
 const CONTROL =
   'mt-1 block min-h-[44px] w-full rounded-xl border bg-[#0C0C0E] px-3.5 py-2 text-zinc-100 tabular-nums [color-scheme:dark] ' +
-  'placeholder:text-zinc-500 focus:outline-none focus:ring-2 focus:ring-[#C6F432]/35 disabled:opacity-60';
+  'placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-accent/35 disabled:opacity-60';
 
 interface FieldFrameProps {
   label: string;
@@ -107,7 +107,7 @@ export function Field({
         {...rest}
         aria-invalid={error ? true : undefined}
         aria-describedby={error || hint ? `${fid}-msg` : undefined}
-        className={cx(CONTROL, error ? 'border-rose-500' : 'border-white/10 focus:border-[#BEF264]', className)}
+        className={cx(CONTROL, error ? 'border-rose-500' : 'border-white/15 focus:border-accent', className)}
       />
     </FieldFrame>
   );
@@ -126,7 +126,7 @@ export function SelectField({
         {...rest}
         aria-invalid={error ? true : undefined}
         aria-describedby={error || hint ? `${fid}-msg` : undefined}
-        className={cx(CONTROL, error ? 'border-rose-500' : 'border-white/10 focus:border-[#BEF264]', className)}
+        className={cx(CONTROL, error ? 'border-rose-500' : 'border-white/15 focus:border-accent', className)}
       >
         {children}
       </select>
@@ -137,7 +137,7 @@ export function SelectField({
 /* ------------------------------------------------------------ StatusPill */
 
 const PILL_STYLE: Record<Exclude<Tone, 'neutral'>, string> = {
-  good: 'border border-[#BEF264]/30 bg-[#BEF264]/10 text-[#BEF264]',
+  good: 'border border-accent/30 bg-accent/10 text-accent',
   warn: 'border border-amber-400/30 bg-amber-400/10 text-amber-300',
   bad: 'border border-rose-500/30 bg-rose-500/10 text-rose-400',
   info: 'border border-sky-400/30 bg-sky-400/10 text-sky-300',
@@ -173,10 +173,10 @@ interface KpiTileProps {
 /** Kartu metrik Bento: label ringkas, angka besar JetBrains Mono tabular-nums, satuan, dan catatan tren. */
 export function KpiTile({ label, term, value, unit, context, tone = 'neutral', accentClass }: KpiTileProps) {
   return (
-    <div className="sport-card flex flex-col justify-between p-4 transition duration-150 hover:border-white/20">
+    <div className="sport-card flex flex-col justify-between p-4 transition duration-150 hover:border-white/25">
       <div className="font-sans text-xs font-medium text-zinc-400">
         {label}
-        {term && <span className="ml-1 text-zinc-500">({term})</span>}
+        {term && <span className="ml-1 text-zinc-400">({term})</span>}
       </div>
       <div className={cx('mt-2 font-mono text-2xl font-extrabold tracking-tight tabular-nums sm:text-[26px]', accentClass ?? 'text-white')}>
         {value}
@@ -221,14 +221,14 @@ export function InfoHint({ label, term, children }: { label: string; term?: stri
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-controls={panel}
-        className="inline-flex min-h-[44px] items-center gap-1 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+        className="inline-flex min-h-[44px] items-center gap-1 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
       >
         <span>{label}{term && <span className="text-zinc-400"> ({term})</span>}</span>
-        <span aria-hidden className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#18181D] text-[10px] font-extrabold text-zinc-300">i</span>
+        <span aria-hidden className="inline-flex h-4 w-4 items-center justify-center rounded-full bg-[#18181D] text-[11px] font-extrabold text-zinc-300">i</span>
         <span className="sr-only">{open ? 'Tutup penjelasan' : 'Buka penjelasan'}</span>
       </button>
       {open && (
-        <span id={panel} role="note" className="mt-1.5 block rounded-2xl border border-white/10 bg-[#18181D] px-3 py-2 text-xs font-normal leading-relaxed text-zinc-200">
+        <span id={panel} role="note" className="mt-1.5 block rounded-2xl border border-white/15 bg-[#18181D] px-3 py-2 text-xs font-normal leading-relaxed text-zinc-200">
           {children}
         </span>
       )}
@@ -267,8 +267,8 @@ export function SegmentedTabs<T extends string>({
           aria-controls={`${idBase}-panel-${t.id}`}
           onClick={() => onChange(t.id)}
           className={cx(
-            'min-h-[44px] whitespace-nowrap rounded-lg px-3 font-display text-sm font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]',
-            value === t.id ? 'bg-[#C6F432] text-[#0C0C0E]' : 'text-zinc-400 hover:text-zinc-100',
+            'min-h-[44px] whitespace-nowrap rounded-lg px-3 font-display text-sm font-bold transition duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+            value === t.id ? 'bg-accent text-[#0C0C0E]' : 'text-zinc-400 hover:text-zinc-100',
           )}
         >
           {t.label}
@@ -302,9 +302,9 @@ export function ToggleSwitch({
       onClick={() => onChange(!checked)}
       className={cx(
         'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition duration-150',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-[#09090B]',
         'disabled:cursor-not-allowed disabled:opacity-50',
-        checked ? 'border-[#BEF264] bg-[#BEF264]' : 'border-white/15 bg-[#18181D]',
+        checked ? 'border-accent bg-accent' : 'border-white/15 bg-[#18181D]',
       )}
     >
       <span

@@ -92,7 +92,7 @@ export default function ShareRunModal({
     [workout.avgHr],
   );
 
-  const accentHex = theme === 'fire' ? '#FACC15' : '#BEF264';
+  const accentHex = theme === 'fire' ? '#FACC15' : '#C6F432';
   const previewBgStyle =
     theme === 'story'
       ? {
@@ -200,7 +200,7 @@ export default function ShareRunModal({
       const metrics = [
         { label: 'JARAK', val: `${workout.distanceKm.toFixed(2)} km`, color: '#FFFFFF' },
         { label: 'WAKTU', val: durationLabel, color: '#FFFFFF' },
-        { label: 'AVG PACE', val: `${avgPaceNumStr} /km`, color: accentHex },
+        { label: 'RATA-RATA PACE', val: `${avgPaceNumStr} /km`, color: accentHex },
       ];
       metrics.forEach((m, idx) => {
         const colX = 72 + idx * 320;
@@ -256,10 +256,10 @@ export default function ShareRunModal({
           const barGrad = ctx.createLinearGradient(trackX, ry, trackX + barW, ry);
           if (s.isFastest) {
             barGrad.addColorStop(0, '#38BDF8');
-            barGrad.addColorStop(1, '#C6FF00');
+            barGrad.addColorStop(1, '#C6F432');
           } else {
             barGrad.addColorStop(0, '#0EA5E9');
-            barGrad.addColorStop(1, '#BEF264');
+            barGrad.addColorStop(1, '#C6F432');
           }
           ctx.fillStyle = barGrad;
           drawRoundRect(ctx, trackX, ry, barW, barH, 12);
@@ -283,8 +283,8 @@ export default function ShareRunModal({
         ctx.stroke();
 
         const footStats = [
-          { label: 'AVG HEART RATE', val: hrVal, color: '#F43F5E' },
-          { label: 'AVG CADENCE', val: cadenceVal, color: '#38BDF8' },
+          { label: 'RATA-RATA HR', val: hrVal, color: '#F43F5E' },
+          { label: 'RATA-RATA KADENS', val: cadenceVal, color: '#38BDF8' },
           { label: 'BEBAN TRIMP', val: `${trimpPts} pts`, color: accentHex },
         ];
         footStats.forEach((f, idx) => {
@@ -338,7 +338,7 @@ export default function ShareRunModal({
               text: `${workout.distanceKm.toFixed(2)} km dalam ${durationLabel} (${avgPaceNumStr} /km)`,
               files: [file],
             });
-            showToast('Kartu poster berhasil dibagikan via Share Sheet!');
+            showToast('Kartu poster berhasil dibagikan!');
             return;
           } catch (err) {
             // Jika user membatalkan dialog share secara eksplisit, jangan unduh paksa
@@ -384,8 +384,12 @@ export default function ShareRunModal({
         {/* Header Modal */}
         <div className="flex shrink-0 items-center justify-between border-b border-white/[0.08] px-5 pb-3 pt-3.5">
           <div className="min-w-0">
-            <span className="font-mono text-[10px] font-extrabold uppercase tracking-wider text-[#C6F432] tabular-nums">
-              Poster Generator • {ratio === '9:16' ? '1080×1920' : '1080×1350'} PNG
+            <span className="font-sans text-[11px] font-extrabold uppercase tracking-wider text-accent">
+              Poster Generator •{' '}
+              <span className="font-mono tabular-nums">
+                {ratio === '9:16' ? '1080×1920' : '1080×1350'}
+              </span>{' '}
+              PNG
             </span>
             <h3 id="share-poster-judul" className="truncate font-display text-base font-extrabold text-white">
               Bagikan Kartu Hasil Lari
@@ -395,7 +399,7 @@ export default function ShareRunModal({
             type="button"
             onClick={onClose}
             aria-label="Tutup share poster"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/[0.08] bg-[#0C0C0E] text-zinc-300 transition hover:text-white active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <X size={18} strokeWidth={1.75} aria-hidden />
           </button>
@@ -407,9 +411,9 @@ export default function ShareRunModal({
             <div
               role="status"
               aria-live="polite"
-              className="flex items-center gap-2 rounded-xl border border-[#C6F432]/40 bg-[#C6F432]/10 px-3.5 py-2.5 text-xs font-semibold text-white"
+              className="flex items-center gap-2 rounded-xl border border-accent/40 bg-accent/10 px-3.5 py-2.5 text-xs font-semibold text-white"
             >
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#C6F432] text-[#0C0C0E]">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent text-[#0C0C0E]">
                 <Check size={12} strokeWidth={1.75} aria-hidden />
               </span>
               <span>{toastMsg}</span>
@@ -420,7 +424,7 @@ export default function ShareRunModal({
           <div
             role="group"
             aria-label="Pilih tema kartu poster"
-            className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/10 bg-[#09090B] p-1"
+            className="grid grid-cols-3 gap-1.5 rounded-xl border border-white/15 bg-[#09090B] p-1"
           >
             {THEME_OPTIONS.map((t) => {
               const active = theme === t.id;
@@ -430,9 +434,9 @@ export default function ShareRunModal({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setTheme(t.id)}
-                  className={`min-h-[44px] rounded-lg px-2 text-[11px] transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                  className={`min-h-[44px] rounded-lg px-2 text-[11px] transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     active
-                      ? 'bg-[#C6F432] font-extrabold text-[#0C0C0E]'
+                      ? 'bg-accent font-extrabold text-[#0C0C0E]'
                       : 'font-bold text-zinc-400 hover:text-white'
                   }`}
                 >
@@ -456,7 +460,7 @@ export default function ShareRunModal({
                   type="button"
                   aria-pressed={active}
                   onClick={() => setRatio(r.id)}
-                  className={`min-h-[44px] rounded-lg px-2 font-mono text-[11px] tabular-nums transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                  className={`min-h-[44px] rounded-lg px-2 font-mono text-[11px] tabular-nums transition active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                     active
                       ? 'bg-sky-400 font-extrabold text-[#0C0C0E]'
                       : 'font-bold text-zinc-400 hover:text-white'
@@ -470,7 +474,7 @@ export default function ShareRunModal({
 
           {/* Element Toggles */}
           <div className="grid grid-cols-2 gap-2">
-            <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#09090B] px-3 py-2">
+            <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[14px] border border-white/15 bg-[#09090B] px-3 py-2">
               <span className="text-[11px] font-bold text-zinc-200">Blok Split /km</span>
               <ToggleSwitch
                 checked={showSplits}
@@ -478,7 +482,7 @@ export default function ShareRunModal({
                 label="Tampilkan Blok Split per km"
               />
             </div>
-            <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[14px] border border-white/10 bg-[#09090B] px-3 py-2">
+            <div className="flex min-h-[44px] items-center justify-between gap-2 rounded-[14px] border border-white/15 bg-[#09090B] px-3 py-2">
               <span className="text-[11px] font-bold text-zinc-200">HR &amp; Kadens</span>
               <ToggleSwitch
                 checked={showHr}
@@ -513,7 +517,7 @@ export default function ShareRunModal({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5">
                   <span
-                    className="flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-black text-[#09090B]"
+                    className="flex h-5 w-5 items-center justify-center rounded-md text-[11px] font-extrabold text-[#09090B]"
                     style={{ backgroundColor: accentHex }}
                   >
                     L
@@ -525,13 +529,13 @@ export default function ShareRunModal({
                     LAJU
                   </span>
                 </div>
-                <span className="font-mono text-[9px] font-semibold text-zinc-300">{dateLabel}</span>
+                <span className="shrink-0 font-mono text-[11px] font-semibold text-zinc-300">{dateLabel}</span>
               </div>
 
               {/* Hero Metrics + Split Preview */}
               <div className="my-auto space-y-2 py-1">
                 <div>
-                  <p className="text-[9px] font-bold uppercase tracking-wider text-zinc-400">
+                  <p className="truncate text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                     {profile.targetDistance ? `PROGRAM ${profile.targetDistance}` : 'SESI LARI LAJU'}
                   </p>
                   <h4 className="mt-0.5 truncate text-sm font-extrabold leading-tight text-white">
@@ -540,21 +544,21 @@ export default function ShareRunModal({
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 font-mono tabular-nums">
-                  <div>
-                    <p className="font-sans text-[9px] text-zinc-400">Jarak</p>
-                    <p className="text-base font-extrabold leading-tight text-white">
+                  <div className="min-w-0">
+                    <p className="truncate font-sans text-[11px] text-zinc-400">Jarak</p>
+                    <p className="truncate text-base font-extrabold leading-tight text-white">
                       {workout.distanceKm.toFixed(2)}
-                      <span className="text-[10px] font-normal">km</span>
+                      <span className="text-[11px] font-normal">km</span>
                     </p>
                   </div>
-                  <div>
-                    <p className="font-sans text-[9px] text-zinc-400">Waktu</p>
-                    <p className="text-base font-extrabold leading-tight text-white">{durationLabel}</p>
+                  <div className="min-w-0">
+                    <p className="truncate font-sans text-[11px] text-zinc-400">Waktu</p>
+                    <p className="truncate text-base font-extrabold leading-tight text-white">{durationLabel}</p>
                   </div>
-                  <div>
-                    <p className="font-sans text-[9px] text-zinc-400">Avg Pace</p>
+                  <div className="min-w-0">
+                    <p className="truncate font-sans text-[11px] text-zinc-400">Pace</p>
                     <p
-                      className="text-base font-extrabold leading-tight"
+                      className="truncate text-base font-extrabold leading-tight"
                       style={{ color: accentHex }}
                     >
                       {avgPaceNumStr}
@@ -563,26 +567,28 @@ export default function ShareRunModal({
                 </div>
 
                 {showSplits && displaySplits.length > 0 && (
-                  <div className="space-y-1.5 rounded-xl border border-white/10 bg-[#09090B]/75 p-2.5">
-                    <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-wider text-zinc-400">
-                      <span>Split Pace /km</span>
-                      <span style={{ color: accentHex }}>{splitAnalysis.strategyLabel}</span>
+                  <div className="space-y-1.5 rounded-xl border border-white/15 bg-[#09090B]/75 p-2.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+                      <span className="truncate">Split Pace /km</span>
+                      <span className="shrink-0 whitespace-nowrap" style={{ color: accentHex }}>
+                        {splitAnalysis.strategyLabel}
+                      </span>
                     </div>
                     <div className="space-y-1">
                       {displaySplits.map((s) => (
-                        <div key={s.kmNum} className="flex items-center gap-1.5 font-mono text-[9px] tabular-nums">
-                          <span className="w-7 font-bold text-zinc-300">{s.kmLabel}</span>
+                        <div key={s.kmNum} className="flex items-center gap-1.5 font-mono text-[11px] tabular-nums">
+                          <span className="w-9 shrink-0 font-bold text-zinc-300">{s.kmLabel}</span>
                           <div className="h-3 flex-1 overflow-hidden rounded bg-white/10">
                             <div
                               className={`h-full rounded bg-gradient-to-r ${
                                 s.isFastest
-                                  ? 'from-[#38BDF8] to-[#C6FF00]'
-                                  : 'from-[#0EA5E9] to-[#BEF264]'
+                                  ? 'from-[#38BDF8] to-accent'
+                                  : 'from-[#0EA5E9] to-accent'
                               }`}
                               style={{ width: `${s.widthPct}%` }}
                             />
                           </div>
-                          <span className="w-9 text-right font-extrabold text-white">
+                          <span className="w-11 shrink-0 text-right font-extrabold text-white">
                             {s.paceStr}
                           </span>
                         </div>
@@ -596,16 +602,16 @@ export default function ShareRunModal({
               <div>
                 {showHr && (
                   <div className="grid grid-cols-3 gap-1.5 border-t border-white/15 pt-2 text-center font-mono tabular-nums">
-                    <div>
-                      <p className="font-sans text-[8px] uppercase text-zinc-400">Avg HR</p>
+                    <div className="min-w-0">
+                      <p className="truncate font-sans text-[11px] uppercase text-zinc-400">HR</p>
                       <p className="text-[11px] font-extrabold text-[#F43F5E]">{hrVal}</p>
                     </div>
-                    <div>
-                      <p className="font-sans text-[8px] uppercase text-zinc-400">Cadence</p>
+                    <div className="min-w-0">
+                      <p className="truncate font-sans text-[11px] uppercase text-zinc-400">Kadens</p>
                       <p className="text-[11px] font-extrabold text-[#38BDF8]">{cadenceVal}</p>
                     </div>
-                    <div>
-                      <p className="font-sans text-[8px] uppercase text-zinc-400">TRIMP</p>
+                    <div className="min-w-0">
+                      <p className="truncate font-sans text-[11px] uppercase text-zinc-400">TRIMP</p>
                       <p className="text-[11px] font-extrabold" style={{ color: accentHex }}>
                         {trimpPts} pts
                       </p>
@@ -627,17 +633,17 @@ export default function ShareRunModal({
             className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-3 py-2.5 text-xs font-extrabold text-white transition hover:bg-white/10 active:scale-[0.97] disabled:opacity-50"
           >
             <Download size={15} strokeWidth={1.75} aria-hidden />
-            <span>{busyMode === 'download' ? 'Menyimpan...' : 'Unduh PNG'}</span>
+            <span>{busyMode === 'download' ? 'Menyimpan…' : 'Unduh PNG'}</span>
           </button>
 
           <button
             type="button"
             disabled={busyMode !== null}
             onClick={() => void renderCanvasAndExport('share')}
-            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[#C6F432] px-3 py-2.5 text-xs font-extrabold text-[#0C0C0E] transition hover:bg-[#d2f755] active:scale-[0.97] disabled:opacity-50"
+            className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-accent px-3 py-2.5 text-xs font-extrabold text-[#0C0C0E] transition hover:bg-accent/90 active:scale-[0.97] disabled:opacity-50"
           >
             <Share2 size={15} strokeWidth={1.75} aria-hidden />
-            <span>{busyMode === 'share' ? 'Membuka...' : 'Share Sheet'}</span>
+            <span>{busyMode === 'share' ? 'Membuka…' : 'Bagikan'}</span>
           </button>
         </div>
 

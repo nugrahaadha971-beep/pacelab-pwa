@@ -17,6 +17,7 @@ interface StatistikProps {
   subTab: StatistikSubTab;
   onSubTabChange: (tab: StatistikSubTab) => void;
   onNavigateToTarget?: () => void;
+  onNavigateToProfil?: () => void;
 }
 
 export default function Statistik({
@@ -27,6 +28,7 @@ export default function Statistik({
   subTab,
   onSubTabChange,
   onNavigateToTarget,
+  onNavigateToProfil,
 }: StatistikProps) {
   const [glossaryOpen, setGlossaryOpen] = useState(false);
   const [glossaryTermId, setGlossaryTermId] = useState<string | null>(null);
@@ -37,7 +39,7 @@ export default function Statistik({
   };
 
   return (
-    <div className="space-y-4 pb-28">
+    <div className="space-y-4">
       {/* Header: Judul di kiri, Analitik | Riwayat + Tombol Kamus di kanan */}
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h1 className="font-display text-2xl font-bold tracking-tight text-white">
@@ -55,9 +57,9 @@ export default function Statistik({
               role="tab"
               aria-selected={subTab === 'analitik'}
               onClick={() => onSubTabChange('analitik')}
-              className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] sm:px-3.5 ${
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-3.5 ${
                 subTab === 'analitik'
-                  ? 'bg-[#C6F432] font-extrabold text-[#0C0C0E]'
+                  ? 'bg-accent font-extrabold text-[#0C0C0E]'
                   : 'font-semibold text-zinc-400 hover:text-zinc-100'
               }`}
             >
@@ -70,9 +72,9 @@ export default function Statistik({
               role="tab"
               aria-selected={subTab === 'riwayat'}
               onClick={() => onSubTabChange('riwayat')}
-              className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] sm:px-3.5 ${
+              className={`flex min-h-[44px] items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 font-display text-xs transition active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:px-3.5 ${
                 subTab === 'riwayat'
-                  ? 'bg-[#C6F432] font-extrabold text-[#0C0C0E]'
+                  ? 'bg-accent font-extrabold text-[#0C0C0E]'
                   : 'font-semibold text-zinc-400 hover:text-zinc-100'
               }`}
             >
@@ -86,7 +88,7 @@ export default function Statistik({
             onClick={() => openGlossary()}
             aria-label="Buka Kamus Istilah Lari"
             title="Kamus Istilah Lari"
-            className="flex h-[52px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#151518] text-zinc-300 transition hover:border-white/20 hover:text-[#C6F432] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+            className="flex h-[52px] w-[44px] shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-[#151518] text-zinc-300 transition hover:border-white/25 hover:text-accent active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <HelpCircle size={18} strokeWidth={1.75} aria-hidden />
           </button>
@@ -101,6 +103,7 @@ export default function Statistik({
           embedded
           onOpenGlossary={openGlossary}
           onNavigateToTarget={onNavigateToTarget}
+          onNavigateToProfil={onNavigateToProfil}
         />
       ) : (
         <div className="mx-auto max-w-4xl">

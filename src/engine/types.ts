@@ -276,7 +276,9 @@ export interface PlanSession {
   completedWorkoutId?: string;
   completedAt?: number;
   rescheduledFromDate?: IsoDate;
+  originalDate?: IsoDate;
   manualLocked?: boolean;
+  contentLocked?: boolean;
   sleepAdaptation?: SleepAdaptationMeta;
   checkpointRole?: CheckpointRole;
   checkpointContinuous?: boolean;

@@ -361,7 +361,7 @@ test('ScheduleSessionModal menghapus Target Terukur, menutup Aturan Jadwal defau
   assert.match(src, /#0D0E0C/);
   assert.match(src, /#171916/);
   assert.match(src, /#262A24/);
-  assert.match(src, /#C8F52E/);
+  assert.match(src, /\b(?:bg|text|border)-accent\b/);
   assert.match(src, /type="range"/, 'Tab Input Hasil harus menyediakan slider RPE 1-10');
   assert.match(src, /Input Hasil &amp; Selesaikan Sesi/, 'CTA harus terhubung ke alur Input Hasil & Selesaikan Sesi');
   assert.match(src, /buildFallbackGarminBlocks/, 'Modal harus membuat fallback blok Garmin saat structuredSteps kosong');

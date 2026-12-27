@@ -43,13 +43,13 @@ interface Msg { text: string; ok: boolean }
 interface Errs { date?: string; duration?: string; distance?: string; rpe?: string }
 
 const chip = (on: boolean) =>
-  `flex min-h-[44px] flex-col items-start justify-center rounded-2xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-    on ? 'border-[#BEF264]/70 bg-[#BEF264]/10 text-white' : 'border-white/10 bg-[#18181D] text-zinc-200 hover:border-white/20'
+  `flex min-h-[44px] flex-col items-start justify-center rounded-2xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+    on ? 'border-accent/70 bg-accent/10 text-white' : 'border-white/15 bg-[#18181D] text-zinc-200 hover:border-white/25'
   }`;
 
 function rpeFeedback(v: number): { title: string; tone: string } {
   if (v <= 3) return { title: '1–3: Sangat ringan', tone: 'border-sky-400/30 bg-sky-400/10 text-sky-300' };
-  if (v <= 6) return { title: '4–6: Sedang & nyaman', tone: 'border-[#BEF264]/30 bg-[#BEF264]/10 text-[#BEF264]' };
+  if (v <= 6) return { title: '4–6: Sedang & nyaman', tone: 'border-accent/30 bg-accent/10 text-accent' };
   if (v <= 8) return { title: '7–8: Berat', tone: 'border-amber-400/30 bg-amber-400/10 text-amber-300' };
   return { title: '9–10: Maksimal', tone: 'border-rose-500/35 bg-rose-500/10 text-rose-400' };
 }
@@ -70,7 +70,7 @@ function TypePicker({ value, onChange }: { value: WorkoutType; onChange: (t: Wor
               onClick={() => onChange(t.id)}
               className={chip(on)}
             >
-              <span className={`font-display text-sm font-bold ${on ? 'text-[#BEF264]' : 'text-white'}`}>{t.label}</span>
+              <span className={`font-display text-sm font-bold ${on ? 'text-accent' : 'text-white'}`}>{t.label}</span>
               <span className={`text-[11px] leading-snug ${on ? 'text-zinc-200' : 'text-zinc-400'}`}>{t.desc}</span>
             </button>
           );
@@ -109,8 +109,8 @@ function RpeScale({ value, onChange, error, hint, warn }: { value: number | null
               role="radio"
               aria-checked={on}
               onClick={() => onChange(on ? null : n)}
-              className={`min-h-[44px] rounded-2xl border font-mono text-base font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
-                on ? 'border-transparent bg-[#BEF264] text-[#09090B]' : 'border-white/10 bg-[#18181D] text-zinc-300 hover:border-white/20'
+              className={`min-h-[44px] rounded-2xl border font-mono text-base font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
+                on ? 'border-transparent bg-accent text-[#09090B]' : 'border-white/15 bg-[#18181D] text-zinc-300 hover:border-white/25'
               }`}
             >
               {n}
@@ -141,7 +141,7 @@ function RpeScale({ value, onChange, error, hint, warn }: { value: number | null
 
 function Notice({ msg }: { msg: Msg }) {
   return msg.ok ? (
-    <p role="status" className="flex items-center gap-2 rounded-xl border border-[#C6F432]/25 bg-[#C6F432]/10 px-3 py-2 text-sm font-semibold text-[#C6F432]">
+    <p role="status" className="flex items-center gap-2 rounded-xl border border-accent/25 bg-accent/10 px-3 py-2 text-sm font-semibold text-accent">
       <Check size={15} strokeWidth={1.75} className="shrink-0" aria-hidden />
       <span>{msg.text}</span>
     </p>
@@ -469,8 +469,8 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
             hint="Opsional di awal — bisa juga diisi langsung di layar konfirmasi bila file tanpa HR."
           />
           <div className="space-y-1.5">
-            <label className="flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-2xl bg-[#BEF264] px-4 py-2 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_20px_rgba(190,242,100,0.2)] transition hover:bg-[#d4fc82] focus-within:ring-2 focus-within:ring-[#BEF264] focus-within:ring-offset-2 focus-within:ring-offset-[#09090B]">
-              {parsingFiles ? 'Membaca berkas...' : 'Pilih berkas .FIT / .GPX'}
+            <label className="flex min-h-[48px] w-full cursor-pointer items-center justify-center rounded-2xl bg-accent px-4 py-2 font-display text-sm font-extrabold text-[#09090B] shadow-[0_0_20px_rgba(198,244,50,0.2)] transition hover:bg-accent/90 focus-within:ring-2 focus-within:ring-accent focus-within:ring-offset-2 focus-within:ring-offset-[#09090B]">
+              {parsingFiles ? 'Membaca berkas…' : 'Pilih berkas .FIT / .GPX'}
               <input
                 type="file"
                 accept=".fit,.gpx"
@@ -529,7 +529,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
                   setPendingCpQueue((prev) => prev.slice(1));
                   setMsg({ text: 'Aktivitas ditautkan ke checkpoint.', ok: true });
                 }}
-                className="min-h-[36px] rounded-xl bg-[#BEF264] px-3 text-xs font-extrabold text-[#09090B]"
+                className="min-h-[36px] rounded-xl bg-accent px-3 text-xs font-extrabold text-[#09090B]"
               >
                 {cand.checkpoint.role === 'dress_rehearsal' ? 'Gladi Resik' : 'Checkpoint TT'} ·{' '}
                 {cand.checkpoint.distanceKm} km

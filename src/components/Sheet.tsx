@@ -34,7 +34,7 @@ export default function Sheet({
         onClick={(e) => e.stopPropagation()}
         className={`w-full ${wide ? 'max-w-2xl' : 'max-w-lg'} max-h-[90dvh] ${
           footer ? 'flex flex-col overflow-hidden' : 'overflow-y-auto px-5 pt-3 sm:pt-5'
-        } rounded-t-3xl border border-white/10 bg-[#121215] shadow-2xl sm:rounded-3xl`}
+        } rounded-t-3xl border border-white/15 bg-[#121215] shadow-2xl sm:rounded-3xl`}
         style={
           footer
             ? undefined
@@ -51,7 +51,7 @@ export default function Sheet({
               type="button"
               onClick={onClose}
               aria-label="Tutup"
-              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <X size={20} aria-hidden />
             </button>
@@ -62,7 +62,7 @@ export default function Sheet({
           <>
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
             <div
-              className="shrink-0 border-t border-white/10 bg-[#121215] px-5 pt-3"
+              className="shrink-0 border-t border-white/15 bg-[#121215] px-5 pt-3"
               style={{ paddingBottom: 'calc(1rem + env(safe-area-inset-bottom))' }}
             >
               {footer}

@@ -24,6 +24,7 @@ import {
   formatDateId,
   isoFromLocal,
   isoFromRaceTs,
+  isSessionContentLocked,
   resetSchedule,
   toggleDone,
 } from '../plans/schedule';
@@ -53,7 +54,7 @@ function parseIsoDayMeta(iso: IsoDate): { day: string; dateNum: string } {
 }
 
 const KIND_DOT_CLASS: Record<PlanSession['kind'], string> = {
-  recovery: 'bg-[#C6F432]',
+  recovery: 'bg-accent',
   long: 'bg-sky-400',
   speed: 'bg-rose-400',
   race: 'bg-amber-400',
@@ -270,7 +271,7 @@ export default function TrainingPlan({
         <button
           type="button"
           onClick={onAddCustomSession}
-          className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-[#C6F432] px-4 font-display text-sm font-extrabold text-[#0C0C0E] transition hover:bg-[#d2f755] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+          className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 font-display text-sm font-extrabold text-[#0C0C0E] transition hover:bg-accent/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
           <Plus size={16} strokeWidth={2.25} aria-hidden />
           <span>Tambah Sesi</span>
@@ -280,7 +281,7 @@ export default function TrainingPlan({
       {/* Daftar Jadwal Mingguan (Flat 1-lapis, divider tipis, tanggal & hari sejajar) */}
       <section aria-label="Daftar Sesi Jadwal">
         {visibleRawSessions.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-white/[0.12] bg-[#151518] p-6 text-center">
+          <div className="rounded-2xl border border-dashed border-white/15 bg-[#151518] p-6 text-center">
             <p className="text-sm text-zinc-300">
               {selectedDate
                 ? `Tidak ada sesi pada ${formatDateId(selectedDate)}.`
@@ -291,7 +292,7 @@ export default function TrainingPlan({
                 <button
                   type="button"
                   onClick={handleResetToDefault}
-                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-4 text-xs font-semibold text-zinc-300 transition hover:border-white/20 hover:text-white"
+                  className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/[0.08] bg-[#0C0C0E] px-4 text-xs font-semibold text-zinc-300 transition hover:border-white/25 hover:text-white"
                 >
                   <RotateCcw size={13} strokeWidth={1.75} aria-hidden />
                   <span>Reset ke Default</span>
@@ -385,9 +386,9 @@ export default function TrainingPlan({
                 onEditSession(s, baseSessionsOnDate(s.date), remainingIfDeleted);
 
               const statusBorderClass = isDone
-                ? 'border-l-[#C6F432]/70'
+                ? 'border-l-accent/70'
                 : isToday
-                  ? 'border-l-[#C6F432]'
+                  ? 'border-l-accent'
                   : isMissed
                     ? 'border-l-rose-500'
                     : isRescheduled
@@ -401,7 +402,7 @@ export default function TrainingPlan({
                   : isRescheduled
                     ? { label: 'Digeser', className: 'text-amber-300' }
                     : s.status === 'skipped_safe'
-                      ? { label: 'Dilewati', className: 'text-zinc-500' }
+                      ? { label: 'Dilewati', className: 'text-zinc-400' }
                       : s.checkpointId || s.checkpointRole
                         ? {
                             label: s.checkpointRole === 'dress_rehearsal' ? 'Gladi Resik' : 'Checkpoint',
@@ -426,7 +427,7 @@ export default function TrainingPlan({
                     }
                   }}
                   aria-label={`Buka panduan & input hasil: ${sessionTitle}`}
-                  className={`flex cursor-pointer items-center gap-3 border-l-2 py-3 pl-3 pr-3 transition hover:bg-white/[0.03] active:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C6F432] ${statusBorderClass} ${
+                  className={`flex cursor-pointer items-center gap-3 border-l-2 py-3 pl-3 pr-3 transition hover:bg-white/[0.03] active:bg-white/[0.05] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${statusBorderClass} ${
                     isDone ? 'opacity-60' : ''
                   }`}
                 >
@@ -480,7 +481,7 @@ export default function TrainingPlan({
                   {/* Aksi Kompak (min-h/w 44px) */}
                   <div className="flex shrink-0 items-center gap-1">
                     {isAdapted &&
-                      !s.manualLocked &&
+                      !isSessionContentLocked(s) &&
                       s.status !== 'completed' &&
                       !isDone && (
                         <button
@@ -498,7 +499,7 @@ export default function TrainingPlan({
                           }}
                           aria-label={`Pulihkan Asli: ${sessionTitle}`}
                           title="Pulihkan Asli"
-                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-amber-300 transition hover:bg-amber-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-amber-300 transition hover:bg-amber-400/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                         >
                           <RotateCcw size={15} strokeWidth={1.75} aria-hidden />
                         </button>
@@ -512,7 +513,7 @@ export default function TrainingPlan({
                       }}
                       aria-label={`Edit Struktur: ${sessionTitle}`}
                       title="Edit Struktur"
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432]"
+                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-zinc-400 transition hover:bg-white/[0.06] hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                     >
                       <SlidersHorizontal size={16} strokeWidth={1.75} aria-hidden />
                     </button>
@@ -540,17 +541,17 @@ export default function TrainingPlan({
                         update(nextState);
                       }}
                       aria-label={`Tandai selesai: ${sessionTitle}`}
-                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F432] ${
+                      className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                         isDone
-                          ? 'text-[#C6F432]'
-                          : 'text-zinc-600 hover:bg-white/[0.06] hover:text-zinc-300'
+                          ? 'text-accent'
+                          : 'text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-300'
                       }`}
                     >
                       <span
                         className={`flex h-6 w-6 items-center justify-center rounded-lg border transition ${
                           isDone
-                            ? 'border-[#C6F432] bg-[#C6F432] text-[#0C0C0E]'
-                            : 'border-white/20 bg-transparent text-transparent'
+                            ? 'border-accent bg-accent text-[#0C0C0E]'
+                            : 'border-white/25 bg-transparent text-transparent'
                         }`}
                       >
                         <Check size={14} strokeWidth={3} aria-hidden />

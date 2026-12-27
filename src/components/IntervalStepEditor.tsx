@@ -51,7 +51,7 @@ export function WorkoutProfileBar({ blocks }: { blocks: WorkoutBlock[] }) {
   });
 
   return (
-    <div className="rounded-xl border border-white/10 bg-[#121215] p-2">
+    <div className="rounded-xl border border-white/15 bg-[#121215] p-2">
       <svg
         viewBox="0 0 100 24"
         preserveAspectRatio="none"
@@ -170,13 +170,13 @@ export function StructuredWorkoutPreview({
           </span>
           <span className="font-mono tabular-nums text-zinc-400">
             {formatDuration(step.durationType, step.durationValue)} ·{' '}
-            <span className={`font-semibold ${step.ignoreHr ? 'text-amber-300' : 'text-[#BEF264]'}`}>
+            <span className={`font-semibold ${step.ignoreHr ? 'text-amber-300' : 'text-accent'}`}>
               {formatPreviewTarget(step, maxHr, restingHr)}
             </span>
           </span>
         </div>
         {(extras.length > 0 || step.instruction) && (
-          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] leading-snug text-zinc-400">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] leading-snug text-zinc-400">
             {extras.length > 0 && (
               <span className="font-mono text-zinc-300 tabular-nums">
                 {extras.join(' · ')}
@@ -306,7 +306,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
   return (
     <div
       className={`space-y-2 rounded-xl border bg-[#18181D] p-2.5 transition-colors sm:p-3 ${
-        isDragging ? 'border-[#BEF264] ring-1 ring-[#BEF264]/40' : 'border-white/10'
+        isDragging ? 'border-accent ring-1 ring-accent/40' : 'border-white/15'
       }`}
     >
       <div className="flex items-start gap-1.5">
@@ -316,7 +316,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
             aria-label={`Seret untuk mengurutkan ${style.label}`}
             title="Seret untuk mengurutkan"
             {...dragHandleProps}
-            className={`mt-0.5 flex h-9 w-7 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-zinc-500 transition hover:bg-white/[0.06] hover:text-zinc-200 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+            className={`mt-0.5 flex h-11 w-8 shrink-0 touch-none cursor-grab items-center justify-center rounded-lg text-zinc-400 transition hover:bg-white/[0.06] hover:text-zinc-200 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-11 ${
               dragHandleProps.className ?? ''
             }`}
           >
@@ -330,7 +330,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
               type="button"
               onClick={() => onToggleEdit(step.id)}
               aria-expanded={isEditing}
-              className="flex min-h-[36px] min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+              className="flex min-h-[44px] min-w-0 flex-1 items-center gap-1.5 rounded-lg px-1 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               <span className={`h-2 w-2 shrink-0 rounded-full ${style.dot}`} aria-hidden />
               <span className="truncate text-xs font-semibold text-zinc-100">{style.label}</span>
@@ -348,7 +348,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                     disabled={!canMoveUp}
                     aria-label={`Pindahkan ${style.label} ke atas`}
                     title="Pindah ke atas"
-                    className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-11"
                   >
                     <ArrowUp size={14} aria-hidden />
                   </button>
@@ -358,7 +358,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                     disabled={!canMoveDown}
                     aria-label={`Pindahkan ${style.label} ke bawah`}
                     title="Pindah ke bawah"
-                    className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264]"
+                    className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-zinc-300 transition hover:bg-white/[0.06] hover:text-white disabled:cursor-not-allowed disabled:opacity-30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent sm:w-11"
                   >
                     <ArrowDown size={14} aria-hidden />
                   </button>
@@ -370,7 +370,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                   type="button"
                   aria-label={`Hapus langkah ${style.label}`}
                   onClick={() => onRemoveBlock(step.id)}
-                  className="flex h-9 w-8 shrink-0 items-center justify-center rounded-lg text-rose-400 transition hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400"
+                  className="flex h-11 w-9 shrink-0 items-center justify-center rounded-lg text-rose-400 transition hover:bg-rose-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 sm:w-11"
                 >
                   <X size={15} aria-hidden />
                 </button>
@@ -383,7 +383,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
             className="mt-0.5 cursor-pointer px-1 font-mono text-[11px] leading-snug tabular-nums text-zinc-400"
           >
             {formatDuration(step.durationType, step.durationValue)} ·{' '}
-            <span className="font-semibold text-[#BEF264]">
+            <span className="font-semibold text-accent">
               {formatTarget(step, maxHr, restingHr)}
             </span>
             {step.note && (
@@ -394,13 +394,13 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
       </div>
 
       {isEditing && (
-        <div className="grid grid-cols-2 gap-2 border-t border-white/10 pt-2.5 text-xs">
+        <div className="grid grid-cols-2 gap-2 border-t border-white/15 pt-2.5 text-xs">
           <label className="space-y-1">
             <span className="text-zinc-400">Jenis</span>
             <select
               value={step.kind}
               onChange={(e) => onUpdateStep(step.id, { kind: e.target.value as StepKind })}
-              className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 text-zinc-100 focus:border-accent focus:outline-none"
             >
               <option value="warmup">Warm Up</option>
               <option value="run">Run</option>
@@ -420,7 +420,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                   durationValue: nextDur === 'distance' ? 1000 : nextDur === 'time' ? 300 : undefined,
                 });
               }}
-              className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 text-zinc-100 focus:border-accent focus:outline-none"
             >
               <option value="time">Waktu (mm:ss)</option>
               <option value="distance">Jarak (meter)</option>
@@ -443,7 +443,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                     onStepDraftChange?.(step.id, 'min', raw);
                   }}
                   onBlur={commitTime}
-                  className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-accent focus:outline-none"
                 />
               </label>
               <label className="space-y-1">
@@ -460,7 +460,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                     onStepDraftChange?.(step.id, 'sec', raw);
                   }}
                   onBlur={commitTime}
-                  className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-accent focus:outline-none"
                 />
               </label>
             </div>
@@ -480,7 +480,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                   onStepDraftChange?.(step.id, 'dist', raw);
                 }}
                 onBlur={commitDist}
-                className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+                className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-accent focus:outline-none"
               />
             </label>
           )}
@@ -498,7 +498,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                   paceRange: nextTarget === 'pace' ? step.paceRange ?? [270, 290] : step.paceRange,
                 });
               }}
-              className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+              className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 text-zinc-100 focus:border-accent focus:outline-none"
             >
               <option value="hr_zone">Zona HR (Z1–Z5)</option>
               <option value="custom_hr">Custom HR (bpm)</option>
@@ -518,14 +518,14 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                     type="button"
                     aria-pressed={active}
                     onClick={() => onUpdateStep(step.id, { hrZone: z })}
-                    className={`min-h-[44px] rounded-xl border py-1.5 font-mono text-[11px] font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BEF264] ${
+                    className={`min-h-[44px] rounded-xl border py-1.5 font-mono text-[11px] font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                       active
-                        ? 'border-[#BEF264] bg-[#BEF264] text-[#09090B]'
-                        : 'border-white/10 bg-[#121215] text-zinc-300'
+                        ? 'border-accent bg-accent text-[#09090B]'
+                        : 'border-white/15 bg-[#121215] text-zinc-300'
                     }`}
                   >
                     Z{z}
-                    <span className="block text-[9px] font-medium opacity-85">
+                    <span className="block text-[11px] font-medium opacity-85">
                       {min}-{max}
                     </span>
                   </button>
@@ -550,7 +550,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                     onStepDraftChange?.(step.id, 'hrMin', raw);
                   }}
                   onBlur={() => commitHr('min')}
-                  className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-accent focus:outline-none"
                 />
               </label>
               <label className="space-y-1">
@@ -567,7 +567,7 @@ export const IntervalStepCard: React.FC<IntervalStepCardProps> = ({
                     onStepDraftChange?.(step.id, 'hrMax', raw);
                   }}
                   onBlur={() => commitHr('max')}
-                  className="min-h-[44px] w-full rounded-xl border border-white/10 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-[#BEF264] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-xl border border-white/15 bg-[#121215] px-2.5 font-mono tabular-nums text-zinc-100 focus:border-accent focus:outline-none"
                 />
               </label>
             </div>

@@ -44,6 +44,8 @@ export interface WorkoutBuilderSavePayload {
   steps: string[];
   structuredSteps: WorkoutBlock[];
   notes?: string;
+  /** False jika hanya tanggal/hari yang berubah (atau tidak ada perubahan isi latihan). */
+  contentModified?: boolean;
 }
 
 export const KIND_STYLE: Record<StepKind, { label: string; dot: string; fill: string }> = {

@@ -13,8 +13,10 @@ import {
   addCustomSession,
   addDays,
   DEFAULT_SCHEDULE_STATE,
+  isSessionContentLocked,
   normalizeScheduleState,
   setSleepHistoryEntry,
+  unlockSessionContent,
   updateCustomSession,
   type PlanSession,
   type ScheduleState,
@@ -3433,3 +3435,118 @@ describe('Matriks Adaptasi Universal 3×3 & Invariant Steps/Monotonisitas', () =
     assert.match(restWithShortSleep.reason, /manual|override/i);
   });
 });
+
+describe('Pemisahan status reschedule (originalDate) vs contentLocked', () => {
+  it('1) sesi yang hanya di-reschedule (originalDate terisi, contentLocked: false) tetap beradaptasi saat tidur Pendek (<5 jam)', () => {
+    const satIso = addDays(TODAY_ISO, -1);
+    const baseSession = makeSession({
+      id: 'resched-1',
+      date: satIso,
+      baseDate: satIso,
+      kind: 'recovery',
+      name: 'Easy Run Sabtu',
+      durationMin: 40,
+      distanceKm: 6.0,
+    });
+    const movedState = updateCustomSession(
+      { ...DEFAULT_SCHEDULE_STATE, customSessions: [baseSession] },
+      baseSession.id,
+      { date: TODAY_ISO, contentLocked: false },
+    );
+    const movedSession = movedState.customSessions![0];
+    assert.equal(movedSession.date, TODAY_ISO);
+    assert.equal(movedSession.originalDate, satIso);
+    assert.equal(movedSession.rescheduledFromDate, satIso);
+    assert.equal(movedSession.status, 'rescheduled');
+    assert.equal(movedSession.contentLocked, false);
+    assert.equal(movedSession.manualLocked, undefined);
+    assert.equal(isSessionContentLocked(movedSession), false);
+    assert.equal(isSessionProtectedFromSleepAdaptation(movedSession, []), false);
+
+    // Backup round-trip mempertahankan originalDate & contentLocked: false
+    const normalized = normalizeScheduleState(JSON.parse(JSON.stringify(movedState)));
+    const rehydrated = normalized.customSessions![0];
+    assert.equal(rehydrated.originalDate, satIso);
+    assert.equal(rehydrated.contentLocked, false);
+    assert.equal(isSessionContentLocked(rehydrated), false);
+
+    // Tidur Pendek (<5 jam) tetap menyesuaikan sesi hasil geser secara otomatis
+    const adapted = applyAdaptiveSleepSchedule({
+      state: normalized,
+      resolvedItems: normalized.customSessions!,
+      todayIso: TODAY_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: WORKOUTS,
+      now: NOW,
+    });
+    assert.equal(adapted.blockedByGuard, null);
+    assert.equal(adapted.changed, true);
+    const adaptedSession = adapted.state.customSessions!.find((s) => s.id === 'resched-1')!;
+    assert.ok(adaptedSession.sleepAdaptation, 'sleepAdaptation harus aktif pada sesi hasil reschedule');
+    assert.ok(
+      adaptedSession.sleepAdaptation!.mode === 'light' ||
+        adaptedSession.sleepAdaptation!.mode === 'rest',
+    );
+  });
+
+  it('2) sesi dengan contentLocked: true (dan backup lama manualLocked: true) tertahan sampai unlockSessionContent dipanggil', () => {
+    const lockedSession = makeSession({
+      id: 'lock-1',
+      date: TODAY_ISO,
+      kind: 'recovery',
+      name: 'Easy Run Custom',
+      durationMin: 40,
+      distanceKm: 6.0,
+      contentLocked: true,
+    });
+    assert.equal(isSessionContentLocked(lockedSession), true);
+    assert.equal(
+      isSessionContentLocked({ manualLocked: true }),
+      true,
+      'backup lama dengan manualLocked: true tanpa contentLocked tetap dianggap terkunci',
+    );
+    assert.equal(
+      isSessionContentLocked({ manualLocked: true, contentLocked: false }),
+      false,
+      'contentLocked: false eksplisit harus membuka kunci meski manualLocked lama masih true',
+    );
+
+    const lockedState: ScheduleState = {
+      ...DEFAULT_SCHEDULE_STATE,
+      customSessions: [lockedSession],
+    };
+    const blockedRes = applyAdaptiveSleepSchedule({
+      state: lockedState,
+      resolvedItems: [lockedSession],
+      todayIso: TODAY_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: WORKOUTS,
+      now: NOW,
+    });
+    assert.equal(blockedRes.blockedByGuard, 'manual_locked');
+    assert.equal(blockedRes.state.customSessions![0].sleepAdaptation, undefined);
+
+    // Setelah dibuka kuncinya, adaptasi tidur langsung berjalan
+    const unlockedState = unlockSessionContent(lockedState, lockedSession.id);
+    const unlockedSession = unlockedState.customSessions![0];
+    assert.equal(unlockedSession.contentLocked, false);
+    assert.equal(unlockedSession.manualLocked, undefined);
+    assert.equal(isSessionContentLocked(unlockedSession), false);
+
+    const afterUnlock = applyAdaptiveSleepSchedule({
+      state: unlockedState,
+      resolvedItems: unlockedState.customSessions!,
+      todayIso: TODAY_ISO,
+      sleepStatus: 'short',
+      profile: PROFILE,
+      workouts: WORKOUTS,
+      now: NOW,
+    });
+    assert.equal(afterUnlock.blockedByGuard, null);
+    assert.equal(afterUnlock.changed, true);
+    assert.ok(afterUnlock.state.customSessions![0].sleepAdaptation);
+  });
+});
+
