@@ -354,7 +354,7 @@ describe('computeHeadToHeadComparison', () => {
     assert.equal(h2h.available, true);
     assert.equal(h2h.workoutTypeLabel, 'Easy Run');
     assert.equal(h2h.daysBetween, 20);
-    assert.equal(h2h.rows.length, 4);
+    assert.equal(h2h.rows.length, 5);
     assert.equal(h2h.rows[0].id, 'pace');
     assert.equal(h2h.rows[0].tone, 'good');
     assert.equal(h2h.rows[1].id, 'hr');
@@ -363,6 +363,7 @@ describe('computeHeadToHeadComparison', () => {
     assert.equal(h2h.rows[2].tone, 'good');
     assert.equal(h2h.rows[3].id, 'cadence_step');
     assert.equal(h2h.rows[3].tone, 'good');
+    assert.equal(h2h.rows[4].id, 'distance');
   });
 
   it('Batch 2: tidak menyamakan easy_strides dengan easy murni saat baseline pola sama belum ada', () => {
@@ -502,6 +503,83 @@ describe('computeHeadToHeadComparison', () => {
     assert.equal(h2h.workoutTypeLabel, 'Easy + Strides');
     assert.equal(h2h.daysBetween, 20);
     assert.equal(h2h.rows[1].deltaDisplay, '-4 bpm');
+  });
+
+  it('pilihan tanggal manual menggantikan pembanding otomatis dan tanpa pilihan hasil tetap sama', () => {
+    const workouts: Workout[] = [
+      makeWorkout({ id: 1, date: NOW - 40 * DAY, workoutType: 'easy', distanceKm: 5, durationSec: 2700, avgHr: 152 }),
+      makeWorkout({ id: 2, date: NOW - 21 * DAY, workoutType: 'easy', distanceKm: 5, durationSec: 2650, avgHr: 150 }),
+      makeWorkout({ id: 3, date: NOW - 1 * DAY, workoutType: 'easy', distanceKm: 5, durationSec: 2550, avgHr: 146 }),
+    ];
+
+    const auto = computeHeadToHeadComparison(workouts, NOW);
+    assert.equal(auto.available, true);
+    assert.equal(auto.latestId, '3');
+    assert.equal(auto.baselineId, '2');
+    assert.equal(auto.daysBetween, 20);
+
+    const manual = computeHeadToHeadComparison(workouts, NOW, undefined, {
+      latestId: '3',
+      baselineId: '1',
+    });
+    assert.equal(manual.available, true);
+    assert.equal(manual.latestId, '3');
+    assert.equal(manual.baselineId, '1');
+    assert.equal(manual.daysBetween, 39);
+    assert.equal(manual.rows.find((r) => r.id === 'hr')?.deltaValue, -6);
+  });
+
+  it('pilihan dari pola berbeda ditolak dan daftar options maksimal 20 terbaru dulu', () => {
+    const workouts: Workout[] = [
+      ...Array.from({ length: 24 }, (_, i) =>
+        makeWorkout({
+          id: i + 1,
+          date: NOW - (i + 1) * DAY,
+          workoutType: 'easy',
+          distanceKm: 5,
+          durationSec: 2600,
+          avgHr: 146,
+        }),
+      ),
+      makeWorkout({
+        id: 99,
+        date: NOW - 10 * DAY,
+        workoutType: 'tempo',
+        distanceKm: 5,
+        durationSec: 2200,
+        avgHr: 170,
+      }),
+    ];
+
+    const rejected = computeHeadToHeadComparison(workouts, NOW, undefined, {
+      latestId: '1',
+      baselineId: '99',
+    });
+    assert.equal(rejected.available, false);
+    assert.equal(rejected.rows.length, 0);
+    assert.equal(rejected.options?.length, 20);
+    assert.equal(rejected.options?.[0].id, '1');
+    assert.ok(rejected.options!.every((o) => o.id !== '99'));
+  });
+
+  it('selisih jarak 12% memicu distanceWarning sedangkan 5% tidak', () => {
+    const warnCase = [
+      makeWorkout({ id: 1, date: NOW - 21 * DAY, workoutType: 'easy', distanceKm: 5.0, durationSec: 2500, avgHr: 148 }),
+      makeWorkout({ id: 2, date: NOW - 1 * DAY, workoutType: 'easy', distanceKm: 5.6, durationSec: 2800, avgHr: 148 }),
+    ];
+    const h2hWarn = computeHeadToHeadComparison(warnCase, NOW);
+    assert.equal(h2hWarn.available, true);
+    assert.ok(h2hWarn.distanceWarning && h2hWarn.distanceWarning.includes('12%'));
+    assert.equal(h2hWarn.rows.find((r) => r.id === 'distance')?.deltaValue, 0.6);
+
+    const okCase = [
+      makeWorkout({ id: 1, date: NOW - 21 * DAY, workoutType: 'easy', distanceKm: 5.0, durationSec: 2500, avgHr: 148 }),
+      makeWorkout({ id: 2, date: NOW - 1 * DAY, workoutType: 'easy', distanceKm: 5.25, durationSec: 2625, avgHr: 148 }),
+    ];
+    const h2hOk = computeHeadToHeadComparison(okCase, NOW);
+    assert.equal(h2hOk.available, true);
+    assert.equal(h2hOk.distanceWarning, null);
+    assert.equal(h2hOk.rows.find((r) => r.id === 'distance')?.deltaValue, 0.25);
   });
 });
 

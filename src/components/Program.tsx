@@ -102,7 +102,9 @@ import { buildNextSessionView } from './nextSession';
 import AdherenceProgressBar from './AdherenceProgressBar';
 import CustomProgramModal from './CustomProgramModal';
 import FlexibleProgramBuilderPanel from './FlexibleProgramBuilderPanel';
+import QuickLog from './QuickLog';
 import ScheduleSessionModal from './ScheduleSessionModal';
+import Sheet from './Sheet';
 import TargetRaceModal from './TargetRaceModal';
 import TrainingPlan from './TrainingPlan';
 import WorkoutBuilderModal from './WorkoutBuilderModal';
@@ -127,6 +129,7 @@ export default function Program({
   const defaultProgramStartDate = getMondayIso(todayIso);
 
   const [targetModalOpen, setTargetModalOpen] = useState(false);
+  const [freeRunOpen, setFreeRunOpen] = useState(false);
   const [st, setSt] = useState<ScheduleState>(loadScheduleState);
   const [detailSession, setDetailSession] = useState<PlanSession | null>(null);
   const [weekStartIso, setWeekStartIso] = useState(() => getMondayIso(todayIso));
@@ -1645,6 +1648,7 @@ export default function Program({
         onSelectDate={setSelectedDate}
         onScheduleChange={updateSchedule}
         onAddCustomSession={() => setBuilderState({ mode: 'create' })}
+        onAddFreeRun={() => setFreeRunOpen(true)}
         onOpenSessionDetail={(session) => setDetailSession(session)}
         onEditSession={(session, baseIdsOnDate, remainingIfDeleted) =>
           setBuilderState({ mode: 'edit', session, baseIdsOnDate, remainingIfDeleted })
@@ -1727,6 +1731,24 @@ export default function Program({
             setProgramPanelOpen(false);
           }}
         />
+      )}
+      {freeRunOpen && (
+        <Sheet
+          title="Lari Bebas"
+          titleId="lari-bebas-judul"
+          onClose={() => setFreeRunOpen(false)}
+        >
+          <p className="mb-4 text-xs leading-relaxed text-zinc-400">
+            Dicatat di luar program latihan. Tetap dihitung di total jarak, durasi, dan Statistik tanpa menyelesaikan sesi terjadwal.
+          </p>
+          <QuickLog
+            profile={profile}
+            mode="free_run"
+            defaultDate={selectedDate && selectedDate <= todayIso ? selectedDate : todayIso}
+            onSaved={onProfileChange}
+            onDone={() => setFreeRunOpen(false)}
+          />
+        </Sheet>
       )}
     </div>
   );

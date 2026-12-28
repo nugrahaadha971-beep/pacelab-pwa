@@ -123,7 +123,7 @@ export interface ProgressionChartData {
 }
 
 export interface HeadToHeadMetricRow {
-  id: 'pace' | 'hr' | 'ef' | 'cadence_step';
+  id: 'pace' | 'hr' | 'ef' | 'cadence_step' | 'distance';
   label: string;
   latestDisplay: string;
   baselineDisplay: string;
@@ -132,6 +132,19 @@ export interface HeadToHeadMetricRow {
   latestValue?: number | null;
   baselineValue?: number | null;
   deltaValue?: number | null;
+}
+
+export interface HeadToHeadOption {
+  id: string;
+  date: number;
+  dateLabel: string;
+  distanceKm: number;
+  title: string;
+}
+
+export interface HeadToHeadSelection {
+  latestId?: string | number | null;
+  baselineId?: string | number | null;
 }
 
 export interface HeadToHeadComparison {
@@ -145,6 +158,10 @@ export interface HeadToHeadComparison {
   usedActivePhaseLatest: boolean;
   usedActivePhaseBaseline: boolean;
   rows: HeadToHeadMetricRow[];
+  options?: HeadToHeadOption[];
+  latestId?: string | null;
+  baselineId?: string | null;
+  distanceWarning?: string | null;
 }
 
 export interface Sub40Projection {
@@ -840,14 +857,20 @@ export function buildProgressionChartData(
   };
 }
 
+function workoutCompareId(w: Workout): string {
+  return w.id != null ? String(w.id) : String(w.date);
+}
+
 /**
  * 3. Perbandingan Head-to-Head (Sesi Terbaru vs Baseline Awal 2–4 Minggu Sebelumnya):
  * Mencari sesi terakhir + sesi bertipe sama 14–28 hari sebelumnya (fallback hingga 35 hari).
+ * Mendukung pemilihan sesi manual opsional `{ latestId?, baselineId? }` dengan pola yang sama.
  */
 export function computeHeadToHeadComparison(
   workouts: ReadonlyArray<Workout>,
   now = Date.now(),
   plannedSessions?: ReadonlyArray<PlanSession>,
+  selection?: HeadToHeadSelection,
 ): HeadToHeadComparison {
   const runs = workouts
     .filter((w) => isValidRunWorkout(w, now))
@@ -865,33 +888,117 @@ export function computeHeadToHeadComparison(
       usedActivePhaseLatest: false,
       usedActivePhaseBaseline: false,
       rows: [],
+      options: [],
+      latestId: null,
+      baselineId: null,
+      distanceWarning: null,
     };
   }
 
-  const latest = runs[0];
-  const latestPlan = matchPlanForWorkout(latest, plannedSessions);
-  const latestPattern = resolveSessionPattern(latest, latestPlan);
-  // Pertahankan label 'Easy Run' agar kompatibel dengan kontrak UI/tes lama; bedakan 'Easy + Strides' secara eksplisit.
-  const typeLabel =
-    latestPattern === 'easy_strides'
+  const patternOf = (w: Workout) =>
+    resolveSessionPattern(w, matchPlanForWorkout(w, plannedSessions));
+  const patternMap = new Map<Workout, ReturnType<typeof patternOf>>();
+  for (const r of runs) {
+    patternMap.set(r, patternOf(r));
+  }
+
+  const hasLatestSel = selection?.latestId != null && String(selection.latestId).trim() !== '';
+  const hasBaseSel = selection?.baselineId != null && String(selection.baselineId).trim() !== '';
+  const latestSelId = hasLatestSel ? String(selection!.latestId).trim() : null;
+  const baseSelId = hasBaseSel ? String(selection!.baselineId).trim() : null;
+
+  const refLatest = runs[0];
+  const refPattern = patternMap.get(refLatest)!;
+
+  const buildOptions = (pattern: ReturnType<typeof patternOf>): HeadToHeadOption[] =>
+    runs
+      .filter((w) => patternMap.get(w) === pattern)
+      .slice(0, 20)
+      .map((w) => ({
+        id: workoutCompareId(w),
+        date: w.date,
+        dateLabel: fmtShortWeekdayDate(w.date),
+        distanceKm: Math.round(w.distanceKm * 100) / 100,
+        title: formatRunTitle(w),
+      }));
+
+  const labelFor = (w: Workout, pattern: ReturnType<typeof patternOf>) =>
+    pattern === 'easy_strides'
       ? PATTERN_PROFILES.easy_strides.label
-      : (TYPE_LABEL_ID[latest.workoutType] ?? PATTERN_PROFILES[latestPattern].label);
+      : (TYPE_LABEL_ID[w.workoutType] ?? PATTERN_PROFILES[pattern].label);
 
-  // Prioritaskan sesi dengan sessionPattern yang sama pada jendela 14–28 hari (fallback 14–35 hari).
-  // Memakai findPreviousSamePatternWorkout agar easy_strides tidak pernah disamakan dengan easy murni.
-  const in2to4Weeks = runs.filter((w) => {
-    const diff = latest.date - w.date;
-    return w.date < latest.date && diff >= 14 * DAY_MS && diff <= 28 * DAY_MS;
-  });
-  const in2to5Weeks = runs.filter((w) => {
-    const diff = latest.date - w.date;
-    return w.date < latest.date && diff >= 14 * DAY_MS && diff <= 35 * DAY_MS;
-  });
+  let latest: Workout = refLatest;
+  if (latestSelId != null) {
+    const found = runs.find((w) => workoutCompareId(w) === latestSelId);
+    if (!found) {
+      return {
+        available: false,
+        workoutTypeLabel: labelFor(refLatest, refPattern),
+        latestDateLabel: fmtShortWeekdayDate(refLatest.date),
+        baselineDateLabel: '–',
+        daysBetween: null,
+        latestTitle: formatRunTitle(refLatest),
+        baselineTitle: 'Pilihan sesi tidak ditemukan',
+        usedActivePhaseLatest: false,
+        usedActivePhaseBaseline: false,
+        rows: [],
+        options: buildOptions(refPattern),
+        latestId: workoutCompareId(refLatest),
+        baselineId: null,
+        distanceWarning: null,
+      };
+    }
+    latest = found;
+  }
 
-  const baseline =
-    findPreviousSamePatternWorkout(latest, latestPattern, in2to4Weeks, plannedSessions) ??
-    findPreviousSamePatternWorkout(latest, latestPattern, in2to5Weeks, plannedSessions) ??
-    null;
+  const latestPattern = patternMap.get(latest)!;
+  // Pertahankan label 'Easy Run' agar kompatibel dengan kontrak UI/tes lama; bedakan 'Easy + Strides' secara eksplisit.
+  const typeLabel = labelFor(latest, latestPattern);
+  const options = buildOptions(latestPattern);
+
+  let baseline: Workout | null = null;
+  if (baseSelId != null) {
+    const foundBase = runs.find((w) => workoutCompareId(w) === baseSelId) ?? null;
+    if (
+      !foundBase ||
+      workoutCompareId(foundBase) === workoutCompareId(latest) ||
+      patternMap.get(foundBase) !== latestPattern
+    ) {
+      return {
+        available: false,
+        workoutTypeLabel: typeLabel,
+        latestDateLabel: fmtShortWeekdayDate(latest.date),
+        baselineDateLabel: '–',
+        daysBetween: null,
+        latestTitle: formatRunTitle(latest),
+        baselineTitle: foundBase ? 'Pola berbeda' : 'Pilihan sesi tidak ditemukan',
+        usedActivePhaseLatest: false,
+        usedActivePhaseBaseline: false,
+        rows: [],
+        options,
+        latestId: workoutCompareId(latest),
+        baselineId: null,
+        distanceWarning: null,
+      };
+    }
+    baseline = foundBase;
+  } else {
+    // Prioritaskan sesi dengan sessionPattern yang sama pada jendela 14–28 hari (fallback 14–35 hari).
+    // Memakai findPreviousSamePatternWorkout agar easy_strides tidak pernah disamakan dengan easy murni.
+    const in2to4Weeks = runs.filter((w) => {
+      const diff = latest.date - w.date;
+      return w.date < latest.date && diff >= 14 * DAY_MS && diff <= 28 * DAY_MS;
+    });
+    const in2to5Weeks = runs.filter((w) => {
+      const diff = latest.date - w.date;
+      return w.date < latest.date && diff >= 14 * DAY_MS && diff <= 35 * DAY_MS;
+    });
+
+    baseline =
+      findPreviousSamePatternWorkout(latest, latestPattern, in2to4Weeks, plannedSessions) ??
+      findPreviousSamePatternWorkout(latest, latestPattern, in2to5Weeks, plannedSessions) ??
+      null;
+  }
 
   if (!baseline) {
     return {
@@ -905,6 +1012,10 @@ export function computeHeadToHeadComparison(
       usedActivePhaseLatest: false,
       usedActivePhaseBaseline: false,
       rows: [],
+      options,
+      latestId: workoutCompareId(latest),
+      baselineId: null,
+      distanceWarning: null,
     };
   }
 
@@ -1014,6 +1125,29 @@ export function computeHeadToHeadComparison(
     deltaValue: cadDelta,
   };
 
+  // Baris 5: Jarak (distanceKm) + peringatan jika selisih > 10%
+  const distDelta = Math.round((latest.distanceKm - baseline.distanceKm) * 100) / 100;
+  const distDiffRatio =
+    baseline.distanceKm > 0 ? Math.abs(latest.distanceKm - baseline.distanceKm) / baseline.distanceKm : 0;
+  const distRow: HeadToHeadMetricRow = {
+    id: 'distance',
+    label: 'Jarak',
+    latestDisplay: `${latest.distanceKm.toFixed(2).replace('.', ',')} km`,
+    baselineDisplay: `${baseline.distanceKm.toFixed(2).replace('.', ',')} km`,
+    deltaDisplay:
+      distDelta === 0
+        ? 'Sama'
+        : `${distDelta > 0 ? '+' : ''}${distDelta.toFixed(2).replace('.', ',')} km`,
+    tone: 'neutral',
+    latestValue: Math.round(latest.distanceKm * 100) / 100,
+    baselineValue: Math.round(baseline.distanceKm * 100) / 100,
+    deltaValue: distDelta,
+  };
+  const distanceWarning =
+    distDiffRatio > 0.1
+      ? `Jarak berbeda ${Math.round(distDiffRatio * 100)}% (${baseline.distanceKm.toFixed(2).replace('.', ',')} km vs ${latest.distanceKm.toFixed(2).replace('.', ',')} km), sehingga perbandingan pace dan HR perlu dibaca hati-hati.`
+      : null;
+
   return {
     available: true,
     workoutTypeLabel: typeLabel,
@@ -1024,7 +1158,11 @@ export function computeHeadToHeadComparison(
     baselineTitle: formatRunTitle(baseline),
     usedActivePhaseLatest: mLat.usedActivePhase,
     usedActivePhaseBaseline: mBase.usedActivePhase,
-    rows: [paceRow, hrRow, efRow, cadRow],
+    rows: [paceRow, hrRow, efRow, cadRow, distRow],
+    options,
+    latestId: workoutCompareId(latest),
+    baselineId: workoutCompareId(baseline),
+    distanceWarning,
   };
 }
 

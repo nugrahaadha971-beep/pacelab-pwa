@@ -75,6 +75,7 @@ interface Props {
   onSelectDate: (iso: IsoDate | null) => void;
   onScheduleChange: (next: ScheduleState) => void;
   onAddCustomSession: () => void;
+  onAddFreeRun?: () => void;
   onOpenSessionDetail: (session: PlanSession) => void;
   onEditSession: (
     session: PlanSession,
@@ -97,6 +98,7 @@ export default function TrainingPlan({
   onSelectDate,
   onScheduleChange: update,
   onAddCustomSession,
+  onAddFreeRun,
   onOpenSessionDetail,
   onEditSession,
 }: Props) {
@@ -114,7 +116,7 @@ export default function TrainingPlan({
     profile.weeklyTargetKm ?? defaultWeeklyKmFor(profile.targetDistance, profile.customDistanceKm);
   const easyPace = paceSecPerKm('rec', row) ?? easyPaceSecPerKm;
   const workoutDays = new Set(
-    workouts.filter((w) => w.workoutType !== 'walk').map((w) => isoFromLocal(w.date)),
+    workouts.filter((w) => !w.isUnscheduled && w.workoutType !== 'walk').map((w) => isoFromLocal(w.date)),
   );
 
   const deletedSet = new Set(st.deletedIds ?? []);
@@ -266,16 +268,29 @@ export default function TrainingPlan({
         </div>
       )}
 
-      {/* 1 CTA Utama Lime (#C6F432) */}
-      <div aria-label="Aksi Jadwal">
+      {/* CTA Utama: + Tambah Sesi & + Lari Bebas */}
+      <div
+        aria-label="Aksi Jadwal"
+        className={onAddFreeRun ? 'grid grid-cols-2 gap-3' : undefined}
+      >
         <button
           type="button"
           onClick={onAddCustomSession}
-          className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-4 font-display text-sm font-extrabold text-[#0C0C0E] transition hover:bg-accent/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-accent px-3 font-display text-sm font-extrabold text-[#0C0C0E] transition hover:bg-accent/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
         >
-          <Plus size={16} strokeWidth={2.25} aria-hidden />
+          <Plus size={16} strokeWidth={2.25} className="shrink-0" aria-hidden />
           <span>Tambah Sesi</span>
         </button>
+        {onAddFreeRun && (
+          <button
+            type="button"
+            onClick={onAddFreeRun}
+            className="inline-flex min-h-[48px] w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-white/15 bg-[#151518] px-3 font-display text-sm font-extrabold text-accent transition hover:border-accent/45 hover:bg-[#1A1A1F] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
+          >
+            <Plus size={16} strokeWidth={2.25} className="shrink-0" aria-hidden />
+            <span>Lari Bebas</span>
+          </button>
+        )}
       </div>
 
       {/* Daftar Jadwal Mingguan (Flat 1-lapis, divider tipis, tanggal & hari sejajar) */}

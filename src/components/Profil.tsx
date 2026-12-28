@@ -186,7 +186,14 @@ export default function Profil({
         }
       }
       const r = await importBackup(await file.text(), mode);
-      const parts = [mode === 'merge' ? `${r.workouts} sesi digabung` : `${r.workouts} sesi dipulihkan`];
+      const parts =
+        mode === 'merge'
+          ? [
+              `${r.workouts} sesi ditambahkan`,
+              `${r.updated} sesi diperbarui`,
+              `${r.duplicates} sesi dilewati karena duplikat`,
+            ]
+          : [`${r.workouts} sesi dipulihkan`];
       if (r.skipped > 0) parts.push(`${r.skipped} sesi rusak dilewati`);
       if (!r.profile && mode === 'replace') {
         parts.push('profil lama dipertahankan (cadangan tidak memuat profil valid)');

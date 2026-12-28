@@ -1033,5 +1033,45 @@ describe('buildAnalyticsNarrative', () => {
     assert.doesNotMatch(noBaselineAll, /kadens/i);
     assert.doesNotMatch(noBaselineAll, /160 sampai 168/);
   });
+
+  it('menyebut perbedaan jarak satu kali pada kalimat H2H ketika distanceWarning aktif (>10%)', () => {
+    const out = buildAnalyticsNarrative({
+      status30d: makeStatus({ badge: 'Adaptasi Stabil' }),
+      headToHead: makeH2H({
+        available: true,
+        workoutTypeLabel: 'Easy Run',
+        distanceWarning: 'Jarak berbeda 12% (5,00 km vs 5,60 km), sehingga perbandingan pace dan HR perlu dibaca hati-hati.',
+        rows: [
+          {
+            id: 'pace',
+            label: 'Pace Rata-rata',
+            baselineDisplay: '9:00 /km',
+            latestDisplay: '8:45 /km',
+            deltaDisplay: '-15 dtk/km',
+            tone: 'good',
+            baselineValue: 540,
+            latestValue: 525,
+            deltaValue: -15,
+          },
+          {
+            id: 'distance',
+            label: 'Jarak',
+            baselineDisplay: '5,00 km',
+            latestDisplay: '5,60 km',
+            deltaDisplay: '+0,60 km',
+            tone: 'neutral',
+            baselineValue: 5.0,
+            latestValue: 5.6,
+            deltaValue: 0.6,
+          },
+        ],
+      }),
+      activeTarget: makeTarget(),
+      now: NOW,
+    });
+    const distHits = out.highlights.filter((h) => /jarak berbeda/i.test(h.text));
+    assert.equal(distHits.length, 1);
+    assert.match(distHits[0].text, /5,00 km vs 5,60 km/);
+  });
 });
 

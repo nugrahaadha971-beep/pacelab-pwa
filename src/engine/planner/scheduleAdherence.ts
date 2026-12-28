@@ -177,7 +177,7 @@ export function isTodaySessionDone(
   ) {
     return true;
   }
-  if (workouts.some((w) => w.linkedScheduleId === session.id)) {
+  if (workouts.some((w) => !w.isUnscheduled && w.linkedScheduleId === session.id)) {
     return true;
   }
   const runSessionsOnDay = sessionsOnSameDay.filter(
@@ -186,6 +186,7 @@ export function isTodaySessionDone(
   const singleRunSession = runSessionsOnDay.length <= 1;
   return workouts.some(
     (w) =>
+      !w.isUnscheduled &&
       w.workoutType !== 'walk' &&
       !w.linkedScheduleId &&
       isoFromLocal(w.date) === session.date &&
@@ -199,7 +200,7 @@ function findMatchingWorkout(
   todayIso: IsoDate,
   sessionsOnSameDay: readonly Pick<PlanSession, 'id' | 'date' | 'kind'>[] = [session],
 ): Workout | undefined {
-  const direct = workouts.find((w) => w.linkedScheduleId === session.id);
+  const direct = workouts.find((w) => !w.isUnscheduled && w.linkedScheduleId === session.id);
   if (direct) return direct;
   if (dayNum(session.date) <= dayNum(todayIso)) {
     const runSessionsOnDay = sessionsOnSameDay.filter(
@@ -208,6 +209,7 @@ function findMatchingWorkout(
     const singleRunSession = runSessionsOnDay.length <= 1;
     return workouts.find(
       (w) =>
+        !w.isUnscheduled &&
         w.workoutType !== 'walk' &&
         !w.linkedScheduleId &&
         isoFromLocal(w.date) === session.date &&
@@ -328,10 +330,12 @@ export function syncMissedSchedules(
     const isManualUnchecked = Boolean(sessionMetaMap?.[item.id]?.manualUnchecked) && !isDoneManual;
     const directWorkout = isManualUnchecked
       ? undefined
-      : workouts.find((w) => w.linkedScheduleId === item.id);
+      : workouts.find((w) => !w.isUnscheduled && w.linkedScheduleId === item.id);
     const dayWorkout =
       !isManualUnchecked && itemDn <= todayDn
-        ? workouts.find((w) => w.workoutType !== 'walk' && isoFromLocal(w.date) === item.date)
+        ? workouts.find(
+            (w) => !w.isUnscheduled && w.workoutType !== 'walk' && isoFromLocal(w.date) === item.date,
+          )
         : undefined;
 
     if (

@@ -916,6 +916,141 @@ test('editWorkout menyimpan dan menghapus linkedScheduleId serta sessionPatternO
   assert.equal(changedToInterval.sessionPatternOverride, 'interval');
 });
 
+test('exportBackup menyertakan schemaVersion: 3 dan version: 3; importBackup merge melaporkan ditambah/diperbarui/duplikat', async () => {
+  const baseDate = Date.UTC(2026, 11, 20, 6, 0, 0);
+  const existingRun: Workout = {
+    id: 1,
+    date: baseDate,
+    source: 'fit',
+    workoutType: 'easy',
+    distanceKm: 5,
+    durationSec: 2400,
+    avgPaceSecPerKm: 480,
+    avgHr: 145,
+    maxHr: 160,
+    avgCadence: 164,
+    elevationGain: 10,
+    rpe: 5,
+    laps: [],
+    parserVersion: 2,
+  };
+  const sameRun: Workout = {
+    id: 2,
+    date: baseDate + 86_400_000,
+    source: 'manual',
+    workoutType: 'tempo',
+    distanceKm: 6,
+    durationSec: 2520,
+    avgPaceSecPerKm: 420,
+    avgHr: 162,
+    maxHr: 175,
+    avgCadence: 172,
+    elevationGain: null,
+    rpe: 7,
+    laps: [],
+    parserVersion: 3,
+  };
+  workoutsRows.push(existingRun, sameRun);
+
+  const exportedJson = await exportBackup();
+  const exported = JSON.parse(exportedJson) as Record<string, unknown>;
+  assert.equal(exported.schemaVersion, 3);
+  assert.equal(exported.version, 3);
+
+  const backupPayload = JSON.stringify({
+    app: 'laju',
+    schemaVersion: 3,
+    version: 3,
+    workouts: [
+      // Duplikat dgn parserVersion lebih tinggi -> updated (1)
+      {
+        ...existingRun,
+        id: undefined,
+        date: baseDate + 60_000, // +1 menit (<= 2 menit)
+        distanceKm: 5.05, // +0,05 km (<= 0,1 km)
+        parserVersion: 3,
+        avgCadence: 166,
+      },
+      // Duplikat dgn parserVersion sama -> duplicates (1)
+      {
+        ...sameRun,
+        id: undefined,
+        date: baseDate + 86_400_000 + 30_000,
+        distanceKm: 6.02,
+        parserVersion: 3,
+      },
+      // Sesi baru -> workouts/added (1)
+      {
+        ...sameRun,
+        id: undefined,
+        date: baseDate + 2 * 86_400_000,
+        distanceKm: 8,
+        durationSec: 3600,
+        avgPaceSecPerKm: 450,
+        isUnscheduled: true,
+      },
+    ],
+  });
+
+  const res = await importBackup(backupPayload, 'merge');
+  assert.equal(res.workouts, 1);
+  assert.equal(res.updated, 1);
+  assert.equal(res.duplicates, 1);
+
+  const freeSaved = workoutsRows.find((w) => w.distanceKm === 8);
+  assert.ok(freeSaved);
+  assert.equal(freeSaved.isUnscheduled, true);
+  assert.equal(freeSaved.linkedScheduleId, undefined);
+});
+
+test('editWorkout memperbarui HR/kadens/catatan lari bebas, hitung ulang TRIMP/pace, dan jaga isUnscheduled', async () => {
+  const freeRun: Workout = {
+    id: 40,
+    date: Date.UTC(2026, 11, 21, 6, 0, 0),
+    source: 'manual',
+    workoutType: 'easy',
+    distanceKm: 5,
+    durationSec: 2500,
+    avgPaceSecPerKm: 500,
+    avgHr: null,
+    maxHr: null,
+    avgCadence: null,
+    elevationGain: null,
+    rpe: 4,
+    laps: [],
+    isUnscheduled: true,
+    linkedScheduleId: null,
+  };
+  workoutsRows.push(freeRun);
+
+  const edited = await editWorkout(
+    freeRun,
+    {
+      date: freeRun.date + 3_600_000,
+      distanceKm: 6,
+      durationSec: 2700,
+      avgHr: 148,
+      maxHr: 164,
+      avgCadence: 168,
+      rpe: 5,
+      workoutType: 'tempo',
+      note: 'Lari sore bebas',
+      linkedScheduleId: 'should-not-link',
+    },
+    BASE_PROFILE,
+  );
+  assert.equal(edited.distanceKm, 6);
+  assert.equal(edited.durationSec, 2700);
+  assert.equal(edited.avgPaceSecPerKm, 450);
+  assert.equal(edited.avgHr, 148);
+  assert.equal(edited.maxHr, 164);
+  assert.equal(edited.avgCadence, 168);
+  assert.equal(edited.note, 'Lari sore bebas');
+  assert.equal(edited.isUnscheduled, true);
+  assert.equal(edited.linkedScheduleId, null);
+  assert.ok(edited.trimp != null && edited.trimp > 0);
+});
+
 
 
 

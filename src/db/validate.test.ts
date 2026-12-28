@@ -572,3 +572,78 @@ test('Batch 3: backup lama parserVersion 2 lolos normalizeWorkout & upgrade ke 3
   assert.equal(upgraded[1].linkedScheduleId, 'sched-int-29');
   assert.equal(upgraded[1].avgCadence, 168);
 });
+
+test('parseBackup: v3 tanpa schemaVersion, default 3, tolak versi baru, tolak berkas bukan LAJU', () => {
+  const v3NoSchema = parseBackup({
+    app: 'laju',
+    version: 3,
+    workouts: [W],
+  });
+  assert.equal(v3NoSchema.schemaVersion, 3);
+  assert.equal(v3NoSchema.workouts.length, 1);
+
+  const noVersionAtAll = parseBackup({
+    app: 'laju',
+    workouts: [W],
+  });
+  assert.equal(noVersionAtAll.schemaVersion, 3);
+  assert.equal(noVersionAtAll.workouts.length, 1);
+
+  assert.throws(
+    () =>
+      parseBackup({
+        app: 'laju',
+        schemaVersion: 4,
+        version: 4,
+        workouts: [W],
+      }),
+    /Perbarui aplikasi untuk memulihkan cadangan ini/,
+  );
+
+  assert.throws(
+    () =>
+      parseBackup({
+        app: 'laju',
+        version: 5,
+        workouts: [W],
+      }),
+    /Perbarui aplikasi untuk memulihkan cadangan ini/,
+  );
+
+  assert.throws(
+    () =>
+      parseBackup({
+        app: 'other-running-app',
+        schemaVersion: 3,
+        workouts: [W],
+      }),
+    /Berkas cadangan tidak valid/,
+  );
+});
+
+test('isUnscheduled bertahan di normalizeWorkout dan upgrade mergeWorkoutsDetailed', () => {
+  const free = normalizeWorkout({
+    ...W,
+    source: 'manual',
+    isUnscheduled: true,
+    linkedScheduleId: 'should-be-dropped',
+    parserVersion: 2,
+  });
+  assert.ok(free);
+  assert.equal(free.isUnscheduled, true);
+  assert.equal(free.linkedScheduleId, undefined);
+
+  const incoming = normalizeWorkout({
+    ...W,
+    source: 'manual',
+    parserVersion: 3,
+    avgCadence: 170,
+  });
+  assert.ok(incoming);
+  const { fresh, upgraded } = mergeWorkoutsDetailed([{ ...free, id: 77 }], [incoming]);
+  assert.equal(fresh.length, 0);
+  assert.equal(upgraded.length, 1);
+  assert.equal(upgraded[0].isUnscheduled, true);
+  assert.equal(upgraded[0].linkedScheduleId, null);
+  assert.equal(upgraded[0].avgCadence, 170);
+});

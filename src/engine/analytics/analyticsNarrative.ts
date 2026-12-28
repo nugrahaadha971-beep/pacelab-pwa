@@ -372,22 +372,35 @@ export function buildAnalyticsNarrative({
     : 'sesi sejenis';
   const h2hGoodItems = headToHead.available ? extractH2HDeltaPhrases(headToHead, 'good') : [];
   const h2hBadItems = headToHead.available ? extractH2HDeltaPhrases(headToHead, 'bad') : [];
+  const h2hDistNote = (() => {
+    if (!headToHead.available || !headToHead.distanceWarning) return null;
+    const distRow = getH2HRow(headToHead, 'distance');
+    const baseVal = distRow?.baselineValue;
+    const latVal = distRow?.latestValue;
+    if (isFiniteNum(baseVal) && isFiniteNum(latVal) && baseVal > 0 && latVal > 0) {
+      return `jarak berbeda: ${fmtDec(baseVal, 2)} km vs ${fmtDec(latVal, 2)} km`;
+    }
+    return 'jarak berbeda lebih dari 10%';
+  })();
+  let h2hDistanceMentioned = false;
 
   // Sorotan "good" — disembunyikan sepenuhnya saat Beban Terlalu Cepat
   if (status30d.badge !== 'Beban Terlalu Cepat') {
     if (h2hGoodItems.length > 0) {
       const goodPhrases = h2hGoodItems.map((item) => item.phrase);
+      const distSuffix = h2hDistNote ? ` (${h2hDistNote})` : '';
+      if (h2hDistNote) h2hDistanceMentioned = true;
       if (h2hBadItems.length > 0) {
         highlights.push({
           kind: 'good',
           label: 'Sebagian membaik',
-          text: `Head-to-head ${h2hTypeLabel} sebagian membaik: ${joinId(goodPhrases)}.`,
+          text: `Head-to-head ${h2hTypeLabel} sebagian membaik: ${joinId(goodPhrases)}${distSuffix}.`,
         });
       } else {
         highlights.push({
           kind: 'good',
           label: 'Membaik',
-          text: `Head-to-head ${h2hTypeLabel} membaik: ${joinId(goodPhrases)}.`,
+          text: `Head-to-head ${h2hTypeLabel} membaik: ${joinId(goodPhrases)}${distSuffix}.`,
         });
       }
     } else if (status30d.hasData) {
@@ -493,11 +506,20 @@ export function buildAnalyticsNarrative({
         .map((item) => item.phrase);
 
       if (filteredBad.length > 0) {
+        const distSuffix = h2hDistNote && !h2hDistanceMentioned ? ` (${h2hDistNote})` : '';
+        if (distSuffix) h2hDistanceMentioned = true;
         highlights.push({
           kind: 'watch',
-          text: `Pada head-to-head ${h2hTypeLabel}, ${joinId(filteredBad)}.`,
+          text: `Pada head-to-head ${h2hTypeLabel}, ${joinId(filteredBad)}${distSuffix}.`,
         });
       }
+    }
+
+    if (headToHead.available && h2hDistNote && !h2hDistanceMentioned) {
+      highlights.push({
+        kind: 'watch',
+        text: `Pada head-to-head ${h2hTypeLabel}, ${h2hDistNote}.`,
+      });
     }
   }
 
@@ -544,5 +566,220 @@ export function buildAnalyticsNarrative({
       text: sanitizeText(h.text),
     })),
     targetWarning: rawWarning != null ? sanitizeText(rawWarning) : null,
+  };
+}
+
+export type H2HConclusionStatus = 'berkembang' | 'stabil' | 'menurun' | 'data_kurang';
+
+export interface H2HConclusionMeta {
+  latestRpe?: number | null;
+  baselineRpe?: number | null;
+  latestIsUnscheduled?: boolean;
+  baselineIsUnscheduled?: boolean;
+}
+
+export interface H2HConclusion {
+  status: H2HConclusionStatus;
+  label: string;
+  narrative: string;
+  contextNotes: string[];
+}
+
+const H2H_CONCLUSION_LABEL: Record<H2HConclusionStatus, string> = {
+  berkembang: 'Berkembang',
+  stabil: 'Stabil',
+  menurun: 'Menurun',
+  data_kurang: 'Data belum cukup',
+};
+
+/**
+ * Menyusun kesimpulan perbandingan head-to-head berbasis aturan deterministik (tanpa AI/API).
+ * Selaras dengan ambang tabel `computeHeadToHeadComparison` dan bebas panjang langkah.
+ */
+export function buildH2HConclusion(
+  headToHead: HeadToHeadComparison,
+  meta?: H2HConclusionMeta,
+): H2HConclusion {
+  if (!headToHead.available || !Array.isArray(headToHead.rows)) {
+    return {
+      status: 'data_kurang',
+      label: H2H_CONCLUSION_LABEL.data_kurang,
+      narrative: 'Belum ada dua sesi sejenis yang dapat dibandingkan untuk menarik kesimpulan.',
+      contextNotes: [],
+    };
+  }
+
+  const { paceSecDelta, hrBpmDelta, efPctDelta, cadenceSpmDelta } =
+    parseHeadToHeadDeltas(headToHead);
+  const distDelta = getNumericDelta(getH2HRow(headToHead, 'distance'));
+
+  const hasEf = efPctDelta != null && isFiniteNum(efPctDelta);
+  const hasPace = paceSecDelta != null && isFiniteNum(paceSecDelta);
+  const hasHr = hrBpmDelta != null && isFiniteNum(hrBpmDelta);
+
+  let status: H2HConclusionStatus;
+  const usedPaceFallbackOnly = !hasEf;
+
+  if (hasEf) {
+    const isDeveloping =
+      efPctDelta >= H2H_EF_GOOD_THRESHOLD_PCT ||
+      (hasPace && hasHr && paceSecDelta <= H2H_PACE_GOOD_THRESHOLD_SEC && hrBpmDelta <= 0) ||
+      (hasPace && hasHr && paceSecDelta <= 0 && hrBpmDelta <= H2H_HR_GOOD_THRESHOLD_BPM);
+    const isDeclining =
+      efPctDelta <= H2H_EF_BAD_THRESHOLD_PCT ||
+      (hasPace && hasHr && paceSecDelta >= H2H_PACE_BAD_THRESHOLD_SEC && hrBpmDelta >= 0) ||
+      (hasPace && hasHr && paceSecDelta >= 0 && hrBpmDelta >= H2H_HR_BAD_THRESHOLD_BPM);
+
+    if (isDeveloping) status = 'berkembang';
+    else if (isDeclining) status = 'menurun';
+    else status = 'stabil';
+  } else if (hasPace) {
+    if (paceSecDelta <= H2H_PACE_GOOD_THRESHOLD_SEC) status = 'berkembang';
+    else if (paceSecDelta >= H2H_PACE_BAD_THRESHOLD_SEC) status = 'menurun';
+    else status = 'stabil';
+  } else {
+    status = 'data_kurang';
+  }
+
+  const sentences: string[] = [];
+
+  if (status === 'data_kurang') {
+    sentences.push('Data pace dan detak jantung belum memadai untuk menilai arah perkembangan.');
+  } else if (usedPaceFallbackOnly) {
+    if (status === 'berkembang') {
+      sentences.push(
+        'Laju sesi terbaru tercatat lebih cepat dibanding pembanding, namun penilaian ini hanya mengacu pada pace tanpa data HR.',
+      );
+    } else if (status === 'menurun') {
+      sentences.push(
+        'Laju sesi terbaru cenderung melambat dibanding pembanding, namun penilaian ini hanya mengacu pada pace tanpa data HR.',
+      );
+    } else {
+      sentences.push(
+        'Laju kedua sesi berada di kisaran serupa, namun penilaian ini hanya mengacu pada pace tanpa data HR.',
+      );
+    }
+  } else {
+    const efSign = efPctDelta! > 0 ? '+' : '';
+    const efStr = `${efSign}${fmtDec(efPctDelta!, 1)}%`;
+
+    if (status === 'berkembang') {
+      if (hasPace && hasHr && paceSecDelta <= H2H_PACE_GOOD_THRESHOLD_SEC && hrBpmDelta <= H2H_HR_GOOD_THRESHOLD_BPM) {
+        sentences.push(
+          `Kecepatan meningkat sementara detak jantung lebih terkendali, sehingga efisiensi aerobik membaik (EF ${efStr}).`,
+        );
+      } else if (hasPace && hasHr && paceSecDelta <= 0 && hrBpmDelta <= H2H_HR_GOOD_THRESHOLD_BPM) {
+        sentences.push(
+          `Detak jantung lebih hemat pada laju yang terjaga, menandakan efisiensi aerobik meningkat (EF ${efStr}).`,
+        );
+      } else if (hasPace && hasHr && paceSecDelta <= H2H_PACE_GOOD_THRESHOLD_SEC && hrBpmDelta <= 0) {
+        sentences.push(
+          `Laju lari meningkat tanpa menambah beban detak jantung, membuat efisiensi aerobik menguat (EF ${efStr}).`,
+        );
+      } else {
+        sentences.push(
+          `Rasio kecepatan terhadap detak jantung membaik dibandingkan pembanding (EF ${efStr}).`,
+        );
+      }
+    } else if (status === 'menurun') {
+      if (hasPace && hasHr && paceSecDelta >= H2H_PACE_BAD_THRESHOLD_SEC && hrBpmDelta >= H2H_HR_BAD_THRESHOLD_BPM) {
+        sentences.push(
+          `Laju melambat meski detak jantung lebih tinggi, sehingga efisiensi aerobik tertekan (EF ${efStr}).`,
+        );
+      } else if (hasPace && hasHr && paceSecDelta >= H2H_PACE_BAD_THRESHOLD_SEC && hrBpmDelta >= 0) {
+        sentences.push(
+          `Kecepatan turun sementara detak jantung tidak ikut melandai, menekan efisiensi aerobik (EF ${efStr}).`,
+        );
+      } else if (hasPace && hasHr && paceSecDelta >= 0 && hrBpmDelta >= H2H_HR_BAD_THRESHOLD_BPM) {
+        sentences.push(
+          `Beban detak jantung meningkat pada laju yang sebanding atau lebih lambat, sehingga efisiensi aerobik menurun (EF ${efStr}).`,
+        );
+      } else {
+        sentences.push(
+          `Efisiensi aerobik sedikit merosot dibandingkan sesi pembanding (EF ${efStr}).`,
+        );
+      }
+    } else {
+      if (hasPace && hasHr && paceSecDelta > 0 && hrBpmDelta < 0) {
+        sentences.push(
+          `Sesi terbaru dijalankan lebih santai sehingga kecepatan dan detak jantung bergerak searah; efisiensi aerobik relatif bertahan (EF ${efStr}).`,
+        );
+      } else if (hasPace && hasHr && paceSecDelta < 0 && hrBpmDelta > 0) {
+        sentences.push(
+          `Peningkatan laju disertai kenaikan detak jantung yang sebanding, sehingga efisiensi aerobik tetap di kisaran serupa (EF ${efStr}).`,
+        );
+      } else {
+        sentences.push(
+          `Kombinasi kecepatan dan detak jantung tidak bergeser jauh, sehingga efisiensi aerobik terjaga stabil (EF ${efStr}).`,
+        );
+      }
+    }
+  }
+
+  const secondaryParts: string[] = [];
+  if (cadenceSpmDelta != null && isFiniteNum(cadenceSpmDelta) && Math.abs(cadenceSpmDelta) >= 5) {
+    const roundedCad = Math.round(Math.abs(cadenceSpmDelta));
+    secondaryParts.push(
+      cadenceSpmDelta > 0
+        ? `kadens meningkat ${roundedCad} spm`
+        : `kadens turun ${roundedCad} spm`,
+    );
+  }
+  if (distDelta != null && isFiniteNum(distDelta) && Math.abs(distDelta) >= 0.1) {
+    const absDist = fmtDec(Math.abs(distDelta), 2);
+    secondaryParts.push(
+      distDelta > 0
+        ? `jarak lebih panjang ${absDist} km`
+        : `jarak lebih pendek ${absDist} km`,
+    );
+  }
+  if (secondaryParts.length > 0) {
+    sentences.push(`Selain itu, ${joinId(secondaryParts)}.`);
+  }
+
+  const contextNotes: string[] = [];
+  if (headToHead.usedActivePhaseLatest !== headToHead.usedActivePhaseBaseline) {
+    contextNotes.push(
+      'Satu sesi memakai segmen aktif atau interval, sedangkan pembanding memakai rata-rata seluruh sesi.',
+    );
+  } else if (headToHead.usedActivePhaseLatest && headToHead.usedActivePhaseBaseline) {
+    contextNotes.push(
+      'Pace, HR, EF, dan Kadens membandingkan fase kerja/aktif, sedangkan Jarak adalah total sesi.',
+    );
+  }
+
+  if (hasHr && Math.abs(hrBpmDelta) >= 10) {
+    contextNotes.push(
+      `Intensitas/upaya kedua sesi berbeda cukup jauh (selisih rata-rata HR ${Math.round(Math.abs(hrBpmDelta))} bpm).`,
+    );
+  }
+
+  if (
+    isFiniteNum(meta?.latestRpe) &&
+    isFiniteNum(meta?.baselineRpe) &&
+    Math.abs(meta.latestRpe - meta.baselineRpe) >= 2
+  ) {
+    contextNotes.push(
+      `RPE berbeda cukup jelas: ${meta.baselineRpe} menjadi ${meta.latestRpe}.`,
+    );
+  }
+
+  if (meta?.latestIsUnscheduled && meta?.baselineIsUnscheduled) {
+    contextNotes.push('Kedua sesi tercatat sebagai Lari Bebas (di luar program).');
+  } else if (meta?.latestIsUnscheduled) {
+    contextNotes.push('Sesi terbaru tercatat sebagai Lari Bebas (di luar program).');
+  } else if (meta?.baselineIsUnscheduled) {
+    contextNotes.push('Sesi pembanding tercatat sebagai Lari Bebas (di luar program).');
+  }
+
+  if (headToHead.distanceWarning) {
+    contextNotes.push('Selisih jarak di atas 10%, baca perbandingan dengan konteks tersebut.');
+  }
+
+  return {
+    status,
+    label: H2H_CONCLUSION_LABEL[status],
+    narrative: sanitizeText(sentences.join(' ')),
+    contextNotes: contextNotes.map((n) => sanitizeText(n)),
   };
 }

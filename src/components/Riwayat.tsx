@@ -175,7 +175,12 @@ function buildAnalysisContext(
       mafHr: mafHr(profile.age, mafAdjustment),
     });
     const flat = flattenPlan(applyScheduleState(base, st, raceIso));
-    const done = completedIds(flat, new Set(workouts.filter((w) => w.workoutType !== 'walk').map((w) => isoFromLocal(w.date))), st, todayIso);
+    const done = completedIds(
+      flat,
+      new Set(workouts.filter((w) => !w.isUnscheduled && w.workoutType !== 'walk').map((w) => isoFromLocal(w.date))),
+      st,
+      todayIso,
+    );
     const decision =
       engineCtx?.planner.adaptation.decision ??
       evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);
@@ -479,6 +484,11 @@ export default function Riwayat({
                     <span className="rounded-md border border-white/[0.08] bg-white/[0.04] px-1.5 py-0.5 text-xs font-semibold text-zinc-200">
                       {patternChip}
                     </span>
+                    {w.isUnscheduled && (
+                      <span className="rounded-md border border-accent/35 bg-accent/10 px-1.5 py-0.5 text-xs font-semibold text-accent">
+                        Lari Bebas
+                      </span>
+                    )}
                     <span aria-hidden className="text-zinc-500">·</span>
                     <span className="font-medium text-sky-300">{splitInfo.strategyLabel}</span>
                   </div>
@@ -698,10 +708,17 @@ function DetailModal({
   const [dateStr, setDateStr] = useState(origDateStr);
   const [distanceText, setDistanceText] = useState(w.distanceKm.toFixed(2));
   const [durationText, setDurationText] = useState(fmtHms(w.durationSec));
+  const [avgHrText, setAvgHrText] = useState(w.avgHr != null ? String(Math.round(w.avgHr)) : '');
+  const [maxHrText, setMaxHrText] = useState(w.maxHr != null ? String(Math.round(w.maxHr)) : '');
+  const [cadenceText, setCadenceText] = useState(
+    w.avgCadence != null ? String(Math.round(w.avgCadence)) : '',
+  );
   const [rpe, setRpe] = useState<number | null>(w.rpe);
   const [note, setNote] = useState(w.note ?? '');
   const [type, setType] = useState<WorkoutType>(w.workoutType);
-  const [linkedScheduleId, setLinkedScheduleId] = useState<string | null>(w.linkedScheduleId ?? null);
+  const [linkedScheduleId, setLinkedScheduleId] = useState<string | null>(
+    w.isUnscheduled ? null : (w.linkedScheduleId ?? null),
+  );
   const [patternOverride, setPatternOverride] = useState<SessionPattern | null>(w.sessionPatternOverride ?? null);
   const [shoes] = useState(() => loadShoes());
   const [shoeId, setShoeId] = useState(w.shoeId ?? '');
@@ -832,7 +849,24 @@ function DetailModal({
       setErrMsg('Jarak harus antara 0 dan 300 km.');
       return;
     }
-    if (w.avgHr == null && rpe == null) {
+    const canEditMetrics = isManual || w.isUnscheduled === true;
+    const nextAvgHr = canEditMetrics
+      ? avgHrText.trim() === ''
+        ? null
+        : Number(avgHrText.replace(',', '.'))
+      : w.avgHr;
+    const nextMaxHr = canEditMetrics
+      ? maxHrText.trim() === ''
+        ? null
+        : Number(maxHrText.replace(',', '.'))
+      : w.maxHr;
+    const nextAvgCadence = canEditMetrics
+      ? cadenceText.trim() === ''
+        ? null
+        : Number(cadenceText.replace(',', '.'))
+      : w.avgCadence;
+
+    if (nextAvgHr == null && rpe == null) {
       setErrMsg('Sesi tanpa data HR wajib memiliki skala RPE (1–10).');
       return;
     }
@@ -844,16 +878,22 @@ function DetailModal({
           date: nextDate,
           distanceKm: parsedDistance,
           durationSec: parsedDuration,
+          ...(canEditMetrics
+            ? { avgHr: nextAvgHr, maxHr: nextMaxHr, avgCadence: nextAvgCadence }
+            : {}),
           rpe,
           workoutType: type,
           note,
           shoeId: shoeId || undefined,
-          linkedScheduleId,
+          linkedScheduleId: w.isUnscheduled ? null : linkedScheduleId,
           sessionPatternOverride: patternOverride,
         },
         analysisCtx.profile,
       );
-      setLinkedScheduleId(updated.linkedScheduleId ?? null);
+      setAvgHrText(updated.avgHr != null ? String(Math.round(updated.avgHr)) : '');
+      setMaxHrText(updated.maxHr != null ? String(Math.round(updated.maxHr)) : '');
+      setCadenceText(updated.avgCadence != null ? String(Math.round(updated.avgCadence)) : '');
+      setLinkedScheduleId(updated.isUnscheduled ? null : (updated.linkedScheduleId ?? null));
       setPatternOverride(updated.sessionPatternOverride ?? null);
       setSaved(true);
       onSaved(updated);
@@ -1103,6 +1143,35 @@ function DetailModal({
                 />
               </div>
 
+              {(isManual || w.isUnscheduled) && (
+                <div className="grid grid-cols-3 gap-2.5">
+                  <Field
+                    label="Avg HR"
+                    term="bpm"
+                    inputMode="numeric"
+                    value={avgHrText}
+                    onChange={(e) => { setAvgHrText(e.target.value); setSaved(false); setErrMsg(null); }}
+                    placeholder="Opsional"
+                  />
+                  <Field
+                    label="Max HR"
+                    term="bpm"
+                    inputMode="numeric"
+                    value={maxHrText}
+                    onChange={(e) => { setMaxHrText(e.target.value); setSaved(false); setErrMsg(null); }}
+                    placeholder="Opsional"
+                  />
+                  <Field
+                    label="Kadens"
+                    term="spm"
+                    inputMode="numeric"
+                    value={cadenceText}
+                    onChange={(e) => { setCadenceText(e.target.value); setSaved(false); setErrMsg(null); }}
+                    placeholder="Opsional"
+                  />
+                </div>
+              )}
+
               <div>
                 <div className="text-sm font-semibold text-zinc-200">
                   Tingkat usaha <span className="font-normal text-zinc-400">(RPE 1–10)</span>
@@ -1116,7 +1185,12 @@ function DetailModal({
                         type="button"
                         role="radio"
                         aria-checked={on}
-                        onClick={() => { setRpe(on && w.avgHr != null ? null : n); setSaved(false); setErrMsg(null); }}
+                        onClick={() => {
+                          const hasHr = (isManual || w.isUnscheduled) ? avgHrText.trim() !== '' : w.avgHr != null;
+                          setRpe(on && hasHr ? null : n);
+                          setSaved(false);
+                          setErrMsg(null);
+                        }}
                         className={`min-h-[44px] rounded-xl border font-mono text-sm font-bold tabular-nums transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                           on ? 'border-transparent bg-accent text-[#0C0C0E]' : 'border-white/[0.08] bg-[#151518] text-zinc-300 hover:border-white/25'
                         }`}
@@ -1136,29 +1210,35 @@ function DetailModal({
                 {TYPE_IDS.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
               </SelectField>
 
-              <SelectField
-                label="Tautkan ke Program / Pola Latihan"
-                value={linkSelectValue}
-                onChange={(e) => handleLinkOrPatternChange(e.target.value)}
-              >
-                <option value="auto">Otomatis (deteksi tanggal &amp; tipe)</option>
-                {linkOptions.length > 0 && (
-                  <optgroup label="Tautkan ke Sesi Program">
-                    {linkOptions.map((s) => (
-                      <option key={s.id} value={`plan:${s.id}`}>
-                        {formatDateId(s.date)} · {s.name}
+              {w.isUnscheduled ? (
+                <div className="rounded-xl border border-accent/25 bg-accent/10 px-3 py-2 text-xs text-accent">
+                  Lari Bebas (di luar program) — tidak ditautkan ke sesi jadwal.
+                </div>
+              ) : (
+                <SelectField
+                  label="Tautkan ke Program / Pola Latihan"
+                  value={linkSelectValue}
+                  onChange={(e) => handleLinkOrPatternChange(e.target.value)}
+                >
+                  <option value="auto">Otomatis (deteksi tanggal &amp; tipe)</option>
+                  {linkOptions.length > 0 && (
+                    <optgroup label="Tautkan ke Sesi Program">
+                      {linkOptions.map((s) => (
+                        <option key={s.id} value={`plan:${s.id}`}>
+                          {formatDateId(s.date)} · {s.name}
+                        </option>
+                      ))}
+                    </optgroup>
+                  )}
+                  <optgroup label="Pilih Pola Latihan Manual">
+                    {PATTERN_FILTER_CHIPS.filter((c) => c.id !== 'all').map((c) => (
+                      <option key={c.id} value={`pattern:${c.id}`}>
+                        Pola: {c.label}
                       </option>
                     ))}
                   </optgroup>
-                )}
-                <optgroup label="Pilih Pola Latihan Manual">
-                  {PATTERN_FILTER_CHIPS.filter((c) => c.id !== 'all').map((c) => (
-                    <option key={c.id} value={`pattern:${c.id}`}>
-                      Pola: {c.label}
-                    </option>
-                  ))}
-                </optgroup>
-              </SelectField>
+                </SelectField>
+              )}
 
               {selectableShoes.length > 0 && (
                 <SelectField

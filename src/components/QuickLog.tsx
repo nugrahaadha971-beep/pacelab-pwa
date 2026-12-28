@@ -3,6 +3,11 @@ import { Check } from 'lucide-react';
 import { db } from '../db/database';
 import { isDuplicate } from '../db/validate';
 import { finalizeWorkout } from '../analytics/workload';
+import {
+  MAX_VALID_CADENCE_SPM,
+  MAX_VALID_HR_BPM,
+  MIN_VALID_HR_BPM,
+} from '../analytics/thresholds';
 import type { ActivityInsights } from '../analytics/activityInsights';
 import type { UserProfile, WorkoutType } from '../analytics/types';
 import { analyzeFitImport, analyzeGpxImport } from '../parsers/analyzeImport';
@@ -40,7 +45,15 @@ const MAX_PACE_SEC = 1200; // 20:00 /km
 
 type Tab = 'manual' | 'impor';
 interface Msg { text: string; ok: boolean }
-interface Errs { date?: string; duration?: string; distance?: string; rpe?: string }
+interface Errs {
+  date?: string;
+  duration?: string;
+  distance?: string;
+  rpe?: string;
+  avgHr?: string;
+  maxHr?: string;
+  avgCadence?: string;
+}
 
 const chip = (on: boolean) =>
   `flex min-h-[44px] flex-col items-start justify-center rounded-2xl border px-3 py-2 text-left transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
@@ -152,7 +165,20 @@ function Notice({ msg }: { msg: Msg }) {
   );
 }
 
-export default function QuickLog({ profile, onSaved, onDone }: { profile: UserProfile; onSaved: () => void; onDone?: () => void }) {
+export default function QuickLog({
+  profile,
+  onSaved,
+  onDone,
+  mode = 'default',
+  defaultDate,
+}: {
+  profile: UserProfile;
+  onSaved: () => void;
+  onDone?: () => void;
+  mode?: 'default' | 'free_run';
+  defaultDate?: string;
+}) {
+  const isFreeRun = mode === 'free_run';
   const [tab, setTab] = useState<Tab>('manual');
   const [msg, setMsg] = useState<Msg | null>(null);
   const doneRef = useRef(onDone);
@@ -172,9 +198,15 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
     skipped: ImportSkippedItem[];
   } | null>(null);
 
-  const [date, setDate] = useState(todayStr());
+  const initialDate =
+    defaultDate && defaultDate <= todayStr() ? defaultDate : todayStr();
+  const [date, setDate] = useState(initialDate);
   const [duration, setDuration] = useState('');
   const [distance, setDistance] = useState('');
+  const [avgHrInput, setAvgHrInput] = useState('');
+  const [maxHrInput, setMaxHrInput] = useState('');
+  const [cadenceInput, setCadenceInput] = useState('');
+  const [note, setNote] = useState('');
   const [manType, setManType] = useState<WorkoutType>('easy');
   const [rpe, setRpe] = useState<number | null>(null);
   const [errs, setErrs] = useState<Errs>({});
@@ -191,7 +223,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
   }, [msg, impInsights, pendingImport, pendingCpQueue.length]);
 
   const tryMatchSavedWorkouts = (savedList: (Workout & { id?: number | string })[]) => {
-    if (savedList.length === 0) return;
+    if (isFreeRun || savedList.length === 0) return;
     const res = matchBatchWorkoutsToCheckpoints(loadScheduleState(), savedList, profile);
     if (res.changed && !saveScheduleState(res.state)) {
       fail(getLastScheduleSaveError() ?? 'Gagal menyimpan tautan checkpoint ke jadwal.');
@@ -321,6 +353,7 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
             ...item.analyzed.draft,
             workoutType: item.selectedType,
             rpe: item.rpe,
+            ...(isFreeRun ? { isUnscheduled: true, linkedScheduleId: null } : {}),
             ...(shoeId ? { shoeId } : {}),
           },
           profile,
@@ -390,17 +423,53 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
         next.duration = 'Pace tidak masuk akal (harus 2:00–20:00 /km). Periksa durasi dan jarak.';
       }
     }
-    if (rpe == null) next.rpe = 'Pilih skala RPE (1–10).';
+    const parsedAvgHr =
+      isFreeRun && avgHrInput.trim() !== '' ? Number(avgHrInput.replace(',', '.')) : null;
+    const parsedMaxHr =
+      isFreeRun && maxHrInput.trim() !== '' ? Number(maxHrInput.replace(',', '.')) : null;
+    const parsedCadence =
+      isFreeRun && cadenceInput.trim() !== '' ? Number(cadenceInput.replace(',', '.')) : null;
+
+    if (
+      parsedAvgHr != null &&
+      (!Number.isFinite(parsedAvgHr) || parsedAvgHr < MIN_VALID_HR_BPM || parsedAvgHr > MAX_VALID_HR_BPM)
+    ) {
+      next.avgHr = `HR rata-rata harus ${MIN_VALID_HR_BPM}–${MAX_VALID_HR_BPM} bpm.`;
+    }
+    if (
+      parsedMaxHr != null &&
+      (!Number.isFinite(parsedMaxHr) || parsedMaxHr < MIN_VALID_HR_BPM || parsedMaxHr > MAX_VALID_HR_BPM)
+    ) {
+      next.maxHr = `HR maks harus ${MIN_VALID_HR_BPM}–${MAX_VALID_HR_BPM} bpm.`;
+    }
+    if (!next.avgHr && !next.maxHr && parsedAvgHr != null && parsedMaxHr != null && parsedMaxHr < parsedAvgHr) {
+      next.maxHr = 'HR maks harus ≥ HR rata-rata.';
+    }
+    if (
+      parsedCadence != null &&
+      (!Number.isFinite(parsedCadence) || parsedCadence <= 0 || parsedCadence > MAX_VALID_CADENCE_SPM)
+    ) {
+      next.avgCadence = `Kadens harus 1–${MAX_VALID_CADENCE_SPM} spm.`;
+    }
+
+    if (rpe == null && !(isFreeRun && parsedAvgHr != null)) next.rpe = 'Pilih skala RPE (1–10).';
     setErrs(next);
     setMsg(null);
-    if (Object.keys(next).length > 0 || durationSec == null || rpe == null) return;
+    if (Object.keys(next).length > 0 || durationSec == null) return;
 
     const ts = date === today ? Date.now() : new Date(`${date}T12:00:00`).getTime();
     try {
       const payload = finalizeWorkout({
         date: ts, source: 'manual', workoutType: manType,
         distanceKm, durationSec, avgPaceSecPerKm: durationSec / distanceKm,
-        avgHr: null, maxHr: null, avgCadence: null, elevationGain: null, rpe, laps: [],
+        avgHr: parsedAvgHr != null ? Math.round(parsedAvgHr) : null,
+        maxHr: parsedMaxHr != null ? Math.round(parsedMaxHr) : null,
+        avgCadence: parsedCadence != null ? Math.round(parsedCadence) : null,
+        elevationGain: null,
+        rpe,
+        laps: [],
+        ...(isFreeRun && note.trim() ? { note: note.trim() } : {}),
+        ...(isFreeRun ? { isUnscheduled: true, linkedScheduleId: null } : {}),
         ...(shoeId ? { shoeId } : {}),
       }, profile);
       const newId = await db.workouts.add(payload);
@@ -408,8 +477,15 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
     } catch (err) {
       return fail(err instanceof Error ? err.message : 'Gagal menyimpan sesi.');
     }
-    setDuration(''); setDistance(''); setRpe(null); setDate(todayStr());
-    setMsg({ text: manType === 'walk' ? 'Sesi jalan kaki tersimpan.' : 'Sesi lari tersimpan.', ok: true });
+    setDuration(''); setDistance(''); setAvgHrInput(''); setMaxHrInput(''); setCadenceInput(''); setNote(''); setRpe(null); setDate(todayStr());
+    setMsg({
+      text: isFreeRun
+        ? 'Lari bebas tersimpan.'
+        : manType === 'walk'
+          ? 'Sesi jalan kaki tersimpan.'
+          : 'Sesi lari tersimpan.',
+      ok: true,
+    });
     onSaved();
   };
 
@@ -454,10 +530,63 @@ export default function QuickLog({ profile, onSaved, onDone }: { profile: UserPr
             />
           </div>
           <TypePicker value={manType} onChange={setManType} />
+          {isFreeRun && (
+            <>
+              <div className="grid grid-cols-3 gap-2.5">
+                <Field
+                  label="Avg HR"
+                  term="bpm"
+                  inputMode="numeric"
+                  value={avgHrInput}
+                  onChange={(e) => setAvgHrInput(e.target.value)}
+                  placeholder="Opsional"
+                  autoComplete="off"
+                  error={errs.avgHr}
+                />
+                <Field
+                  label="Max HR"
+                  term="bpm"
+                  inputMode="numeric"
+                  value={maxHrInput}
+                  onChange={(e) => setMaxHrInput(e.target.value)}
+                  placeholder="Opsional"
+                  autoComplete="off"
+                  error={errs.maxHr}
+                />
+                <Field
+                  label="Kadens"
+                  term="spm"
+                  inputMode="numeric"
+                  value={cadenceInput}
+                  onChange={(e) => setCadenceInput(e.target.value)}
+                  placeholder="Opsional"
+                  autoComplete="off"
+                  error={errs.avgCadence}
+                />
+              </div>
+              <label className="block space-y-1.5">
+                <span className="text-sm font-semibold text-zinc-200">
+                  Catatan <span className="font-normal text-zinc-400">(opsional)</span>
+                </span>
+                <textarea
+                  rows={2}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                  placeholder="Mis. lari santai bareng teman, cuaca sejuk…"
+                  className="w-full resize-none rounded-2xl border border-white/15 bg-[#18181D] px-3.5 py-2.5 text-sm text-white placeholder:text-zinc-500 focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/30"
+                />
+              </label>
+            </>
+          )}
           {shoePicker}
-          <RpeScale value={rpe} onChange={setRpe} error={errs.rpe} />
+          <RpeScale
+            value={rpe}
+            onChange={setRpe}
+            error={errs.rpe}
+            hint={isFreeRun && avgHrInput.trim() !== '' ? 'Opsional karena HR rata-rata sudah diisi.' : undefined}
+          />
           {msg && <Notice msg={msg} />}
-          <PrimaryButton type="submit">Simpan sesi</PrimaryButton>
+          <PrimaryButton type="submit">{isFreeRun ? 'Simpan lari bebas' : 'Simpan sesi'}</PrimaryButton>
         </form>
       ) : (
         <div id="catat-panel-impor" role="tabpanel" aria-labelledby="catat-tab-impor" className="space-y-4">

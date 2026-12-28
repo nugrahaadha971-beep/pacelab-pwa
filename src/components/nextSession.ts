@@ -81,7 +81,9 @@ export function nextSession(
   const maxHr = resolveMaxHr(profile, workouts);
   const hrProfile = { maxHr, restingHr: profile.restingHr, hrMethod: profile.hrMethod };
   const maxWeeklyKm = profile.weeklyTargetKm ?? defaultWeeklyKmFor(target, profile.customDistanceKm);
-  const workoutDays = new Set(workouts.filter((w) => w.workoutType !== 'walk').map((w) => isoFromLocal(w.date)));
+  const workoutDays = new Set(
+    workouts.filter((w) => !w.isUnscheduled && w.workoutType !== 'walk').map((w) => isoFromLocal(w.date)),
+  );
   const decision =
     engineCtx?.planner.adaptation.decision ??
     evaluateAdaptation(gatherAdaptiveInput(workouts, profile, now).input);

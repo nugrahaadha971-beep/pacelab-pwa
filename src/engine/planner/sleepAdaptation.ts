@@ -662,8 +662,9 @@ export function isSessionProtectedFromSleepAdaptation(
   if (
     workouts.some(
       (w) =>
-        w.linkedScheduleId === session.id ||
-        (w.workoutType !== 'walk' && isoFromLocal(w.date) === session.date),
+        !w.isUnscheduled &&
+        (w.linkedScheduleId === session.id ||
+          (w.workoutType !== 'walk' && isoFromLocal(w.date) === session.date)),
     )
   ) {
     return true;
@@ -689,8 +690,9 @@ export function resolveAdaptationTargetDate(
     (s.kind !== 'rest' &&
       workouts.some(
         (w) =>
-          w.linkedScheduleId === s.id ||
-          (w.workoutType !== 'walk' && isoFromLocal(w.date) === s.date),
+          !w.isUnscheduled &&
+          (w.linkedScheduleId === s.id ||
+            (w.workoutType !== 'walk' && isoFromLocal(w.date) === s.date)),
       ));
 
   const hasActiveToday = resolvedItems.some(
@@ -1914,8 +1916,9 @@ function isSessionBlockedFromRevert(
   if (isSessionCompletedOrSkipped(s, doneMap, s.id)) return true;
   return workouts.some(
     (w) =>
-      w.linkedScheduleId === s.id ||
-      (w.workoutType !== 'walk' && isoFromLocal(w.date) === s.date),
+      !w.isUnscheduled &&
+      (w.linkedScheduleId === s.id ||
+        (w.workoutType !== 'walk' && isoFromLocal(w.date) === s.date)),
   );
 }
 
@@ -2381,10 +2384,10 @@ function findEffectiveTargetSession(
     }
   }
   const hasRecordedRunOnDate = (dateIso: IsoDate): boolean =>
-    workouts.some((w) => w.workoutType !== 'walk' && isoFromLocal(w.date) === dateIso);
+    workouts.some((w) => !w.isUnscheduled && w.workoutType !== 'walk' && isoFromLocal(w.date) === dateIso);
   const isCompletedOrRecorded = (s: PlanSession): boolean =>
     isSessionCompletedOrSkipped(s, state.done, s.id) ||
-    workouts.some((w) => w.linkedScheduleId === s.id) ||
+    workouts.some((w) => !w.isUnscheduled && w.linkedScheduleId === s.id) ||
     (s.kind !== 'rest' && hasRecordedRunOnDate(s.date));
   const isPrimaryAdapted = (s: PlanSession): boolean =>
     Boolean(s.sleepAdaptation) && !isPureSwapPartnerMeta(s) && !isCompletedOrRecorded(s);

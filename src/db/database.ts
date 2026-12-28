@@ -235,6 +235,7 @@ export async function exportBackup(): Promise<string> {
   return JSON.stringify(
     {
       app: 'LAJU',
+      schemaVersion: 3,
       version: 3,
       exportedAt: Date.now(),
       workouts,
@@ -339,7 +340,15 @@ async function restoreDexieSnapshot(
 export async function importBackup(
   json: string,
   mode: ImportMode = 'replace',
-): Promise<{ workouts: number; skipped: number; profile: boolean; schedule: boolean; prefs: boolean }> {
+): Promise<{
+  workouts: number;
+  updated: number;
+  duplicates: number;
+  skipped: number;
+  profile: boolean;
+  schedule: boolean;
+  prefs: boolean;
+}> {
   let data: unknown;
   try {
     data = JSON.parse(json);
@@ -447,6 +456,8 @@ export async function importBackup(
   const prevLocalStorage = snapshotLocalKeys(keysToSnapshot);
 
   let added = workouts.length;
+  let updated = 0;
+  let duplicates = 0;
   let profileRestored = false;
 
   // Tahap 3: Terapkan seluruh perubahan IndexedDB dalam satu transaksi Dexie.
@@ -465,6 +476,8 @@ export async function importBackup(
         if (fresh.length) await db.workouts.bulkAdd(fresh);
         if (upgraded.length) await db.workouts.bulkPut(upgraded);
         added = fresh.length;
+        updated = upgraded.length;
+        duplicates = Math.max(0, workouts.length - fresh.length - upgraded.length);
         if (profile && !(await db.userProfile.get('default'))) {
           await db.userProfile.put(profile);
           profileRestored = true;
@@ -532,6 +545,8 @@ export async function importBackup(
 
   return {
     workouts: added,
+    updated,
+    duplicates,
     skipped,
     profile: profileRestored,
     schedule: scheduleApplied,

@@ -82,6 +82,8 @@ export interface Workout {
   walkAvgStepLengthM?: number | null;
   intervalLaps?: IntervalLap[];
   linkedScheduleId?: string | null;
+  /** True untuk sesi lari bebas di luar program yang tidak boleh menautkan/menyelesaikan jadwal. */
+  isUnscheduled?: boolean;
   sessionPatternOverride?: SessionPattern | null;
   /** Versi parser/normalisasi yang menghasilkan rekaman ini (kosong = v1 / legacy). */
   parserVersion?: number;

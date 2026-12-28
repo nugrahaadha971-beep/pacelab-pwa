@@ -172,9 +172,11 @@ export function normalizeWorkout(raw: unknown): Workout | null {
     ...(pos(raw.walkAvgCadence) ? { walkAvgCadence: Math.round(raw.walkAvgCadence) } : {}),
     ...(pos(raw.walkAvgStepLengthM) ? { walkAvgStepLengthM: Math.round(raw.walkAvgStepLengthM * 100) / 100 } : {}),
     ...(intervalLaps.length > 0 ? { intervalLaps } : {}),
-    ...(typeof raw.linkedScheduleId === 'string' && raw.linkedScheduleId.trim()
-      ? { linkedScheduleId: raw.linkedScheduleId.trim() }
-      : {}),
+    ...(raw.isUnscheduled === true
+      ? { isUnscheduled: true }
+      : typeof raw.linkedScheduleId === 'string' && raw.linkedScheduleId.trim()
+        ? { linkedScheduleId: raw.linkedScheduleId.trim() }
+        : {}),
     ...(typeof raw.sessionPatternOverride === 'string' && SESSION_PATTERNS.includes(raw.sessionPatternOverride)
       ? { sessionPatternOverride: raw.sessionPatternOverride as SessionPattern }
       : {}),
@@ -319,7 +321,10 @@ export function normalizeAchievements(raw: unknown): AchievementRecord[] | null 
   return mergeAchievementRecords([], parsed);
 }
 
+export const SUPPORTED_BACKUP_VERSION = 3;
+
 export interface ParsedBackup {
+  schemaVersion: number;
   workouts: Workout[];
   profile: UserProfile | null;
   skipped: number;
@@ -333,6 +338,17 @@ export function parseBackup(data: unknown): ParsedBackup {
   const appId = isObj(data) && typeof data.app === 'string' ? data.app.toLowerCase() : '';
   if (!isObj(data) || (appId !== 'laju' && appId !== 'pacelab') || !Array.isArray(data.workouts)) {
     throw new Error('Berkas cadangan tidak valid.');
+  }
+  const rawVersion =
+    data.schemaVersion !== undefined
+      ? data.schemaVersion
+      : data.version !== undefined
+        ? data.version
+        : SUPPORTED_BACKUP_VERSION;
+  const schemaVersion =
+    typeof rawVersion === 'number' && Number.isFinite(rawVersion) ? rawVersion : SUPPORTED_BACKUP_VERSION;
+  if (schemaVersion > SUPPORTED_BACKUP_VERSION) {
+    throw new Error('Perbarui aplikasi untuk memulihkan cadangan ini');
   }
   const workouts: Workout[] = [];
   let skipped = 0;
@@ -348,6 +364,7 @@ export function parseBackup(data: unknown): ParsedBackup {
         .filter((p): p is CustomProgram => p !== null)
     : null;
   return {
+    schemaVersion,
     workouts,
     profile: normalizeProfile(rawProfile),
     skipped,
@@ -400,10 +417,16 @@ export function mergeWorkoutsDetailed(
     const incomingVer = w.parserVersion ?? 1;
     const prevVer = prev.parserVersion ?? 1;
     if (incomingVer > prevVer) {
+      const keepUnscheduled =
+        prev.isUnscheduled === true || (w.isUnscheduled === true && !prev.linkedScheduleId);
       const merged: Workout = {
         ...w,
         ...(prev.id !== undefined ? { id: prev.id } : {}),
-        ...(prev.linkedScheduleId !== undefined ? { linkedScheduleId: prev.linkedScheduleId } : {}),
+        ...(keepUnscheduled
+          ? { isUnscheduled: true, linkedScheduleId: null }
+          : prev.linkedScheduleId !== undefined
+            ? { linkedScheduleId: prev.linkedScheduleId }
+            : {}),
         ...(prev.sessionPatternOverride !== undefined ? { sessionPatternOverride: prev.sessionPatternOverride } : {}),
         ...(prev.rpe !== undefined ? { rpe: prev.rpe } : {}),
         ...(prev.note !== undefined ? { note: prev.note } : {}),

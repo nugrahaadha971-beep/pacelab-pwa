@@ -31,7 +31,9 @@ import {
 import type { PlanSession, UserProfile, Workout } from '../analytics/types';
 import {
   buildAnalyticsNarrative,
+  buildH2HConclusion,
   parseHeadToHeadDeltas,
+  type H2HConclusionStatus,
   type NarrativeHighlightKind,
 } from '../engine/analytics/analyticsNarrative';
 import { fmtPace } from '../engine/format';
@@ -111,6 +113,15 @@ function formatH2HRow(row: HeadToHeadMetricRow): {
       deltaUnit: '',
     };
   }
+  if (row.id === 'distance') {
+    return {
+      label: 'Jarak (km)',
+      baseline: stripStep(row.baselineDisplay).replace(/\s*km$/i, '').trim(),
+      latest: stripStep(row.latestDisplay).replace(/\s*km$/i, '').trim(),
+      deltaNum: stripStep(row.deltaDisplay).replace(/\s*km$/i, '').trim(),
+      deltaUnit: '',
+    };
+  }
   // cadence_step: buang panjang langkah (· ... m) sesuai aturan tampilan
   return {
     label: 'Kadens',
@@ -143,6 +154,39 @@ function buildH2HSummary(headToHead: HeadToHeadComparison): string | null {
   }
   if (parts.length === 0) return null;
   return `${parts.join(' dengan ')}.`;
+}
+
+function h2hConclusionStyle(status: H2HConclusionStatus): {
+  boxCls: string;
+  labelCls: string;
+  icon: JSX.Element;
+} {
+  switch (status) {
+    case 'berkembang':
+      return {
+        boxCls: 'border-emerald-400/25 bg-emerald-400/10',
+        labelCls: 'text-emerald-300',
+        icon: <TrendingUp size={15} strokeWidth={2} className="shrink-0 text-emerald-300" aria-hidden />,
+      };
+    case 'stabil':
+      return {
+        boxCls: 'border-amber-400/25 bg-amber-400/10',
+        labelCls: 'text-amber-300',
+        icon: <ArrowRight size={15} strokeWidth={2} className="shrink-0 text-amber-300" aria-hidden />,
+      };
+    case 'menurun':
+      return {
+        boxCls: 'border-rose-400/25 bg-rose-400/10',
+        labelCls: 'text-rose-400',
+        icon: <AlertTriangle size={15} strokeWidth={2} className="shrink-0 text-rose-400" aria-hidden />,
+      };
+    default:
+      return {
+        boxCls: 'border-white/[0.08] bg-white/[0.04]',
+        labelCls: 'text-zinc-300',
+        icon: <HelpCircle size={15} strokeWidth={2} className="shrink-0 text-zinc-400" aria-hidden />,
+      };
+  }
 }
 
 function highlightMeta(kind: NarrativeHighlightKind, labelOverride?: string) {
@@ -212,6 +256,8 @@ export default function Analitik({
   const [localGlossaryTermId, setLocalGlossaryTermId] = useState<string | null>(null);
   const [chartsOpen, setChartsOpen] = useState(false);
   const [compareOpen, setCompareOpen] = useState(false);
+  const [selectedLatestId, setSelectedLatestId] = useState<string | null>(null);
+  const [selectedBaselineId, setSelectedBaselineId] = useState<string | null>(null);
 
   const openTerm = (termId?: string) => {
     if (onOpenGlossary) {
@@ -228,9 +274,29 @@ export default function Analitik({
     [workouts, profile, now],
   );
   const headToHead = useMemo(
-    () => computeHeadToHeadComparison(workouts, now, plannedSessions),
-    [workouts, now, plannedSessions],
+    () =>
+      computeHeadToHeadComparison(workouts, now, plannedSessions, {
+        ...(selectedLatestId ? { latestId: selectedLatestId } : {}),
+        ...(selectedBaselineId ? { baselineId: selectedBaselineId } : {}),
+      }),
+    [workouts, now, plannedSessions, selectedLatestId, selectedBaselineId],
   );
+  const compareOptions = headToHead.options ?? [];
+  const h2hConclusion = useMemo(() => {
+    const keyOf = (w: Workout) => (w.id != null ? String(w.id) : String(w.date));
+    const latestWorkout = headToHead.latestId
+      ? workouts.find((w) => keyOf(w) === headToHead.latestId)
+      : undefined;
+    const baselineWorkout = headToHead.baselineId
+      ? workouts.find((w) => keyOf(w) === headToHead.baselineId)
+      : undefined;
+    return buildH2HConclusion(headToHead, {
+      latestRpe: latestWorkout?.rpe ?? null,
+      baselineRpe: baselineWorkout?.rpe ?? null,
+      latestIsUnscheduled: latestWorkout?.isUnscheduled === true,
+      baselineIsUnscheduled: baselineWorkout?.isUnscheduled === true,
+    });
+  }, [headToHead, workouts]);
   const activeTarget = useMemo(
     () => computeActiveTargetProjection(workouts, profile, now),
     [workouts, profile, now],
@@ -805,90 +871,165 @@ export default function Analitik({
           >
             <div className="overflow-hidden">
               <div id="analitik-compare-panel" className={compareOpen ? undefined : 'pointer-events-none'}>
-                {headToHead.available ? (
-                  <div className="flex flex-col gap-3 rounded-2xl bg-surface p-4">
-                    {h2hSummary && (
-                      <p className="text-[15px] leading-relaxed text-zinc-100">{h2hSummary}</p>
-                    )}
+                <div className="flex flex-col gap-3 rounded-2xl bg-surface p-4">
+                  {compareOptions.length >= 2 && (
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <label className="space-y-1 text-xs text-zinc-300">
+                        <span className="font-semibold">Sesi terbaru</span>
+                        <select
+                          aria-label="Sesi terbaru"
+                          value={selectedLatestId ?? headToHead.latestId ?? ''}
+                          onChange={(e) => {
+                            const nextId = e.target.value || null;
+                            setSelectedLatestId(nextId);
+                            if (nextId && nextId === selectedBaselineId) {
+                              setSelectedBaselineId(null);
+                            }
+                          }}
+                          className="min-h-[40px] w-full rounded-xl border border-white/15 bg-inset px-2.5 text-xs font-medium text-white focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/30"
+                        >
+                          {compareOptions.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.dateLabel} · {dec(opt.distanceKm, 2)} km
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="space-y-1 text-xs text-zinc-300">
+                        <span className="font-semibold">Dibanding dengan</span>
+                        <select
+                          aria-label="Dibanding dengan"
+                          value={selectedBaselineId ?? headToHead.baselineId ?? ''}
+                          onChange={(e) => setSelectedBaselineId(e.target.value || null)}
+                          className="min-h-[40px] w-full rounded-xl border border-white/15 bg-inset px-2.5 text-xs font-medium text-white focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/30"
+                        >
+                          <option value="">Otomatis (2–4 mgg)</option>
+                          {compareOptions
+                            .filter((opt) => opt.id !== (selectedLatestId ?? headToHead.latestId))
+                            .map((opt) => (
+                              <option key={opt.id} value={opt.id}>
+                                {opt.dateLabel} · {dec(opt.distanceKm, 2)} km
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                    </div>
+                  )}
 
-                    <table className="w-full border-collapse text-sm">
-                      <thead>
-                        <tr className="text-[13px] font-bold text-zinc-400">
-                          <th scope="col" className="pb-2.5 text-left font-bold">
-                            {headToHead.workoutTypeLabel}
-                          </th>
-                          <th scope="col" className="pb-2.5 text-right font-bold">
-                            {headToHead.baselineDateLabel}
-                          </th>
-                          <th scope="col" className="pb-2.5 text-right font-bold">
-                            {headToHead.latestDateLabel}
-                          </th>
-                          <th scope="col" className="pb-2.5 text-right font-bold">
-                            Selisih
-                          </th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {headToHead.rows.map((row) => {
-                          const formatted = formatH2HRow(row);
-                          const isNonNumeric = (val: string) =>
-                            val === 'Sama' || val === '–' || val === '—' || val === '-';
-                          const deltaCls =
-                            row.tone === 'good'
-                              ? 'text-emerald-300'
-                              : row.tone === 'bad'
-                                ? 'text-rose-400'
-                                : 'text-zinc-400';
-                          return (
-                            <tr key={row.id} className="border-t border-white/[0.08]">
-                              <td className="py-3 text-left text-sm font-medium text-zinc-300">
-                                {formatted.label}
-                              </td>
-                              <td
-                                className={`py-3 text-right text-sm font-bold text-white ${
-                                  isNonNumeric(formatted.baseline)
-                                    ? 'font-sans'
-                                    : 'font-mono tabular-nums'
-                                }`}
-                              >
-                                {formatted.baseline}
-                              </td>
-                              <td
-                                className={`py-3 text-right text-sm font-bold text-white ${
-                                  isNonNumeric(formatted.latest)
-                                    ? 'font-sans'
-                                    : 'font-mono tabular-nums'
-                                }`}
-                              >
-                                {formatted.latest}
-                              </td>
-                              <td className={`py-3 text-right text-sm font-bold ${deltaCls}`}>
-                                <span
-                                  className={
-                                    isNonNumeric(formatted.deltaNum)
+                  {headToHead.available ? (
+                    <>
+                      {h2hSummary && (
+                        <p className="text-[15px] leading-relaxed text-zinc-100">{h2hSummary}</p>
+                      )}
+
+                      {headToHead.distanceWarning && (
+                        <p
+                          role="note"
+                          className="rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-xs leading-relaxed text-amber-200"
+                        >
+                          {headToHead.distanceWarning}
+                        </p>
+                      )}
+
+                      <table className="w-full border-collapse text-sm">
+                        <thead>
+                          <tr className="text-[13px] font-bold text-zinc-400">
+                            <th scope="col" className="pb-2.5 text-left font-bold">
+                              {headToHead.workoutTypeLabel}
+                            </th>
+                            <th scope="col" className="pb-2.5 text-right font-bold">
+                              {headToHead.baselineDateLabel}
+                            </th>
+                            <th scope="col" className="pb-2.5 text-right font-bold">
+                              {headToHead.latestDateLabel}
+                            </th>
+                            <th scope="col" className="pb-2.5 text-right font-bold">
+                              Selisih
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {headToHead.rows.map((row) => {
+                            const formatted = formatH2HRow(row);
+                            const isNonNumeric = (val: string) =>
+                              val === 'Sama' || val === '–' || val === '—' || val === '-';
+                            const deltaCls =
+                              row.tone === 'good'
+                                ? 'text-emerald-300'
+                                : row.tone === 'bad'
+                                  ? 'text-rose-400'
+                                  : 'text-zinc-400';
+                            return (
+                              <tr key={row.id} className="border-t border-white/[0.08]">
+                                <td className="py-3 text-left text-sm font-medium text-zinc-300">
+                                  {formatted.label}
+                                </td>
+                                <td
+                                  className={`py-3 text-right text-sm font-bold text-white ${
+                                    isNonNumeric(formatted.baseline)
                                       ? 'font-sans'
                                       : 'font-mono tabular-nums'
-                                  }
+                                  }`}
                                 >
-                                  {formatted.deltaNum}
-                                </span>
-                                {formatted.deltaUnit && (
-                                  <span className="font-sans font-bold">{formatted.deltaUnit}</span>
-                                )}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <p className="px-1 text-xs leading-relaxed text-zinc-400">
-                    {headToHead.latestDateLabel !== '–'
-                      ? `Belum ada sesi ${headToHead.workoutTypeLabel} pembanding dari 2–4 minggu sebelum ${headToHead.latestDateLabel}.`
-                      : 'Belum ada sesi lari yang dapat dibandingkan.'}
-                  </p>
-                )}
+                                  {formatted.baseline}
+                                </td>
+                                <td
+                                  className={`py-3 text-right text-sm font-bold text-white ${
+                                    isNonNumeric(formatted.latest)
+                                      ? 'font-sans'
+                                      : 'font-mono tabular-nums'
+                                  }`}
+                                >
+                                  {formatted.latest}
+                                </td>
+                                <td className={`py-3 text-right text-sm font-bold ${deltaCls}`}>
+                                  <span
+                                    className={
+                                      isNonNumeric(formatted.deltaNum)
+                                        ? 'font-sans'
+                                        : 'font-mono tabular-nums'
+                                    }
+                                  >
+                                    {formatted.deltaNum}
+                                  </span>
+                                  {formatted.deltaUnit && (
+                                    <span className="font-sans font-bold">{formatted.deltaUnit}</span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+
+                      {(() => {
+                        const style = h2hConclusionStyle(h2hConclusion.status);
+                        return (
+                          <div className={`space-y-2 rounded-xl border p-3 text-xs leading-relaxed ${style.boxCls}`}>
+                            <div className={`flex items-center gap-1.5 font-bold ${style.labelCls}`}>
+                              {style.icon}
+                              <span>Kesimpulan: {h2hConclusion.label}</span>
+                            </div>
+                            <p className="text-zinc-200">{h2hConclusion.narrative}</p>
+                            {h2hConclusion.contextNotes.length > 0 && (
+                              <ul className="space-y-1 border-t border-white/[0.08] pt-2 text-[11px] leading-snug text-zinc-400">
+                                {h2hConclusion.contextNotes.map((note, idx) => (
+                                  <li key={idx}>{note}</li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        );
+                      })()}
+                    </>
+                  ) : (
+                    <p className="text-xs leading-relaxed text-zinc-400">
+                      {headToHead.latestDateLabel !== '–'
+                        ? `Belum ada sesi ${headToHead.workoutTypeLabel} pembanding dari 2–4 minggu sebelum ${headToHead.latestDateLabel}.`
+                        : 'Belum ada sesi lari yang dapat dibandingkan.'}
+                    </p>
+                  )}
+                </div>
               </div>
             </div>
           </div>

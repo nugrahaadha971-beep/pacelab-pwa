@@ -216,7 +216,7 @@ export default function Beranda({
   }, [todaySessions, scheduleState, workouts]);
 
   const todayRunWorkouts = useMemo(
-    () => workouts.filter((w) => w.workoutType !== 'walk' && isoFromLocal(w.date) === todayIso),
+    () => workouts.filter((w) => !w.isUnscheduled && w.workoutType !== 'walk' && isoFromLocal(w.date) === todayIso),
     [workouts, todayIso],
   );
 
