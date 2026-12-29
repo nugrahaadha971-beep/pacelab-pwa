@@ -110,7 +110,8 @@ export function matchWorkoutsToSchedule(
     .filter((s) => s.kind !== 'race')
     .sort((a, b) => dayNum(a.date) - dayNum(b.date));
 
-  const runWorkouts = workouts.filter((w) => w.workoutType !== 'walk');
+  // Lari Bebas tidak boleh menyelesaikan sesi program.
+  const runWorkouts = workouts.filter((w) => w.workoutType !== 'walk' && !w.isUnscheduled);
   const byDate = new Map<IsoDate, Workout[]>();
   for (const w of runWorkouts) {
     const iso = isoFromLocal(w.date);

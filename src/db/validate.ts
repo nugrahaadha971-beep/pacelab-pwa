@@ -345,8 +345,10 @@ export function parseBackup(data: unknown): ParsedBackup {
       : data.version !== undefined
         ? data.version
         : SUPPORTED_BACKUP_VERSION;
+  // Terima juga "4" (teks) agar cadangan dari versi lebih baru tetap ditolak.
+  const numericVersion = Number(rawVersion);
   const schemaVersion =
-    typeof rawVersion === 'number' && Number.isFinite(rawVersion) ? rawVersion : SUPPORTED_BACKUP_VERSION;
+    Number.isFinite(numericVersion) && numericVersion > 0 ? numericVersion : SUPPORTED_BACKUP_VERSION;
   if (schemaVersion > SUPPORTED_BACKUP_VERSION) {
     throw new Error('Perbarui aplikasi untuk memulihkan cadangan ini');
   }

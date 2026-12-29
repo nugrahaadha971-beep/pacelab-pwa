@@ -282,6 +282,7 @@ export default function Analitik({
     [workouts, now, plannedSessions, selectedLatestId, selectedBaselineId],
   );
   const compareOptions = headToHead.options ?? [];
+  const comparedLatestDate = compareOptions.find((o) => o.id === headToHead.latestId)?.date ?? Infinity;
   const h2hConclusion = useMemo(() => {
     const keyOf = (w: Workout) => (w.id != null ? String(w.id) : String(w.date));
     const latestWorkout = headToHead.latestId
@@ -870,7 +871,7 @@ export default function Analitik({
             }`}
           >
             <div className="overflow-hidden">
-              <div id="analitik-compare-panel" className={compareOpen ? undefined : 'pointer-events-none'}>
+              <div id="analitik-compare-panel" className={compareOpen ? undefined : 'invisible'}>
                 <div className="flex flex-col gap-3 rounded-2xl bg-surface p-4">
                   {compareOptions.length >= 2 && (
                     <div className="grid grid-cols-2 gap-2.5">
@@ -882,9 +883,7 @@ export default function Analitik({
                           onChange={(e) => {
                             const nextId = e.target.value || null;
                             setSelectedLatestId(nextId);
-                            if (nextId && nextId === selectedBaselineId) {
-                              setSelectedBaselineId(null);
-                            }
+                            setSelectedBaselineId(null); // pembanding lama bisa jadi lebih baru / beda pola
                           }}
                           className="min-h-[40px] w-full rounded-xl border border-white/15 bg-inset px-2.5 text-xs font-medium text-white focus:border-accent/60 focus:outline-none focus:ring-2 focus:ring-accent/30"
                         >
@@ -905,7 +904,7 @@ export default function Analitik({
                         >
                           <option value="">Otomatis (2–4 mgg)</option>
                           {compareOptions
-                            .filter((opt) => opt.id !== (selectedLatestId ?? headToHead.latestId))
+                            .filter((opt) => opt.date < comparedLatestDate)
                             .map((opt) => (
                               <option key={opt.id} value={opt.id}>
                                 {opt.dateLabel} · {dec(opt.distanceKm, 2)} km

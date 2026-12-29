@@ -962,6 +962,7 @@ export function computeHeadToHeadComparison(
     if (
       !foundBase ||
       workoutCompareId(foundBase) === workoutCompareId(latest) ||
+      foundBase.date >= latest.date ||
       patternMap.get(foundBase) !== latestPattern
     ) {
       return {
@@ -971,7 +972,11 @@ export function computeHeadToHeadComparison(
         baselineDateLabel: '–',
         daysBetween: null,
         latestTitle: formatRunTitle(latest),
-        baselineTitle: foundBase ? 'Pola berbeda' : 'Pilihan sesi tidak ditemukan',
+        baselineTitle: !foundBase
+          ? 'Pilihan sesi tidak ditemukan'
+          : foundBase.date >= latest.date
+            ? 'Pembanding harus lebih lama'
+            : 'Pola berbeda',
         usedActivePhaseLatest: false,
         usedActivePhaseBaseline: false,
         rows: [],

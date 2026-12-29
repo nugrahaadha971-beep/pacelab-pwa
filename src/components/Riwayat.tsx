@@ -726,7 +726,7 @@ function DetailModal({
   const [errMsg, setErrMsg] = useState<string | null>(null);
 
   const selectableShoes = shoes.filter((s) => !s.retired || s.id === w.shoeId);
-  const selectedShoeId = shoeId || w.shoeId;
+  const selectedShoeId = shoeId || undefined;
   const resolvedShoeName =
     (selectedShoeId ? shoes.find((s) => s.id === selectedShoeId)?.name : null) ??
     shoes.find((s) => !s.retired && s.isDefault)?.name ??
